@@ -39,8 +39,6 @@ pub enum News {
     Accepted(Trusted),
     /// The player added or updated this mod.
     Added(altered::Added),
-    /// The player changed something about the mods before the game has started.
-    Changed,
 }
 
 /// Holds the id of the process that will put things back, and `SEEN` once the game was there.
@@ -439,7 +437,7 @@ pub fn guard(
     let later = Later::take(early);
     let accepted = accepted.map(|file| Accepted::new(file, late));
     let accepted = RefCell::new(accepted);
-    let played = RefCell::new(newest::lineup(&game, &mods::list(&game)));
+    let played = newest::lineup(&game, &mods::list(&game));
     match late {
         true => mark_as(&game, &seen_by_us())?,
         false => mark(&game)?,
@@ -449,9 +447,6 @@ pub fn guard(
     // Whether another guard looks after this game, and was here before it.
     let second = Cell::new(false);
     let watcher = RefCell::new(exits::Watcher::default());
-    // The player changed mods while Steam was still starting the game, so it has to be noted anew
-    // how they were before it.
-    let outdated = Cell::new(false);
     let hear = || {
         for said in news.iter().flat_map(|n| n.try_iter()) {
             match said {
@@ -461,7 +456,6 @@ pub fn guard(
                     }
                 }
                 News::Added(added) => altered.borrow_mut().add(&game, added),
-                News::Changed => outdated.set(true),
             }
         }
     };
@@ -496,11 +490,6 @@ pub fn guard(
         }
         if let Some(accepted) = accepted.borrow_mut().as_mut() {
             accepted.look(since.is_some());
-        }
-        // Never once a mod may have run, because it could have changed the others.
-        if outdated.take() && since.is_none() && first.get().is_none() {
-            *altered.borrow_mut() = altered::Mods::take(&game);
-            *played.borrow_mut() = newest::lineup(&game, &mods::list(&game));
         }
         since.is_some()
     };
@@ -577,7 +566,7 @@ pub fn guard(
             started,
             build,
             exits: watcher.into_inner().exits(game.build),
-            played: played.into_inner(),
+            played,
             stopped,
             changed,
             beside,

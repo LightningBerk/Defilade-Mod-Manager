@@ -302,18 +302,19 @@ fn config_dir_without_app() -> Result<PathBuf> {
     }
 }
 
+fn settings_file(app: &AppHandle) -> Result<PathBuf> {
+    Ok(config_dir(app)?.join(SETTINGS))
+}
+
 fn read_settings(app: &AppHandle) -> Settings {
     config_dir(app).map_or_else(|_| Settings::default(), |dir| read_settings_in(&dir))
 }
 
 fn read_settings_in(dir: &Path) -> Settings {
-    let bytes = match std::fs::read(dir.join(SETTINGS)) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::default(),
-        Err(_) => vec![],
+    let Ok(bytes) = std::fs::read(dir.join(SETTINGS)) else {
+        return Settings::default();
     };
-    // If it is damaged or can't be read, the person may have turned the update checks off, so
-    // don't go online.
+    // If it is damaged, the person may have turned the update checks off, so don't go online.
     serde_json::from_slice(&bytes).unwrap_or(Settings {
         game_dir: None,
         check_updates: false,
@@ -323,23 +324,13 @@ fn read_settings_in(dir: &Path) -> Settings {
 }
 
 fn change_settings(app: &AppHandle, action: impl FnOnce(&mut Settings)) -> Result<()> {
-    change_settings_in(&config_dir(app)?, action)
-}
-
-fn change_settings_in(dir: &Path, action: impl FnOnce(&mut Settings)) -> Result<()> {
-    /// Two at once would each write what the other hasn't read.
-    static ONE: Mutex<()> = Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let what = "Could not save settings";
-    let failed = |e| format!("{what}: {e}");
-    let file = dir.join(SETTINGS);
-    match std::fs::File::open(&file) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(failed(e)),
-        _ => {}
-    }
-    let mut settings = read_settings_in(dir);
+    let file = settings_file(app)?;
+    let mut settings = read_settings(app);
     action(&mut settings);
-    std::fs::create_dir_all(dir).map_err(failed)?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{what}: {e}"))?;
+    }
     let json = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
     dmm_core::write_json(&file, &json, what)
 }
@@ -838,9 +829,6 @@ fn install_mods(app: AppHandle, busy: State<Busy>, items: Vec<Item>) -> Result<V
                 .and_then(|p| p.place_new(&before, game));
             failed.extend(placed.err());
         }
-        if !running {
-            tell_of_change();
-        }
         // Otherwise it would report them as something that turned up by itself.
         let is_new = |m: &&Mod| new.iter().any(|id| id.eq_ignore_ascii_case(&m.id));
         for m in mods::list(game).iter().filter(is_new) {
@@ -867,15 +855,7 @@ fn change<T>(
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(app)?;
     refuse_while_running(&game)?;
-    let done = action(&game);
-    tell_of_change();
-    done
-}
-
-/// Steam can take a while to start the game, and the player may still change mods then. The guard
-/// would take that for something a mod did. Also after a change that failed halfway.
-fn tell_of_change() {
-    with_guard(|link| link.news.send(News::Changed));
+    action(&game)
 }
 
 /// The same for what also works while the game runs, because it leaves alone what that uses.
@@ -2278,42 +2258,11 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    /// A new empty folder.
-    fn folder(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("dmm-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     #[test]
     fn finds_the_same_settings_without_a_window() {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(config["identifier"], super::IDENTIFIER);
-    }
-
-    #[test]
-    fn settings_changed_at_once_are_all_kept() {
-        let dir = &folder("at-once");
-        let read = || super::read_settings_in(dir);
-        assert!(read().check_updates);
-        super::change_settings_in(dir, |s| s.check_updates = false).unwrap();
-        std::thread::scope(|s| {
-            for n in 0..20 {
-                s.spawn(move || super::change_settings_in(dir, |s| s.kept.push(n.to_string())));
-            }
-        });
-        assert_eq!((read().kept.len(), read().check_updates), (20, false));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn stays_offline_if_the_settings_cannot_be_read() {
-        let dir = folder("unreadable");
-        std::fs::create_dir(dir.join(super::SETTINGS)).unwrap();
-        assert!(!super::read_settings_in(&dir).check_updates);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
