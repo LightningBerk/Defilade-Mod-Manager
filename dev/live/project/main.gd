@@ -118,6 +118,8 @@ func _ready() -> void:
 	await _pages()
 	await _taking_out(rule)
 	await _in_order()
+	number += 1
+	_check("a wish that the manager took back does nothing", await _send({"number": number, "do": "", "id": "", "loaded": [], "release": []}, "request.json", "answer.json") == "" and _runs("late"))
 	var here := _order()
 	OS.execute(OS.get_executable_path(), ["--headless", "--", "battle"])
 	var there = JSON.parse_string(FileAccess.get_file_as_string("user://battle.json"))

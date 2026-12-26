@@ -189,7 +189,7 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 `main.gd` decides once a match from the lobby runs.
 
 - "Host" here is the player on whose PC the match runs. That needn't be the lobby's owner, who opened the lobby and
-  presses START: with "Runs on" in the lobby the owner can choose another player's PC, and on AUTO the game takes one that is clearly
+  presses START. Since v0.1.275 (read, not tried) that is always the owner's, unless "Runs on" is there again. With it the owner can choose another player's PC, and on AUTO the game takes one that is clearly
   faster. `lobby_line.gd` tells them apart: `owner()`, `host()` for this match, `next_host()` for the next. The pop-up
   says so if that PC has no companion or lacks a mod for the host.
 - The host's window decides, and the others follow `dmm_match`. A joined player's own answers have to be complete as well.

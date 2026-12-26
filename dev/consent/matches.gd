@@ -53,6 +53,9 @@ class Asking extends Node:           # what asking.gd is for main.gd
 	func set_mods(list: Array) -> void: consent.set_mods(list)
 	func nobody_came(_catchup: Node) -> void: pass
 
+class Sign extends CanvasLayer:      # what part_sign.gd is for main.gd
+	func show_use(_id: String) -> void: pass
+
 class Session:                       # the game's connection
 	var clients := {}
 	var stage := 0
@@ -69,6 +72,8 @@ class Api:
 	var folder := ""
 	var said := []                   # [time, text] of what the player was told
 	func resolve_path(file: String) -> String: return folder.path_join(file)
+	func on(_event: String, _heard: Callable) -> void: pass
+	func emit(_event: String, _what) -> void: pass
 	var logged := []
 	func log_info(text: String) -> void: logged.append(text)
 	func notify(text: String, _kind := "", _seconds := 0.0) -> void: said.append([Clock.now, text])
@@ -486,6 +491,31 @@ func test_somebody_leaves() -> void:
 	go(3)
 	run(3)
 	ok("the last one leaves: it still goes on for the host", on("maps", 5) and on_in_battle("maps") and not on_in_battle("more"))
+
+# Gods Eye View in The Scenario Box: its host wants it, and only that part is asked about.
+func test_a_part_of_a_mod() -> void:
+	var box := mod("box", "host", "a", 0)
+	box.parts = {"eye": {"name": "Eye", "kind": "host"}}
+	start({5: [box, mod("rules", "host")], 3: [], 8: []})
+	var main = pcs[5].window.main
+	main._parts = _script(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(PARTS + "parts.gd"))).new()
+	main._parts.setup(main._api, pcs[5].consent.line, pcs[5].consent)
+	main._part_sign = Sign.new()
+	main.add_child(main._part_sign)
+	main._parts._heard({"mod": "box", "part": "eye", "on": true})
+	all_agree()
+	match_of()
+	if splits:
+		ok("a part in the window doesn't keep mods out of the battle's own process", on_in_battle("rules") and main._word.on.has("rules"))
+		ok("and the battle hears of it with its fingerprint", main._word.on.get("box/eye") == box.print)
+		return
+	ok("everybody agreed to a part: its mod hears it", on_in_battle("box") and main._on.has("box/eye"))
+	go(3)
+	run(3)
+	ok("also when somebody leaves", on_in_battle("box") and main._on.has("box/eye"))
+	go(8)
+	run(3)
+	ok("and when the last of the others does", on_in_battle("rules") and on_in_battle("box") and main._on.has("box/eye"))
 
 func test_somebody_new() -> void:
 	start({5: [mod("maps")], 3: [mod("maps")]})

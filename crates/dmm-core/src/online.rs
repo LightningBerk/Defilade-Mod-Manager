@@ -371,6 +371,9 @@ regexes! {
     // Names of the game and of Godot that tell who plays with whom.
     NETWORK = r"\b(?:multiplayer_peer|has_multiplayer_peer|_net_role|_in_net_match|owner_joining|(?:is_client|has_live_clients|puppet)\s*\(|Net\s*\.\s*(?:role|is_host|is_client)|multiplayer\s*\.\s*is_server)\b";
     NETWORK_NAME = r"^(?:multiplayer_peer|has_multiplayer_peer|_net_role|_in_net_match|owner_joining|is_client|has_live_clients|puppet|Net)$";
+    // The game's own scripts that know it. A mod can read them for something else, too.
+    NET_SCRIPT = r"(?:^|/)(?:net|net_lobby|net_pause|mp_split)\.gd$";
+    NET_CLASS = r"\b(?:Net|NetLobby|NetPause|MpSplit)\s*\.";
     // Written like code, not like a sentence for the player.
     CODE = r"\b(?:func|extends|return|if|var)\b[^\n]*(?:\\n|\n|:|\()";
 }
@@ -425,6 +428,12 @@ fn uses(files: &[(String, Vec<u8>)], main: &str) -> (Vec<Use>, bool) {
         own.insert(QUESTION.to_string());
     }
     let mut found: Vec<Vec<Use>> = scripts.iter().map(|s| s.questions(&has)).collect();
+    // Whoever gets that far may ask in any way, so it can't be said that this mod doesn't.
+    if found.iter().all(Vec::is_empty) {
+        for (s, uses) in scripts.iter().zip(&mut found) {
+            uses.extend(s.net_script().map(|at| s.found(Form::Unclear, at, "")));
+        }
+    }
     let mut complete = true;
     let mut cut = |uses: &mut Vec<Use>| {
         complete &= uses.len() <= MAX_USES;
@@ -774,6 +783,14 @@ impl<'a> Script<'a> {
         }
     }
 
+    /// The first place that names one of the game's scripts about the connection.
+    fn net_script(&self) -> Option<usize> {
+        let named = |(from, to): &&(usize, usize)| NET_SCRIPT.is_match(&self.text[*from..*to]);
+        let text = self.texts.iter().find(named).map(|(from, _)| *from);
+        let class = NET_CLASS.find(&self.code).map(|m| m.start());
+        text.into_iter().chain(class).min()
+    }
+
     /// Adds the functions that return an answer.
     fn passed_on(&self, uses: &[Use], same: &mut BTreeSet<String>, own: &mut BTreeSet<String>) {
         let known = self.calls_of(own).map(|(name, at, code)| {
@@ -1061,6 +1078,23 @@ mod tests {
     }
 
     #[test]
+    fn whoever_reads_the_connection_may_ask() {
+        for line in [
+            "if load(\"res://scripts/core/net.gd\").role != 0: return",
+            "if NetPause.online(): return",
+            "if Net.session != null: return",
+        ] {
+            let text = format!("extends Node\nfunc _process(_d):\n\t{line}\n");
+            assert_eq!(script(&text), [(3, Form::Unclear, false)], "{line}");
+            let record = of(&[("main.gd", &text)]);
+            assert_eq!(record.answer, Answer::CantTell, "{line}");
+        }
+        // It says nothing new about a mod that asks.
+        let text = "extends Node\nvar _api\nvar net = load(\"res://scripts/core/net.gd\")\nfunc _process(_d):\n\tif _api.is_online_mp(): return\n";
+        assert_eq!(script(text), [(5, Form::Call, true)]);
+    }
+
+    #[test]
     fn is_not_fooled_by_words() {
         for line in [
             "pass # _api.is_online_mp()",
@@ -1070,6 +1104,7 @@ mod tests {
             "multiplayer.multiplayer_peer = peer",
             "_api.call(\"notify\", \"hello\")",
             "var is_online_mp = false",
+            "load(\"res://mods/planet.gd\")",
         ] {
             let text = format!("extends Node\nvar _api\nfunc _process(_d):\n\t{line}\n");
             let record = of(&[("main.gd", &text)]);
