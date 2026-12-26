@@ -21,13 +21,11 @@ pub(crate) const FOLDER: &str = "dmm_keys";
 const SCRIPT: &str = include_str!("../helper/main.gd");
 const PLAN: &str = "plan.json";
 /// The keys on offer: ones without a use while typing, in the game, or in what runs with it.
-pub(crate) const OFFERED: [&str; 10] = [
-    "F1", "F2", "F5", "F6", "F7", "Insert", "Home", "End", "PageUp", "PageDown",
-];
+pub(crate) const OFFERED: [&str; 7] = ["F1", "F2", "F5", "F6", "F7", "Insert", "End"];
 /// Keys that are never on offer, with who uses them for what. The game's are its defaults, from
-/// its menu (F3, F11), tried in it (F4, F8, F11) and read in v0.1.275 (F10). A mod on F11 stops it going fullscreen.
+/// its menu (F3, F11), tried in it (F4, F8, F11) and read in v0.1.275 (F10, Home, PageUp, PageDown). A mod on F11 stops it going fullscreen.
 /// F12 is Steam's default.
-pub(crate) const USED: [(&str, &str); 7] = [
+pub(crate) const USED: [(&str, &str); 10] = [
     ("F3", "Defilade uses to show the frame time"),
     ("F4", "Defilade uses to hide what it shows over your units"),
     ("F8", "Defilade uses for its tilt-shift view"),
@@ -35,6 +33,9 @@ pub(crate) const USED: [(&str, &str); 7] = [
     ("F10", "Defilade uses to change the lighting"),
     ("F11", "Defilade uses for fullscreen"),
     ("F12", "Steam uses for screenshots"),
+    ("Home", "Defilade uses to close up a building you look into"),
+    ("PageUp", "Defilade uses to look one storey higher"),
+    ("PageDown", "Defilade uses to look one storey lower"),
 ];
 
 /// Every key we know by name.
@@ -263,6 +264,10 @@ mod tests {
         };
         set(&g, other).unwrap();
         assert_eq!(moves(&g)[0], to("F11"));
+        // Defilade looks into buildings with these, and a mod's key never reaches the game.
+        for key in ["Home", "PageUp", "PageDown"] {
+            assert!(set(&g, to(key)).is_err(), "{key}");
+        }
         assert!(OFFERED
             .iter()
             .all(|k| USED.iter().all(|(used, _)| k != used)));
