@@ -242,9 +242,10 @@ const Sheets = (() => {
       const rough = (to - from) / count || 1;
       const ten = 10 ** Math.floor(Math.log10(rough));
       const step = [1, 2, 5, 10].map((n) => n * ten).find((s) => s >= rough);
-      const out = [];
-      for (let v = Math.ceil(from / step) * step; v <= to + step * 1e-6; v += step) out.push(Number(v.toPrecision(10)));
-      return out;
+      // Counted, because adding a small step to a huge number changes nothing and would never end.
+      const first = Math.ceil(from / step);
+      const all = Array.from({ length: count + 2 }, (_, i) => (first + i) * step).filter((v) => v <= to + step * 1e-6);
+      return [...new Set(all.map((v) => Number(v.toPrecision(10))))];
     }
 
     function chart(c, lines, chosen) {
@@ -255,7 +256,7 @@ const Sheets = (() => {
       let [y0, y1] = [Math.min(0, ...ys), Math.max(...ys)];
       if (y1 <= y0) y1 = y0 + 1;
       const marks = steps(y0, y1, 5);
-      y1 = Math.max(y1, marks.at(-1));
+      y1 = Math.max(y1, marks.at(-1) ?? y1);
       const X = (x) => L + ((x - x0) / (x1 - x0 || 1)) * (W - L - R);
       const Y = (y) => H - B - ((y - y0) / (y1 - y0)) * (H - T - B);
       const text = (x, y, anchor, words) => svg("text", { x, y, "text-anchor": anchor }, calm(words));

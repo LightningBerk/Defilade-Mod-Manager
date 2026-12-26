@@ -44,10 +44,9 @@ pub fn run() -> i32 {
     let mut input = std::io::stdin().lock();
     let mut line = Vec::new();
     loop {
-        line.clear();
-        match input.by_ref().take(MAX_LINE).read_until(b'\n', &mut line) {
-            Ok(0) => return 0,
-            Ok(_) => {}
+        match next(&mut input, &mut line) {
+            Ok(true) => {}
+            Ok(false) => return 0,
             Err(_) => return 1,
         }
         if line.trim_ascii().is_empty() {
@@ -64,6 +63,24 @@ pub fn run() -> i32 {
             }
         }
     }
+}
+
+/// The next line, or false at the end. Of one that is too long only the beginning is kept, which
+/// gets one answer: that it isn't valid.
+fn next(input: &mut impl BufRead, line: &mut Vec<u8>) -> std::io::Result<bool> {
+    line.clear();
+    if input.by_ref().take(MAX_LINE).read_until(b'\n', line)? == 0 {
+        return Ok(false);
+    }
+    let mut end = line.last() == Some(&b'\n');
+    while !end {
+        let part = input.fill_buf()?;
+        let at = part.iter().position(|b| *b == b'\n');
+        end = at.is_some() || part.is_empty();
+        let used = at.map_or(part.len(), |i| i + 1);
+        input.consume(used);
+    }
+    Ok(true)
 }
 
 fn error(id: &Value, code: i32, message: &str) -> Value {
@@ -256,6 +273,20 @@ mod tests {
         );
         assert_eq!(call("list")["result"]["isError"], true);
         assert_eq!(call("else")["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn a_line_that_is_too_long_counts_once() {
+        let mut said = vec![b'['; MAX_LINE as usize * 2 + 5];
+        said.extend(b"\n{}\n[]");
+        let (mut input, mut line) = (&said[..], Vec::new());
+        assert!(next(&mut input, &mut line).unwrap());
+        assert_eq!(line.len() as u64, MAX_LINE);
+        assert!(next(&mut input, &mut line).unwrap());
+        assert_eq!(line, b"{}\n");
+        assert!(next(&mut input, &mut line).unwrap());
+        assert_eq!(line, b"[]");
+        assert!(!next(&mut input, &mut line).unwrap());
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use super::{words, Changes, Curve, Reading, Told, When};
 use crate::{ctx, files, Result};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -52,15 +53,18 @@ fn curve(c: &Curve) -> String {
         .collect();
     all.sort_by(f64::total_cmp);
     all.dedup();
+    // Adding 0 makes one zero of the two there are.
+    let key = |x: f64| (x + 0.0).to_bits();
+    let lines: Vec<HashMap<u64, f64>> = c
+        .lines
+        .iter()
+        .map(|l| l.points.iter().rev().map(|p| (key(p[0]), p[1])).collect())
+        .collect();
     for x in all {
-        let at = |l: &super::Line| {
-            let point = l.points.iter().find(|p| p[0] == x);
-            point.map_or(Value::Null, |p| json!(p[1]))
-        };
-        line(
-            &mut out,
-            [json!(x)].into_iter().chain(c.lines.iter().map(at)),
-        );
+        let at = lines
+            .iter()
+            .map(|l| l.get(&key(x)).map_or(Value::Null, |y| json!(y)));
+        line(&mut out, [json!(x)].into_iter().chain(at));
     }
     out
 }

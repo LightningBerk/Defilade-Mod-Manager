@@ -49,6 +49,8 @@ const MAX_ROWS: usize = 2_000;
 const MAX_COLUMNS: usize = 400;
 const MAX_LINES: usize = 60;
 const MAX_POINTS: usize = 500;
+/// Nothing in the game comes near it. A chart can't be drawn with much larger ones.
+const MAX_NUMBER: f64 = 1e12;
 /// For a name or an explanation, and for one cell.
 const MAX_TEXT: usize = 600;
 const MAX_CELL: usize = 4_000;
@@ -242,8 +244,12 @@ impl Reading {
             for line in &mut c.lines {
                 short(&mut line.name);
                 line.points.truncate(MAX_POINTS);
+                line.points
+                    .retain(|p| p.iter().all(|n| n.abs() <= MAX_NUMBER));
             }
+            c.lines.retain(|l| !l.points.is_empty());
         }
+        self.curves.retain(|c| !c.lines.is_empty());
         self.missing.truncate(MAX_FOUND);
         self.missing.iter_mut().for_each(short);
     }
@@ -480,6 +486,13 @@ pub fn read(game: Option<&Game>, store: &Path, when: When) -> Result<Reading> {
 }
 
 /// The same, and whether it is still in the mods folder.
+/// One of ours, but a mod or a full disk may have changed it since.
+fn kept(file: &Path) -> Result<Reading> {
+    let mut kept: Reading = load(file)?;
+    kept.tidy();
+    Ok(kept)
+}
+
 fn newest(game: Option<&Game>, store: &Path, when: When) -> Result<(Reading, bool)> {
     if let Some(dir) = game.and_then(folder).filter(|d| is_ours(d)) {
         if let Some(Ok(new)) = fresh(&dir, when, String::new()) {
@@ -494,9 +507,7 @@ fn newest(game: Option<&Game>, store: &Path, when: When) -> Result<(Reading, boo
         }
         .into());
     }
-    let mut kept: Reading = load(&file)?;
-    kept.tidy();
-    Ok((kept, false))
+    Ok((kept(&file)?, false))
 }
 
 /// One reading, without the numbers.
@@ -532,12 +543,12 @@ fn made(path: &Path) -> Option<u64> {
 fn earlier(store: &Path, now: &Reading, waits: bool, against: Against) -> Result<Reading> {
     // Numbers that wait in the mods folder haven't pushed the last ones aside yet.
     let last = store.join(now.when.file());
-    if let Some(last) = waits.then(|| load::<Reading>(&last).ok()).flatten() {
+    if let Some(last) = waits.then(|| kept(&last).ok()).flatten() {
         if against == Against::Last || last.game != now.game {
             return Ok(last);
         }
     }
-    load(&store.join(older(now.when, against))).map_err(|_| match against {
+    kept(&store.join(older(now.when, against))).map_err(|_| match against {
         Against::Update => "Nothing to compare with yet. After the next update of Defilade, this shows what it changed".into(),
         _ => "Nothing to compare with yet. This compares with the time before, for example without one of your mods".into(),
     })

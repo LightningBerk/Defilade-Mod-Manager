@@ -145,6 +145,27 @@ fn copes_with_a_list_that_a_mod_changed() {
 }
 
 #[test]
+fn copes_with_a_damaged_reading_from_before() {
+    let t = tempfile::tempdir().unwrap();
+    let store = t.path().join("numbers");
+    fs::create_dir_all(&store).unwrap();
+    let mut old = serde_json::to_value(reading(book())).unwrap();
+    old["sheets"][0]["rows"] = json!([["CART"], []]);
+    let mut now = serde_json::to_value(reading(book())).unwrap();
+    now["curves"][0]["lines"][0]["points"] = json!([[1e20, 1.0], [2.0, -1e300], [3.0, 4.0]]);
+    now["curves"][0]["lines"][1]["points"] = json!([[1e20, 1.0]]);
+    fs::write(store.join("menu.json"), now.to_string()).unwrap();
+    for against in [Against::Update, Against::Last] {
+        let file = store.join(older(When::Menu, against));
+        fs::write(file, old.to_string()).unwrap();
+        assert!(changes(None, &store, When::Menu, against).is_ok());
+    }
+    let now = read(None, &store, When::Menu).unwrap();
+    assert_eq!(now.curves[0].lines.len(), 1);
+    assert_eq!(now.curves[0].lines[0].points, [[3.0, 4.0]]);
+}
+
+#[test]
 fn notes_say_whether_they_still_fit() {
     let t = tempfile::tempdir().unwrap();
     let note = notes().remove(0);
