@@ -224,6 +224,12 @@ fn change_config(game: &Game, action: impl FnOnce(&mut Value) -> Result<()>) -> 
     write_json(path, &config, "Could not save the setting")
 }
 
+/// Fails if the settings can't be saved right now. Asked before something else that belongs with
+/// them changes.
+pub(crate) fn can_save(game: &Game) -> Result<()> {
+    change_config(game, |_| Ok(()))
+}
+
 /// DefiladeSE's own switches. Before 1.3.0, its F9 menu had only the second one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -52,6 +52,9 @@ Only versions that players could download are listed, newest first. The manager 
 - Going back to vanilla after a game with mods is more reliable, also when you shut down your computer or uninstall the manager on Windows while you play.
 - When Defilade starts or runs without your mods, the manager says so and why.
 - If your saves can't be copied, for example because the disk is full, you can choose to start Defilade without a copy.
+- Fixed: what **Put back saves** replaced or took out is now kept as long as its copy, even if your saved battles take more than 500 MB.
+- Fixed: Defilade's replays and clips are no longer copied with your saves, where they took up room and time, and putting back saves leaves them alone.
+- Fixed: if a preset's settings can't be read or saved, switching to it no longer turns mods on and off.
 - When the disk is full or another program uses a file, the manager says so in plain words. Switching presets or updating DefiladeSE then goes back to how it was, instead of stopping halfway.
 - If Defilade's folder is gone, for example because its drive isn't connected, the manager says where it was instead of starting from zero.
 - Ready for The Scenario Box, our scenario mod that isn't out yet: with it, a **Scenarios** tab shows your scenarios, the mods each one needs, and the open lobbies the game saw last.

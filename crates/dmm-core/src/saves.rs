@@ -36,9 +36,10 @@ const LARGE: u64 = 1 << 20;
 const UNREAD: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 const CAMPAIGNS: &str = "campaigns";
 const BATTLES: &str = "saved_games";
-/// What else is in Defilade's user folder: recordings and caches the game makes again, the
+/// What else is in Defilade's user folder: recordings, which can take gigabytes, caches, the
 /// messages between its menu and its battles (`solo_split`), and what belongs to mods.
-const SKIP: [&str; 15] = [
+const SKIP: [&str; 18] = [
+    "clips",
     snapshots::FOLDER,
     "defiladese_config.json",
     "defiladese_config.json.tmp",
@@ -49,10 +50,12 @@ const SKIP: [&str; 15] = [
     "mods_disabled",
     "mods_removed",
     "play_logs",
+    "replays",
     "sentry",
     "sentry.dat",
     "shader_cache",
     "solo_split",
+    "thumbnails",
     "vulkan",
 ];
 
@@ -400,6 +403,7 @@ impl Space {
 
     /// Marks what doesn't fit as not kept. The files saved last go first. `needed` always fits.
     fn choose(&mut self, files: &mut Files, needed: &[String]) {
+        let needed: BTreeSet<&String> = needed.iter().collect();
         let limited = files
             .iter_mut()
             .filter(|(p, f)| Kind::of(p).limited() && f.kept);
@@ -471,6 +475,7 @@ fn clean(folder: &Path, max: u64) -> io::Result<()> {
     }
     let mut space = Space::new(max);
     let mut used = BTreeSet::new();
+    let mut newest: Option<BTreeSet<String>> = None;
     for id in ids.iter().take(KEEP) {
         let mut files = match read(folder, id) {
             Ok(files) => files,
@@ -480,7 +485,18 @@ fn clean(folder: &Path, max: u64) -> io::Result<()> {
             Err(e) => return Err(e),
         };
         let before = files.clone();
-        space.choose(&mut files, &[]);
+        let hashes = || files.values().map(|f| f.sha256.clone()).collect();
+        let newest = newest.get_or_insert_with(hashes);
+        // What a restore replaced or took out is nowhere else, so it stays as long as this copy.
+        let only_here = |(_, f): &(&String, &File)| f.kept && !newest.contains(&f.sha256);
+        let needed: Vec<String> = match parse(id) {
+            Some((_, Reason::Restore)) => {
+                let files = files.iter().filter(only_here);
+                files.map(|(path, _)| path.clone()).collect()
+            }
+            _ => vec![],
+        };
+        space.choose(&mut files, &needed);
         if files != before {
             write(folder, id, &files)?;
         }
@@ -821,6 +837,53 @@ mod tests {
         put_back(&g, 3, &[Kind::Other]).unwrap();
         assert_eq!(text(&g, "new_in_2027/a.sav").as_deref(), Some("old"));
         assert_eq!(text(&g, "mod_save.json"), None);
+    }
+
+    #[test]
+    fn recordings_are_neither_copied_nor_taken_away() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        player(&g);
+        save(&g, "general_memory.json", "small");
+        let recordings = ["replays/a.rep", "clips/b.mp4", "thumbnails/c.png"];
+        save(&g, recordings[0], "a long match");
+        keep(&g).unwrap();
+        let known = newest(&folder(&g).unwrap()).unwrap().1;
+        assert!(known.contains_key("general_memory.json"));
+        assert!(!known.keys().any(|p| recordings.contains(&p.as_str())));
+
+        // Recorded since, so putting back an older copy mustn't cost them.
+        recordings.iter().for_each(|r| save(&g, r, "newer"));
+        save(&g, "general_memory.json", "other");
+        put_back(&g, 0, ALL).unwrap();
+        assert_eq!(text(&g, "general_memory.json").as_deref(), Some("small"));
+        for r in recordings {
+            assert_eq!(text(&g, r).as_deref(), Some("newer"), "{r}");
+        }
+    }
+
+    #[test]
+    fn what_a_restore_took_out_stays_whatever_space_it_takes() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let (root, dir) = (user_data(&g).unwrap(), folder(&g).unwrap());
+        let later = "saved_games/game/fedcba9876543210/g1.dsav";
+        player(&g);
+        save(&g, BATTLE, "turn 1");
+        keep(&g).unwrap();
+        save(&g, BATTLE, "turn 9");
+        save(&g, later, "saved since");
+        put_back(&g, 0, ALL).unwrap();
+        assert_eq!(text(&g, later), None);
+
+        // The next game, with room for one battle only.
+        save(&g, CAMPAIGN, "day 2");
+        let now = list(root, &Files::new()).unwrap();
+        copy_all(root, now, &dir, Reason::Play, &[], 6).unwrap();
+        clean(&dir, 6).unwrap();
+        put_back(&g, 1, &[Kind::Battles]).unwrap();
+        assert_eq!(text(&g, later).as_deref(), Some("saved since"));
+        assert_eq!(text(&g, BATTLE).as_deref(), Some("turn 9"));
     }
 
     fn stored_files(g: &Game) -> Vec<PathBuf> {
