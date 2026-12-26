@@ -39,6 +39,12 @@ fn stops_a_running_game_and_says_so() {
         assert!(begun.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(20));
     }
+    // The player goes on changing mods while Steam starts the game.
+    fs::create_dir_all(dir.join("mods/early")).unwrap();
+    fs::write(dir.join("mods/early/mod.json"), r#"{"id":"early"}"#).unwrap();
+    fs::write(dir.join("mods/early/main.gd"), "extends Node").unwrap();
+    tell.send(session::News::Changed).unwrap();
+    std::thread::sleep(Duration::from_secs(2));
     // The menu and a battle.
     let mut running: Vec<_> = (0..2)
         .map(|_| {

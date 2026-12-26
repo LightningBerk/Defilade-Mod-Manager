@@ -65,6 +65,10 @@ Only versions that players could download are listed, newest first. The manager 
 - Ready for Defilade v0.1.275: that version can get a solo battle ready while you are still choosing it, so a mod or setting you changed in that moment could be missing in the battle. The manager now makes sure that it counts.
 - Defilade now uses F10 for its lighting, so the manager no longer offers that key when two mods clash over one. If you moved a mod to F10 before, it tells you.
 - DefiladeSE 1.3.1 and 1.3.2 can be added without a question about their program file.
+- Fixed: what **Put back saves** replaced or took out is now kept as long as its copy, even if your saved battles take more than 500 MB.
+- Fixed: Defilade's replays and clips are no longer copied with your saves, where they took up room and time, and putting back saves leaves them alone.
+- Fixed: if a preset's settings can't be read or saved, switching to it no longer turns mods on and off.
+- Mods you change while Steam is still starting Defilade are no longer reported as changed by another mod.
 
 ## 0.6.0 (2026-12-22)
 
