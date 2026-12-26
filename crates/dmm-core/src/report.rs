@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -122,6 +122,24 @@ pub fn now() -> u64 {
 fn read_start(path: &Path) -> String {
     let mut bytes = Vec::new();
     let _ = fs::File::open(path).map(|f| f.take(MAX_FILE).read_to_end(&mut bytes));
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The start and the end of a log. A crash is in its last lines, however long it got before.
+fn read_log(path: &Path) -> String {
+    let size = fs::metadata(path).map_or(0, |m| m.len());
+    if size <= MAX_FILE {
+        return read_start(path);
+    }
+    let half = MAX_FILE / 2;
+    let mut bytes = Vec::new();
+    let _ = fs::File::open(path).and_then(|mut f| {
+        (&mut f).take(half).read_to_end(&mut bytes)?;
+        bytes.extend_from_slice(b"\n");
+        f.seek(SeekFrom::Start(size - half))?;
+        // It may still grow.
+        f.take(half).read_to_end(&mut bytes)
+    });
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
@@ -495,7 +513,7 @@ impl Logs {
         let places = [extender::folder(game), user_data.map(PathBuf::from)];
         let own = |name: &str| {
             let mut files = places.iter().flatten().map(|d| d.join(name));
-            files.find(|f| fresh(f)).map(|f| read_start(&f))
+            files.find(|f| fresh(f)).map(|f| read_log(&f))
         };
         let logs = user_data.and_then(|d| fs::read_dir(d.join("logs")).ok());
         Logs {
@@ -509,7 +527,7 @@ impl Logs {
                 .map(|e| e.path())
                 .filter(|p| p.extension().is_some_and(|e| e == "log") && fresh(p))
                 .take(20)
-                .map(|p| read_start(&p))
+                .map(|p| read_log(&p))
                 .collect(),
         }
     }
@@ -1075,6 +1093,19 @@ mod tests {
         .unwrap();
         record_with(&g, now() - 60, None, &[]).unwrap();
         assert_eq!(titles(&g, true), ["The graphics card stopped answering"]);
+    }
+
+    #[test]
+    fn finds_a_crash_at_the_end_of_a_very_long_log() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let log = g.dir.join("user/logs/godot.log");
+        let line = "a mod prints this in every frame\n";
+        let long = line.repeat(MAX_FILE as usize / line.len() + 1);
+        fs::write(&log, format!("{long}handle_crash: Program crashed\n")).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert_eq!(titles(&g, true), ["Defilade crashed"]);
+        assert!(read_log(&log).len() as u64 <= MAX_FILE + 1);
     }
 
     #[test]
