@@ -153,10 +153,16 @@ impl Outside {
         let overlay = self.overlay.take().and_then(|t| t.join().ok()).unwrap_or_default();
         let (mut kinds, mut own) = (BTreeMap::<String, usize>::new(), String::new());
         if let Some(pipe) = &self.pipe {
-            let questions = pipe.desk.lock().unwrap().questions().to_vec();
+            let desk = pipe.desk.lock().unwrap();
+            let (questions, more) = (desk.questions().to_vec(), desk.more().clone());
+            drop(desk);
             for q in &questions {
                 *kinds.entry(format!("{:?}", q.kind)).or_default() += 1;
                 own += &format!("{} ({:?})\n", q.text, who(&self.game, q));
+            }
+            for kind in more {
+                *kinds.entry(format!("{kind:?}, more than counted")).or_default() += 1;
+                own += &format!("There was more of the kind {kind:?} than is listed here.\n");
             }
         }
         let mut nets = String::new();

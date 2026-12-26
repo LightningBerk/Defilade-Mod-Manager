@@ -34,7 +34,10 @@ static bool ends(const wstring &s, const wstring &p) { return s.size() >= p.size
 static bool inside(const wstring &p, const wstring &root) { return p == root || starts(p, root + L"\\"); }
 
 // Returns true if the call must be refused.
-static bool refuse(const char *call, const wstring &what) {
+static bool refuse(const char *call, wstring what) {
+	// One line in the log, always with the beginning of the name, whatever a mod wrote into it.
+	if (what.size() > 600) what = what.substr(0, 600) + L"...";
+	for (auto &c : what) if (c < 32 || (c >= 127 && c < 160) || c == 0x2028 || c == 0x2029) c = L'?';
 	EnterCriticalSection(&g_lock);
 	HANDLE h = CreateFileW(g_logfile.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr);
 	if (h != INVALID_HANDLE_VALUE) {
@@ -257,6 +260,14 @@ static bool bad_library(const wchar_t *name) {
 	wstring p = real_path(name);
 	return !inside(p, g_windows) && !is_steam_library(p);
 }
+// Whether an open file still is the one of this name, as `real_path` gives it.
+static bool same_file(HANDLE h, const wstring &p) {
+	wchar_t b[32768]; DWORD n = GetFinalPathNameByHandleW(h, b, 32768, 0);
+	if (!n || n >= 32768) return false;
+	wstring s = b;
+	if (starts(s, L"\\\\?\\")) s = s.substr(4);
+	return lower(s) == p;
+}
 static HMODULE WINAPI h_LoadLibraryExW(LPCWSTR n, HANDLE h, DWORD f) {
 	// A bare name, such as the pen driver the engine tries, means one already loaded or one
 	// Windows has. Nothing else is searched, so one that isn't there just isn't found.
@@ -272,8 +283,21 @@ static HMODULE WINAPI h_LoadLibraryExW(LPCWSTR n, HANDLE h, DWORD f) {
 		// A mod's own program code. Once loaded it can do anything, so this is one big question.
 		wstring p = real_path(n);
 		string what = inside(p, g_game + L"\\mods") ? utf8(p.substr(g_game.size() + 6)) : "";
-		bool yes = !what.empty() && ask_now("code", what) == Answer::yes && g_doors == Doors::ask;
-		if (!yes) DENY("load library", n ? n : L"", nullptr);
+		if (!what.empty() && g_doors == Doors::ask) {
+			// Held from the question until it has loaded, so that what loads is what was asked about.
+			HANDLE held = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+			if (held != INVALID_HANDLE_VALUE) {
+				HMODULE m = nullptr;
+				bool yes = same_file(held, p) && library_may(what);
+				if (yes) m = LoadLibraryExW(p.c_str(), nullptr, f);
+				DWORD e = GetLastError();
+				CloseHandle(held);
+				if (yes) { SetLastError(e); return m; }
+			}
+		} else if (!what.empty()) {
+			ask("code", what);
+		}
+		DENY("load library", n ? n : L"", nullptr);
 	}
 	return LoadLibraryExW(n, h, f);
 }

@@ -26,7 +26,7 @@ static std::mutex g_door_lock;
 static std::condition_variable g_answered;
 static std::map<string, Answer> g_answers; // by "kind\twhat"
 static std::vector<string> g_unsent;
-static const size_t MOST_QUESTIONS = 300;
+static const int MOST_QUESTIONS = 100; // of each kind, so a flood of one can't hide another
 
 static string utf8(const wstring &s) {
 	string o(s.size() * 3 + 1, 0);
@@ -50,8 +50,10 @@ static bool is_address(const char *s) { in6_addr x; return inet_pton(AF_INET, s,
 // outside the game hears the whole of it and shows it to the player alone.
 static string for_log(const string &kind, const string &what) {
 	if (kind == "link") {
-		size_t at = what.find("://"), end = at == string::npos ? at : what.find_first_of("/?#", at + 3);
-		return at == string::npos ? "a link" : what.substr(0, end);
+		size_t at = what.find("://"), end = at == string::npos ? at : what.find_first_of("/\\?#", at + 3);
+		if (at == string::npos) return "a link";
+		string site = what.substr(at + 3, end == string::npos ? end : end - at - 3); // without a name before an @
+		return what.substr(0, at + 3) + site.substr(site.rfind('@') + 1);
 	}
 	if (kind == "this-pc" || kind == "code" || kind == "clipboard" || kind == "screen" || kind == "microphone" || kind == "router") return what;
 	if (is_address(what.c_str())) return what.find(':') == string::npos ? "an IPv4 address" : "an IPv6 address";
@@ -59,8 +61,17 @@ static string for_log(const string &kind, const string &what) {
 	size_t dot = what.rfind('.');
 	return "a name" + (dot == string::npos ? string() : " ending in " + what.substr(dot));
 }
-static void tell_outside(const string &line) {
-	if (g_unsent.size() < MOST_QUESTIONS) g_unsent.push_back(line + "\n");
+static void tell_outside(const string &line) { g_unsent.push_back(line + "\n"); }
+// Whether another line about this kind still fits. If not, the player hears that there was more.
+// Under g_door_lock.
+static bool fits(const string &kind, const string &part = "") {
+	static std::map<string, int> used;
+	int &n = used[kind + part];
+	if (n > MOST_QUESTIONS) return false;
+	if (n++ < MOST_QUESTIONS) return true;
+	tell_outside("MORE\t" + kind + "\t-");
+	note_door(kind, "more than this log and the player's list hold");
+	return false;
 }
 
 // Only `ask` mode ever answers anything but yes.
@@ -73,7 +84,7 @@ static Answer ask(const string &kind, const string &raw) {
 		std::lock_guard<std::mutex> l(g_door_lock);
 		auto it = g_answers.find(key);
 		if (it != g_answers.end()) return it->second;
-		if (g_answers.size() >= MOST_QUESTIONS) return a;
+		if (!fits(kind)) return a;
 		g_answers[key] = a;
 		tell_outside((g_doors == Doors::ask ? "ASK\t" : "SAW\t") + key);
 		first = true;
@@ -81,15 +92,30 @@ static Answer ask(const string &kind, const string &raw) {
 	if (first) note_door(kind, for_log(kind, what));
 	return a;
 }
-// For calls that can't be put off. The program outside answers at once from what the person
-// chose earlier, and asks for the next time otherwise.
-static Answer ask_now(const string &kind, const string &what) {
-	Answer a = ask(kind, what);
-	if (a != Answer::wait) return a;
+// Whether a mod's library may load now. The caller holds the file, so that it stays as it is
+// until it has loaded. An answer counts for one such question only, never for a later one: the
+// number in it says which. The program outside answers at once from what the person chose
+// earlier, and asks them for the next time otherwise.
+static bool library_may(const string &raw) {
+	static int count = 0;
+	static bool silent = false;
+	string what = clean(raw), key;
+	bool first;
 	std::unique_lock<std::mutex> l(g_door_lock);
-	auto &now = g_answers[kind + "\t" + clean(what)];
-	g_answered.wait_for(l, std::chrono::seconds(2), [&] { return now != Answer::wait; });
-	return now;
+	if (!fits("code")) return false;
+	key = "code\t" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(++count) + " " + what;
+	static std::set<string> noted;
+	first = noted.insert(what).second;
+	g_answers[key] = Answer::wait;
+	tell_outside("ASK\t" + key);
+	// It reads the whole library first, which can take a moment.
+	bool came = g_answered.wait_for(l, std::chrono::seconds(silent ? 1 : 10), [&] { return g_answers[key] != Answer::wait; });
+	silent = !came;
+	bool yes = g_answers[key] == Answer::yes;
+	g_answers.erase(key);
+	l.unlock();
+	if (first) note_door("code", what);
+	return yes;
 }
 
 static void heard(const string &line) {
@@ -498,6 +524,18 @@ static BOOL WINAPI h_PeekMessageW(LPMSG m, HWND w, UINT a, UINT b, UINT r) { BOO
 static BOOL WINAPI h_GetMessageW(LPMSG m, HWND w, UINT a, UINT b) { BOOL ok = GetMessageW(m, w, a, b); if (ok > 0) seen(m); return ok; }
 static bool just(std::atomic<ULONGLONG> &when, ULONGLONG ms) { ULONGLONG t = when; return t && GetTickCount64() - t <= ms; }
 
+// A link that opens without a question is told all the same.
+static void saw_link(const string &what) {
+	{
+		std::lock_guard<std::mutex> l(g_door_lock);
+		string key = "link\t" + what;
+		if (g_answers.count(key) || !fits("link")) return;
+		g_answers[key] = Answer::yes;
+		tell_outside("SAW\t" + key);
+	}
+	note_door("link", for_log("link", what));
+}
+
 // Whether a link may open right now. If not, the program outside asks, and opens it itself.
 static bool link_opens(const wstring &url) {
 	if (g_doors == Doors::off) return true;
@@ -505,11 +543,13 @@ static bool link_opens(const wstring &url) {
 	bool shop = starts(s, L"steam://store/") || starts(s, L"steam://openurl/https://") || starts(s, L"steam://url/");
 	bool plain = starts(s, L"https://") || shop;
 	// One link for each click or key.
-	if (plain && just(g_touched, 1500)) { g_touched = 0; return true; }
+	bool clicked = plain && just(g_touched, 1500);
+	if (clicked) g_touched = 0;
 	string what = clean(utf8(url));
-	if (g_doors == Doors::tell) { ask("link", what); return true; }
+	if (clicked || g_doors == Doors::tell) { saw_link(what); return true; }
 	{
 		std::lock_guard<std::mutex> l(g_door_lock);
+		if (!fits("link", "held")) return false;
 		tell_outside("LINK\tlink\t" + what);
 	}
 	note_door("link", for_log("link", what));

@@ -14,8 +14,8 @@ Until the person answers, a connection just looks slow to the mod, and the game 
 
 - **Names are not looked up before a yes**, because the lookup alone can carry data out. The mod gets a stand-in address that leads nowhere. When it connects to it, we know which name was meant.
 - **A yes to a name isn't a yes to the home network.** If the name leads there, or to this PC, that is a question of its own.
-- **Links and pasting work as in a browser.** A link opens at once right after a click or key press, one for each. What was copied can be read right after Ctrl+V or Shift+Insert. These come from Windows, and a script can't make them. A link without a click is opened by the program outside, if the person agrees.
-- **A mod's own program library** is asked about by its contents, so a changed file is a new question. Once it runs, nothing here holds it. It starts with the next game.
+- **Links and pasting work as in a browser.** A link opens at once right after a click or key press, one for each. What was copied can be read right after Ctrl+V or Shift+Insert. These come from Windows, and a script can't make them. A link without a click is opened by the program outside, if the person agrees. All of them are told to the player, with the site they lead to first.
+- **A mod's own program library** is asked about by its contents, so a changed file is a new question, in the same game too. The file is held from the question until it has loaded, and each answer counts once. Once it runs, nothing here holds it. It starts with the next game.
 - **Which mod it was** is a guess from the mods' files: the one with the address in it, otherwise those that can go online at all.
 
 ## Matches
@@ -41,6 +41,8 @@ A held call returns nothing, as if Steam weren't there, and works the next time 
 `DMM_GUARD`: `log` only writes down what the script guard would refuse. `off`. Anything else refuses it.
 
 `DMM_DOORS`: `tell` (default) lets everything through and reports it once. `ask` holds it. `off`. `DMM_DOORS_PIPE` is the pipe to the program outside. `DMM_STEAM` is `tell` (default), `ask` (only together with `DMM_DOORS=ask`) or `off`, and `DMM_STEAM_NAMES=1` lists every function of Steam in the log with what we do about it. `DMM_DOORS_UDP=1` together with `ask` also holds UDP to plain addresses, apart from what a match needs. It is off until a real match has shown that the list is complete.
+
+Each kind of question has its own limit, and the player hears when there was more than fits.
 
 The log leaves out addresses and most of a link. Only the program outside gets them, for the player alone.
 

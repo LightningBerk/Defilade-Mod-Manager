@@ -10,12 +10,13 @@ use crate::{check, game::Game, mods, text, write_json, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Questions the person may get in one game. A mod that makes up addresses gets no more.
+/// Of each kind, so that a flood of one can't hide another.
 const MOST: usize = 40;
 const LONGEST: usize = 2000;
 const MAX_LIBRARY: u64 = 256 * 1024 * 1024;
@@ -147,6 +148,8 @@ pub struct Desk {
     questions: Vec<Question>,
     /// Answers for this game, by kind and what.
     said: BTreeMap<(Kind, String), bool>,
+    /// Kinds with more questions than fit.
+    more: BTreeSet<Kind>,
 }
 
 impl Desk {
@@ -161,7 +164,13 @@ impl Desk {
             saved: saved.unwrap_or_default(),
             questions: vec![],
             said: BTreeMap::new(),
+            more: BTreeSet::new(),
         }
+    }
+
+    /// The kinds of which there was more than `questions` holds. Has to be shown with them.
+    pub fn more(&self) -> &BTreeSet<Kind> {
+        &self.more
     }
 
     pub fn questions(&self) -> &[Question] {
@@ -178,6 +187,13 @@ impl Desk {
         let Some(kind) = Kind::parse(kind) else {
             return vec![];
         };
+        if verb == "MORE" {
+            self.more.insert(kind);
+            return vec![];
+        }
+        if verb == "ASK" && kind == Kind::Code {
+            return self.library(what);
+        }
         let open = match verb {
             "ASK" => kind != Kind::Link,
             "LINK" => kind == Kind::Link && is_web(what),
@@ -190,19 +206,10 @@ impl Desk {
         if kind.is_steam() && what != "use" {
             return vec![];
         }
-        let print = match kind {
-            Kind::Code => match self.fingerprint(what) {
-                Some(print) => Some(print),
-                // Nothing to say yes to. The game goes on without it.
-                None => return vec![],
-            },
-            _ => None,
-        };
         if open && kind != Kind::Link {
             let session = self.said.get(&(kind, what.into())).copied();
             let saved = self.saved.iter().find(|s| s.kind == kind && s.what == what);
-            let saved = saved.filter(|s| !s.yes || s.print == print).map(|s| s.yes);
-            if let Some(yes) = session.or(saved) {
+            if let Some(yes) = session.or(saved.map(|s| s.yes)) {
                 return vec![answer(kind, what, yes)];
             }
         }
@@ -212,23 +219,73 @@ impl Desk {
             // A link the person said no to doesn't come back in this game.
             let refused = self.said.get(&(kind, what.into())) == Some(&false);
             q.open |= open && !refused;
-            q.print = print;
+            if q.open && kind == Kind::Link {
+                q.text = link_text(what, true);
+            }
             return vec![];
         }
-        // There are only a few about Steam, so they always fit, whatever a mod made up before.
-        if kind.is_steam() || self.questions.len() < MOST {
-            let shown = text::one_line(what, 300);
-            self.questions.push(Question {
-                number: self.questions.len(),
-                kind,
-                text: sentence(kind, &shown),
-                what: shown,
-                open,
-                raw: what.into(),
-                print,
-            });
-        }
+        self.note(kind, what, open, None);
         vec![]
+    }
+
+    fn note(&mut self, kind: Kind, what: &str, open: bool, print: Option<String>) {
+        if self.questions.iter().filter(|q| q.kind == kind).count() >= MOST {
+            self.more.insert(kind);
+            return;
+        }
+        let shown = text::one_line(what, 300);
+        self.questions.push(Question {
+            number: self.questions.len(),
+            kind,
+            text: match kind {
+                Kind::Link => link_text(what, open),
+                _ => sentence(kind, &shown),
+            },
+            what: shown,
+            open,
+            raw: what.into(),
+            print,
+        });
+    }
+
+    /// The game wants to load a mod's library: `<number> <file>`. It holds the file as it is and
+    /// waits, so this always answers at once, for this number and these contents only. A yes the
+    /// person gives later counts when the game asks the next time.
+    fn library(&mut self, line: &str) -> Vec<Act> {
+        let Some((_, what)) = line.split_once(' ') else {
+            return vec![];
+        };
+        let reply = |yes| vec![answer(Kind::Code, line, yes)];
+        // Nothing to say yes to. The game goes on without it.
+        let Some(print) = self.fingerprint(what) else {
+            return reply(false);
+        };
+        let print = Some(print);
+        let key = (Kind::Code, what.to_string());
+        let saved = self
+            .saved
+            .iter()
+            .find(|s| s.kind == key.0 && s.what == what);
+        if self.said.get(&key) == Some(&false) || saved.is_some_and(|s| !s.yes) {
+            return reply(false);
+        }
+        let mut asked = self.questions.iter_mut().rev();
+        let asked = asked.find(|q| q.kind == Kind::Code && q.raw == what);
+        let same = asked.as_ref().is_some_and(|q| q.print == print);
+        let yes_now = same && self.said.get(&key) == Some(&true);
+        if yes_now || saved.is_some_and(|s| s.print == print) {
+            return reply(true);
+        }
+        if let Some(q) = asked {
+            q.open = same;
+            if same {
+                return reply(false);
+            }
+        }
+        // Another version of it is another question, which no earlier answer covers.
+        self.said.remove(&key);
+        self.note(Kind::Code, what, true, print);
+        reply(false)
     }
 
     /// What the person chose. A link is opened once, and never by itself later.
@@ -243,7 +300,7 @@ impl Desk {
             }
         } else if yes && q.print.is_some() && q.print != self.fingerprint(&q.raw) {
             return Err("That file has changed since the game asked. Start the game again".into());
-        } else {
+        } else if q.kind != Kind::Code {
             done.push(answer(q.kind, &q.raw, yes));
         }
         self.questions[number].open = false;
@@ -294,10 +351,42 @@ fn answer(kind: Kind, what: &str, yes: bool) -> Act {
     Act::Send(format!("{word}\t{}\t{what}\n", kind.word()))
 }
 
+/// Names the site a link really leads to, because the link itself can look like another one.
+fn link_text(link: &str, open: bool) -> String {
+    let inner = link
+        .get(..16)
+        .filter(|s| s.eq_ignore_ascii_case("steam://openurl/"));
+    let (inner, through) = match inner {
+        Some(_) => (&link[16..], "Steam"),
+        None => (link, "your browser"),
+    };
+    let site = match host(inner) {
+        _ if through != "Steam" && !is_web(link) => "something".into(),
+        // What counts is the end of a name, so a long one loses its beginning.
+        Some(h) if h.chars().count() > 80 => {
+            let end: String = h.chars().skip(h.chars().count() - 60).collect();
+            format!("…{}", text::one_line(&end, 80))
+        }
+        Some(h) => text::one_line(&h, 80),
+        None => "something".into(),
+    };
+    let who = if open {
+        "A mod wants to open"
+    } else {
+        "The game or a mod opened"
+    };
+    format!(
+        "{who} {site} in {through}. The whole link: {}",
+        text::one_line(link, 300)
+    )
+}
+
 /// A page for the browser. Everything else, such as `steam://run`, does more than show one.
 fn is_web(link: &str) -> bool {
     let shows = link.starts_with("https://") || link.starts_with("http://");
-    shows && !link.contains(|c: char| c.is_control() || c.is_whitespace() || c == '"')
+    shows
+        && host(link).is_some()
+        && !link.contains(|c: char| c.is_control() || c.is_whitespace() || c == '"')
 }
 
 fn sentence(kind: Kind, what: &str) -> String {
@@ -309,7 +398,7 @@ fn sentence(kind: Kind, what: &str) -> String {
         Kind::UdpHome => format!("The game or a mod sends data to {what} in your home network."),
         Kind::Match => format!("The game sends match data to {what}. If you are hosting or joining by address and this is the other player, say yes."),
         Kind::Router => "The game or a mod looks for your router, to let others reach this PC. Hosting by address does this too.".into(),
-        Kind::Link => format!("A mod wants to open {what} in your browser."),
+        Kind::Link => link_text(what, true),
         Kind::Clipboard => "A mod wants to read what you last copied.".into(),
         Kind::Screen => "A mod wants a picture of your whole screen, not just the game.".into(),
         Kind::Microphone => "A mod wants to use your microphone.".into(),
@@ -402,7 +491,8 @@ pub fn who(game: &Game, q: &Question) -> Who {
 
 fn host(link: &str) -> Option<String> {
     let rest = link.split_once("://")?.1;
-    let host = rest.split(['/', '?', '#']).next()?;
+    // Browsers read a backslash as a slash.
+    let host = rest.split(['/', '\\', '?', '#']).next()?;
     let host = host.rsplit('@').next()?.to_lowercase();
     (!host.is_empty()).then_some(host)
 }
@@ -723,28 +813,49 @@ mod tests {
     fn a_library_that_changed_is_a_new_question() {
         let t = tempfile::tempdir().unwrap();
         let (g, mut d) = desk(t.path());
+        let new = || Desk::new(&g, &t.path().join("doors.json"));
         add(&g.mod_roots[0], "Fast", "");
         let dll = g.mod_roots[0].join("Fast/fast.dll");
         fs::write(&dll, "one").unwrap();
-        let line = "ASK\tcode\tfast\\fast.dll";
         // Windows doesn't mind the case, other systems do.
-        let line = if cfg!(windows) {
-            line.into()
-        } else {
-            line.replace("fast\\", "Fast\\")
+        let file = if cfg!(windows) { "fast" } else { "Fast" };
+        let file = format!("{file}\\fast.dll");
+        // Each answer is for one number only.
+        let asks = |d: &mut Desk, n: u32| {
+            let said = d.hear(&format!("ASK\tcode\t7-{n} {file}"));
+            let line = |word| Act::Send(format!("{word}\tcode\t7-{n} {file}\n"));
+            assert!(said == [line("YES")] || said == [line("NO")], "{said:?}");
+            said == [line("YES")]
         };
-        assert_eq!(d.hear(&line), []);
+        assert!(!asks(&mut d, 1));
+        // An answer never counts for contents that came after the question.
         fs::write(&dll, "two").unwrap();
         assert!(d.answer(0, Say::Always).is_err());
-        assert_eq!(d.hear(&line), []);
-        assert_eq!(d.answer(0, Say::Always).unwrap().len(), 1);
-        assert_eq!(who(&g, &d.questions()[0]), Who::Named(vec!["Fast".into()]));
-        let mut d = Desk::new(&g, &t.path().join("doors.json"));
-        assert_eq!(d.hear(&line).len(), 1);
+        assert!(!asks(&mut d, 2));
+        assert!(d.answer(0, Say::Always).is_err());
+        assert_eq!(d.questions().len(), 2);
+        assert_eq!(d.answer(1, Say::Yes).unwrap(), []);
+        assert!(asks(&mut d, 3) && asks(&mut d, 4));
+        // The same holds after a yes, in the same game.
         fs::write(&dll, "three").unwrap();
-        let mut d = Desk::new(&g, &t.path().join("doors.json"));
-        assert_eq!(d.hear(&line), []);
-        assert!(d.questions()[0].open);
+        assert!(!asks(&mut d, 5) && !asks(&mut d, 6));
+        assert!(d.questions()[2].open);
+        fs::write(&dll, "two").unwrap();
+        assert!(!asks(&mut d, 7), "the yes is used up");
+        assert_eq!(d.answer(3, Say::Always).unwrap(), []);
+        assert!(asks(&mut d, 8));
+        assert_eq!(who(&g, &d.questions()[0]), Who::Named(vec!["Fast".into()]));
+        let mut d = new();
+        assert!(asks(&mut d, 1));
+        fs::write(&dll, "three").unwrap();
+        assert!(!asks(&mut d, 2));
+        let mut d = new();
+        assert!(!asks(&mut d, 1) && d.questions()[0].open);
+        // A no is for every version.
+        assert_eq!(d.answer(0, Say::No).unwrap(), []);
+        fs::write(&dll, "four").unwrap();
+        assert!(!asks(&mut d, 2));
+        assert_eq!(d.questions().len(), 1);
         // Nothing outside the mods folder is even looked at.
         for bad in [
             "..\\x.dll",
@@ -753,9 +864,67 @@ mod tests {
             "x.dll",
             "Fast\\..\\x.dll",
         ] {
-            assert_eq!(d.hear(&format!("ASK\tcode\t{bad}")), []);
+            let no = vec![Act::Send(format!("NO\tcode\t1 {bad}\n"))];
+            assert_eq!(d.hear(&format!("ASK\tcode\t1 {bad}")), no);
         }
         assert_eq!(d.questions().len(), 1);
+        // Where nothing is asked, it is only noticed.
+        assert_eq!(d.hear(&format!("SAW\tcode\t{file}")), []);
+    }
+
+    #[test]
+    fn a_link_names_the_site_it_leads_to() {
+        let t = tempfile::tempdir().unwrap();
+        let (_, mut d) = desk(t.path());
+        let long = format!("https://known.example.{}.other.example/", "a".repeat(200));
+        for (link, starts) in [
+            (
+                "https://known.example@other.example/x",
+                "A mod wants to open other.example in your browser.",
+            ),
+            (
+                "https://other.example\\@known.example/",
+                "A mod wants to open other.example in your browser.",
+            ),
+            (&long, "A mod wants to open …"),
+        ] {
+            d.hear(&format!("LINK\tlink\t{link}"));
+            let q = d.questions().last().unwrap();
+            assert!(q.text.starts_with(starts), "{}", q.text);
+            assert!(q.text.contains(".example in your browser."), "{}", q.text);
+        }
+        d.hear("SAW\tlink\tsteam://openurl/https://known.example@other.example/");
+        let q = d.questions().last().unwrap();
+        assert!(
+            q.text
+                .starts_with("The game or a mod opened other.example in Steam."),
+            "{}",
+            q.text
+        );
+        assert!(!q.open);
+        // One that was only noticed becomes a question when it's held.
+        d.hear("SAW\tlink\thttps://late.example/");
+        d.hear("LINK\tlink\thttps://late.example/");
+        let q = d.questions().last().unwrap();
+        assert!(q.open && q.text.starts_with("A mod wants to open late.example"));
+    }
+
+    #[test]
+    fn a_flood_of_one_kind_hides_no_other_and_is_told() {
+        let t = tempfile::tempdir().unwrap();
+        let (_, mut d) = desk(t.path());
+        for n in 0..MOST {
+            d.hear(&format!("SAW\tweb\t{n}.example"));
+        }
+        assert!(d.more().is_empty());
+        d.hear("SAW\tweb\tone.more.example");
+        d.hear("SAW\tclipboard\tread");
+        assert_eq!(d.questions().last().unwrap().kind, Kind::Clipboard);
+        d.hear("MORE\tudp\t-");
+        assert_eq!(
+            d.more().iter().copied().collect::<Vec<_>>(),
+            [Kind::Web, Kind::Udp]
+        );
     }
 
     #[test]

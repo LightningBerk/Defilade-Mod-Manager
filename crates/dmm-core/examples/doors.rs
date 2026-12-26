@@ -14,6 +14,7 @@ fn main() {
     let pipe = Pipe::new(name.clone(), desk, |link| println!("OPENED {link}")).unwrap();
     println!("READY");
     let mut told = 0;
+    let mut said_more = Default::default();
     loop {
         let list = std::fs::read_to_string(answers).unwrap_or_default();
         let questions = pipe.desk.lock().unwrap().questions().to_vec();
@@ -27,6 +28,11 @@ fn main() {
             );
         }
         told = questions.len();
+        let more = pipe.desk.lock().unwrap().more().clone();
+        if more != said_more {
+            println!("MORE than shown: {more:?}");
+            said_more = more;
+        }
         for q in questions.iter().filter(|q| q.open) {
             let kind = format!("{:?}", q.kind).to_lowercase();
             let found = list.lines().find_map(|l| {
