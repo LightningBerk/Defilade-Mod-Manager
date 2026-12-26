@@ -218,6 +218,17 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// For a file that can't be read or understood. The person may have turned the update checks
+    /// off, so don't go online.
+    fn unknown() -> Self {
+        Settings {
+            check_updates: false,
+            ..Settings::default()
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct View {
     /// This app's own version.
@@ -311,28 +322,35 @@ fn read_settings(app: &AppHandle) -> Settings {
 }
 
 fn read_settings_in(dir: &Path) -> Settings {
-    let Ok(bytes) = std::fs::read(dir.join(SETTINGS)) else {
-        return Settings::default();
-    };
-    // If it is damaged, the person may have turned the update checks off, so don't go online.
-    serde_json::from_slice(&bytes).unwrap_or(Settings {
-        game_dir: None,
-        check_updates: false,
-        kept: vec![],
-        ..Settings::default()
-    })
+    saved_settings(&dir.join(SETTINGS)).unwrap_or_else(|_| Settings::unknown())
+}
+
+/// An error if the file is there but can't be opened, such as while another program holds it.
+fn saved_settings(file: &Path) -> std::io::Result<Settings> {
+    match std::fs::read(file) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_else(|_| Settings::unknown())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+        Err(e) => Err(e),
+    }
 }
 
 fn change_settings(app: &AppHandle, action: impl FnOnce(&mut Settings)) -> Result<()> {
+    change_settings_in(&settings_file(app)?, action)
+}
+
+fn change_settings_in(file: &Path, action: impl FnOnce(&mut Settings)) -> Result<()> {
+    // Commands run beside each other, and one may not undo what another just saved.
+    static CHANGING: Mutex<()> = Mutex::new(());
+    let _guard = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
     let what = "Could not save settings";
-    let file = settings_file(app)?;
-    let mut settings = read_settings(app);
+    // Writing over what can't be read now would lose it.
+    let mut settings = saved_settings(file).map_err(|e| format!("{what}: {e}"))?;
     action(&mut settings);
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{what}: {e}"))?;
     }
     let json = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
-    dmm_core::write_json(&file, &json, what)
+    dmm_core::write_json(file, &json, what)
 }
 
 fn find_game(app: &AppHandle) -> Option<Game> {
@@ -2277,6 +2295,47 @@ mod tests {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(config["identifier"], super::IDENTIFIER);
+    }
+
+    /// Doesn't exist yet, like the settings folder at the first start.
+    fn folder(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("dmm-settings-{name}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn unreadable_settings_keep_the_app_offline_and_stay() {
+        let t = folder("unreadable");
+        let file = t.join(super::SETTINGS);
+        let online = || super::read_settings_in(&t).check_updates;
+        let change = || super::change_settings_in(&file, |s| s.splash = false);
+        // The first start.
+        assert!(online());
+        change().unwrap();
+        assert!(online() && !super::read_settings_in(&t).splash);
+        std::fs::write(&file, "{ damaged").unwrap();
+        assert!(!online());
+        // A folder stands for a file that something else holds.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(!online());
+        assert!(change().is_err() && file.is_dir());
+        std::fs::remove_dir_all(t).unwrap();
+    }
+
+    #[test]
+    fn changes_made_at_once_all_count() {
+        let t = folder("at-once");
+        let file = t.join(super::SETTINGS);
+        std::thread::scope(|s| {
+            for n in 0..20 {
+                let file = &file;
+                s.spawn(move || {
+                    super::change_settings_in(file, |s| s.kept.push(n.to_string())).unwrap()
+                });
+            }
+        });
+        assert_eq!(super::read_settings_in(&t).kept.len(), 20);
+        std::fs::remove_dir_all(t).unwrap();
     }
 
     #[test]
