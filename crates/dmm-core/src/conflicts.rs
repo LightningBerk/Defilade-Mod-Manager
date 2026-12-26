@@ -661,7 +661,10 @@ func _process(_delta):
         // F9 opens DefiladeSE's menu, and F11 is the game's.
         assert_eq!((god.free, god.now.as_str()), (vec!["F7".into()], "F5"));
         assert_eq!(fire.by, Handle::Action("fire".into()));
-        assert_eq!((fire.label.as_str(), fire.free.len()), ("Fire", 9));
+        assert_eq!(
+            (fire.label.as_str(), fire.free.len()),
+            ("Fire", keys::OFFERED.len() - 1)
+        );
     }
 
     #[test]
