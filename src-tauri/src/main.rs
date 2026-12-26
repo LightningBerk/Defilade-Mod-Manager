@@ -855,7 +855,20 @@ fn change<T>(
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(app)?;
     refuse_while_running(&game)?;
-    action(&game)
+    change_closed(&game, action)
+}
+
+/// Changes mods while the game is closed, so that the guard doesn't take it for something that a
+/// mod did.
+fn change_closed<T>(game: &Game, action: impl FnOnce(&Game) -> Result<T>) -> Result<T> {
+    // After a game it compares the mods with those from before. That takes a few seconds.
+    session::let_close(game);
+    let done = action(game);
+    // Before a game, also if only half of it worked.
+    if session::waiting(game) {
+        with_guard(|link| link.news.send(News::Changed));
+    }
+    done
 }
 
 /// The same for what also works while the game runs, because it leaves alone what that uses.
@@ -869,8 +882,9 @@ fn change_or_add<T>(
     let running = session::game_running(game.build);
     if running {
         refuse_adding(&game)?;
+        return action(&game, true);
     }
-    action(&game, running)
+    change_closed(&game, |game| action(game, false))
 }
 
 /// Adding a mod during a game only makes sense if the game can load it, and only the guard can

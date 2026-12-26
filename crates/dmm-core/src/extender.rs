@@ -305,7 +305,9 @@ fn put_original_back(game: &Game) -> Result<()> {
 pub(crate) struct Before {
     library: Vec<u8>,
     loader: Vec<u8>,
-    settings: Option<Vec<u8>>,
+    /// The inner one is nothing if there was no such file. The outer one is if it couldn't be
+    /// read, and then it is left alone.
+    settings: Option<Option<Vec<u8>>>,
     steam_build: Option<String>,
     /// The game has started, so whatever Steam had to do before that is over.
     started: bool,
@@ -333,7 +335,7 @@ impl Before {
         Some(Before {
             library: read(&original).ok()??,
             loader: read(&live).ok()??,
-            settings: read(&override_file(game)).ok()?,
+            settings: read(&override_file(game)).ok(),
             steam_build: game.steam_build(),
             started: false,
             left: vec![],
@@ -356,7 +358,7 @@ impl Before {
             }
         }
         if let Ok(settings) = read(&override_file(game)) {
-            self.settings = settings;
+            self.settings = Some(settings);
         }
     }
 
@@ -420,9 +422,12 @@ impl Before {
     }
 
     fn repair_settings(&self, game: &Game, changed: &mut Vec<String>) -> Result<()> {
+        let Some(before) = &self.settings else {
+            return Ok(());
+        };
         let settings = override_file(game);
         let there = settings.symlink_metadata().is_ok();
-        let same = match &self.settings {
+        let same = match before {
             Some(before) => files::holds(&settings, before),
             // An empty one does nothing.
             None => !there || files::holds(&settings, b""),
@@ -437,7 +442,7 @@ impl Before {
                 .map(|_| ())
                 .or_else(|e| files::put_aside(&settings).map_err(|_| e))?;
         }
-        if let Some(before) = &self.settings {
+        if let Some(before) = before {
             put_bytes(before, &settings)?;
         }
         changed.push(name_of(&settings));
@@ -718,6 +723,21 @@ mod tests {
                 assert_eq!(fs::read_to_string(&parked).unwrap(), LOADER);
                 assert!(!override_file(&g).exists());
             }
+        }
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_do_not_keep_the_library_from_going_back() {
+        let t = tempfile::tempdir().unwrap();
+        for g in while_playing(t.path()) {
+            fs::create_dir(override_file(&g)).unwrap();
+            let mut before = Before::take(&g, false).unwrap();
+            before.game_started(&g);
+            let (_, original) = places(&g);
+            fs::write(&original, "swapped").unwrap();
+            assert_eq!(put_back(&g, &mut before), [name_of(&original)]);
+            assert_eq!(live(&g), "game");
+            assert!(override_file(&g).is_dir());
         }
     }
 
