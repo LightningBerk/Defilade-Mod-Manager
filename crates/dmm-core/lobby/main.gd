@@ -827,9 +827,9 @@ func _verdict(shape: String, others: Array, leads: bool) -> Dictionary:
 		# Only people who agreed are left, perhaps just this one.
 		var still_there := {}
 		for id in _first:
-			if _mods.has(id):
-				still_there[id] = str(_mods[id].get("print"))
-		verdict = {"said": "good", "why": "", "on": still_there, "off": {}, "at_host": still_there.keys().filter(func(id): return kind_for_all(id, _mods[id], others) == "host")}
+			if _asked.has(id):
+				still_there[id] = str(_asked[id].get("print"))
+		verdict = {"said": "good", "why": "", "on": still_there, "off": {}, "at_host": still_there.keys().filter(func(id): return kind_for_all(id, _asked[id], others) == "host")}
 	elif consent.mine() == null and not _was_good and not consent.can_agree():
 		return {"said": "bad", "why": "Not everybody's mods could be shown, so nobody could be asked."}
 	elif consent.mine() == null:
@@ -868,7 +868,7 @@ func _stay_off(verdict: Dictionary, leads: bool) -> void:
 		if not _first.has(id):
 			off[id] = true
 	if leads:
-		_frozen = _mods.keys().filter(func(id): return not _first.has(id) and asks(_mods[id]))
+		_frozen = _asked.keys().filter(func(id): return not _first.has(id) and asks(_asked[id]))
 	else:
 		for id in _frozen_at_host():
 			off[id] = true
@@ -931,7 +931,7 @@ func _hand_over(now: int) -> void:
 	if _state == "good":
 		for id in _left_out:
 			if _left_out[id] == ELSEWHERE:
-				word["on"][id] = str(_mods[id].get("print"))
+				word["on"][id] = str(_asked[id].get("print"))
 	if file != _word_file:
 		_drop_word()
 	elif word == _word and now < _next_word:

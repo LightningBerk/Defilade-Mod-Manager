@@ -450,7 +450,9 @@ fn ask(game: &Game, patience: Duration) -> Result<()> {
     let dir = folder(game).ok_or(what)?;
     let request = dir.join(LEAVE);
     let last = read_json(&request).unwrap_or_default();
-    let number = last["number"].as_f64().unwrap_or(0.0) as u64 + 1;
+    // Mods can write to the file, so it can hold anything.
+    let number = last["number"].as_f64();
+    let number = number.filter(|n| *n < (1u64 << 53) as f64).unwrap_or(0.0) as u64 + 1;
     write_json(&request, &json!({"number": number}), what)?;
     let answer = || {
         let said = read_json(&dir.join(LEFT)).unwrap_or_default();
@@ -527,6 +529,10 @@ mod tests {
         assert_eq!(ask(&g, soon).unwrap_err(), "Not now.");
         fs::write(dir.join(LEFT), r#"{"number": 3.0, "problem": ""}"#).unwrap();
         ask(&g, soon).unwrap();
+        // Mods can write there too, also what no number has room for.
+        fs::write(dir.join(LEAVE), r#"{"number": 1e300}"#).unwrap();
+        ask(&g, soon).unwrap_err();
+        assert_eq!(read_json(&dir.join(LEAVE)).unwrap()["number"], 1);
     }
 
     #[test]
