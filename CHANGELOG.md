@@ -65,6 +65,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Ready for Defilade v0.1.275: that version can get a solo battle ready while you are still choosing it, so a mod or setting you changed in that moment could be missing in the battle. The manager now makes sure that it counts.
 - Defilade now uses F10 for its lighting, so the manager no longer offers that key when two mods clash over one. If you moved a mod to F10 before, it tells you.
 - DefiladeSE 1.3.1 and 1.3.2 can be added without a question about their program file.
+- Your options stay as they are when another program, such as a virus scanner, holds on to their file for a moment.
 
 ## 0.6.0 (2026-12-22)
 
