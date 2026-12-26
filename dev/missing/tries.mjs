@@ -629,6 +629,32 @@ const tries = {
     await t.has("#missing-list", "You have 1.2.0 and 1.1.0");
     t.is(await t.page.$$eval("#missing-list li", (all) => all.length), 1);
   },
+  "a long line with many separators doesn't stop the window": async (t) => {
+    await t.paste(`1. a${" | b".repeat(10000)}`);
+    await t.has("#message", "isn't a mod list");
+  },
+  "a mod that changed while it waited stays off": async (t) => {
+    await t.page.evaluate(() => { const { root, entry, name } = view.mods.find((m) => m.id === "night"); queue.push({ root, entry, name, on: true, closed: true }); });
+    await t.page.evaluate(() => {
+      const look = commands.check_files;
+      findings.night = [{ kind: "programs", asks: true, title: "It can start programs", files: [] }];
+      // The real look through all files takes a while, too.
+      commands.check_files = async () => { await new Promise((done) => setTimeout(done, 700)); return look(); };
+      closeGame();
+      dispatchEvent(new Event("focus"));
+    });
+    await t.has("#message", "Night Battles changed after you said yes, so it stays off");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.entry === "night").enabled), false);
+  },
+  "a mod page that takes long still shows what is new": async (t) => {
+    await t.page.click("#tab-pages");
+    await t.page.waitForFunction(() => pages.page?.live);
+    await t.page.evaluate(() => {
+      const page = commands.mod_page;
+      commands.mod_page = async (a) => { await new Promise((done) => setTimeout(done, 1300)); return { ...(await page(a)), title: "Something new" }; };
+    });
+    await t.page.waitForFunction(() => pages.page.title === "Something new");
+  },
   "a second download of the same name counts": async (t) => {
     const winter = ["winter", "Winter Camouflage", "1.0.2", 6];
     await t.set("otherFiles", ["winter"]);

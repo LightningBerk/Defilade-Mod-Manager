@@ -376,6 +376,8 @@ async function workOffQueue() {
   const open = $("missing").open;
   if (open) $("missing").close();
   if (closed) {
+    // They may have changed during the game, and the look after it takes a while.
+    if (on.length) await waitForCheck();
     const changed = on.filter((m) => kindsOf(m).some((k) => !agreed.get(placeOf(m))?.includes(k)));
     for (const mod of changed) on.splice(on.indexOf(mod), 1);
     await run(async () => {
@@ -2215,7 +2217,7 @@ document.addEventListener("paste", (e) => {
     getting.note = what;
     redrawMissing();
   };
-  if (!text.includes("Defilade mod list") && !/^\D{0,3}\d+\. .+ \| .* \| .+ \| (no link|#\d|(https:\/\/)?(www\.)?nexusmods\.com)/m.test(text)) {
+  if (!text.includes("Defilade mod list") && !/^\D{0,3}\d+\. [^|\n]+ \| [^|\n]* \| [^|\n]+ \| (no link|#\d|(https:\/\/)?(www\.)?nexusmods\.com)/m.test(text)) {
     if (field || open.includes("paste")) return;
     if (e.clipboardData?.files.length) tell("To add a mod, drag its file onto this window.");
     else if (text.trim()) tell("What you copied isn't a mod list. Copy the list again, then come straight back and paste it.");
