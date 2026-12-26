@@ -75,6 +75,7 @@ jobs:
         run: python3 .github/licences.py --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked -p dmm-core
+      - run: cargo test --locked -p defilade-mod-manager
       - run: cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
       # Mods in agreed lobbies, which only development builds have.
       - run: cargo clippy --locked --workspace --all-targets --features lobby-mods -- -D warnings
