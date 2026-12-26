@@ -248,6 +248,11 @@ impl Stage<'_> {
                 ('x', V::Int(n)) => Some(format!("{n:x}")),
                 ('X', V::Int(n)) => Some(format!("{n:X}")),
                 ('d', V::Float(n)) => Some(format!("{}", *n as i64)),
+                ('c', V::Text(_)) => None,
+                ('c', _) => {
+                    from |= LOST;
+                    None
+                }
                 _ => None,
             };
             let mut part = part.unwrap_or_else(|| {
@@ -320,7 +325,22 @@ impl Stage<'_> {
                     Some(c) => Val::text(&c.to_string()),
                     None => Val::unknown(0),
                 },
-                _ => Val::text(&GAP.to_string()),
+                _ => Val::text(&GAP.to_string()).and_from(LOST),
+            },
+            "floori" | "ceili" | "roundi" | "floor" | "ceil" | "round" => match first?.v {
+                V::Int(n) => Val::int(n),
+                V::Float(n) => {
+                    let n = match &name[..2] {
+                        "fl" => n.floor(),
+                        "ce" => n.ceil(),
+                        _ => n.round(),
+                    };
+                    match name.ends_with('i') {
+                        true => Val::int(n as i64),
+                        false => Val::new(V::Float(n)),
+                    }
+                }
+                _ => Val::unknown(0),
             },
             "ord" => match known(first?).and_then(|t| t.chars().next()) {
                 Some(c) => Val::int(c as i64),
@@ -362,11 +382,18 @@ impl Stage<'_> {
                 all.truncate(MAX_ITEMS);
                 Val::array(all)
             }
-            "load" | "preload" => self.load(first?),
-            "str_to_var" => match known(first?) {
-                Some(t) => self.read_value(t),
-                None => Val::unknown(first?.from),
-            },
+            "load" | "preload" => self.load(first?, false),
+            "str_to_var" => {
+                self.unseen_code(first?.from);
+                match known(first?) {
+                    Some(t) => self.read_value(t),
+                    None => Val::unknown(first?.from),
+                }
+            }
+            "bytes_to_var" => {
+                let lost = if is_blank(first?) { 0 } else { LOST };
+                Val::unknown(first?.all_from() | lost)
+            }
             // It leads back to the object, see `get_instance_id`.
             "instance_from_id" => first?.clone(),
             "bytes_to_var_with_objects" => Val::unknown(first?.all_from()),
@@ -398,6 +425,8 @@ impl Stage<'_> {
     /// A function was asked for by a name we don't know. That matters where it could be one that
     /// leads out of the game.
     fn reaches(&mut self, object: &Val, name: Option<&Val>) {
+        self.unseen_code(name.map_or(0, |n| n.from & ORIGIN));
+        self.missed();
         for o in object.each() {
             let class = match &o.v {
                 V::Native(c) => c.clone(),
@@ -405,7 +434,8 @@ impl Stage<'_> {
                 _ => continue,
             };
             let partly = || name.and_then(text_of).map(shown).unwrap_or_default();
-            if matches!(&*class, "OS" | "ClassDB" | "Engine") {
+            let doors = ["OS", "ClassDB", "Engine", "FileAccess", "DirAccess", "IP"];
+            if doors.contains(&&*class) || is_net(&class) {
                 self.ask(Kind::Hidden, partly());
             }
         }
@@ -416,8 +446,14 @@ impl Stage<'_> {
         match &object.v {
             V::Any(_) => join(object.each().iter().map(|o| self.member(o, name))),
             V::Object(o) => {
+                if let Some(v) = self.accessed(o, name, None) {
+                    return v.and_from(object.from);
+                }
                 if let Some(v) = o.get(name) {
                     return v.and_from(object.from);
+                }
+                if let Some(v) = o.def.as_ref().and_then(|d| self.signal(d, name)) {
+                    return v;
                 }
                 if let Some(def) = &o.def {
                     if let Some(v) = self.of_class(def, name) {
@@ -466,7 +502,7 @@ impl Stage<'_> {
     pub fn property_set(&mut self, object: &Rc<Object>, name: &str, value: &Val) {
         match (&*object.native, name) {
             ("HTTPRequest", "download_file") => self.touch(value, Way::Write, NET),
-            (_, "source_code") if object.native.contains("Script") => {}
+            (_, "source_code") => self.new_code(object, value),
             // A click on it opens this like `OS.shell_open` does.
             ("LinkButton", "uri") => self.opens(value),
             (_, name) if SHOWN.contains(&name) => self.shows(value),
@@ -477,6 +513,15 @@ impl Stage<'_> {
     pub fn awaited(&mut self, v: Val) -> Val {
         match &v.v {
             V::Method(m) => Val::unknown(m.0.from | came_from(&m.0)),
+            V::Object(o) if &*o.native == "Signal" => match o.get("~sent").map(|s| s.v) {
+                Some(V::Array(sent)) => {
+                    let sent = sent.borrow();
+                    let one = if sent.len() == 1 { sent.first() } else { None };
+                    let all = one.cloned().unwrap_or(Val::array(sent.clone()));
+                    join([all, Val::unknown(MADE_UP)])
+                }
+                _ => Val::unknown(MADE_UP),
+            },
             _ => v,
         }
     }
@@ -497,8 +542,21 @@ impl Stage<'_> {
         }
     }
 
-    /// Code is started that came from where nobody can look before the mod is added.
+    /// A property gets something that could be the code of a script.
+    fn unseen_name(&mut self, name: &Val) {
+        for name in name.each() {
+            if matches!(name.v, V::Text(_) | V::Unknown) {
+                self.unseen_code(name.from);
+            }
+        }
+    }
+
+    /// Code is started that came from where nobody can look before the mod is added, or out of
+    /// the mod in a way that we can't follow.
     fn unseen_code(&mut self, from: From) {
+        if from & (LOST | MIXED) != 0 && from & (MADE_UP | SKIPPED) == 0 {
+            self.ask(Kind::Hidden, String::new());
+        }
         if from & NET != 0 {
             self.ask(Kind::Fetches, String::new());
         }
@@ -507,13 +565,34 @@ impl Stage<'_> {
         }
     }
 
+    /// A script gets this as its code. Starting it takes another step, but nobody has a reason to
+    /// leave that out.
+    pub fn new_code(&mut self, script: &Rc<Object>, code: &Val) {
+        let made = self.run_code(code);
+        let before = script.get("~made");
+        self.set_field(script, "~made", join(before.into_iter().chain([made])));
+    }
+
     /// Starts a script that was put together while running.
-    fn run_code(&mut self, code: &Val) -> Val {
+    pub fn run_code(&mut self, code: &Val) -> Val {
         let mut made = Vec::new();
         for code in code.each() {
             self.unseen_code(code.from);
-            // Good mods do this too in ways that can't be followed, so it isn't asked about.
             if is_blank(&code) {
+                self.missed();
+
+                if code.from & TOO_MANY != 0 {
+                    let (texts, all) = dropped();
+                    let defs = texts.iter().filter_map(|t| self.build(t));
+                    made.extend(defs.map(|def| Val::new(V::Script(def))));
+                    if all {
+                        continue;
+                    }
+                }
+                // Not where all of it is only made up, to see what a function does.
+                if code.from & MADE_UP == 0 && !self.both {
+                    self.ask(Kind::Hidden, String::new());
+                }
                 continue;
             }
             if let Some(text) = text_of(&code) {
@@ -531,28 +610,39 @@ impl Stage<'_> {
         join(made)
     }
 
-    /// `load`, and what DefiladeSE has for it.
-    fn load(&mut self, path: &Val) -> Val {
+    /// `load`, and what DefiladeSE has for it, which takes any file for a script.
+    fn load(&mut self, path: &Val, any: bool) -> Val {
         let mut all = Vec::new();
         for path in path.each() {
+            self.lost_path(&path);
             let Some(p) = text_of(&path).map(str::to_string) else {
+                self.missed();
                 all.push(Val::unknown(0));
                 continue;
             };
-            if let Some(def) = self.own_script(&p) {
-                all.push(Val::new(V::Script(def)));
-                continue;
-            }
+            let own = self.own_script(&p);
+            let is_own = own.is_some();
+            all.extend(own.map(|def| Val::new(V::Script(def))));
+            // The mod can have changed its own file by now.
             let written = places::whole(&p).and_then(|p| self.written.get(&p).cloned());
             if let Some(code) = written {
-                let is_script = matches!(places::extension(&p).as_str(), "gd" | "tscn" | "tres");
-                let runs = ["pck", "zip", "gdc", "scn", "res"].contains(&&*places::extension(&p));
-                if is_script {
+                let extension = places::extension(&p);
+                if any || matches!(extension.as_str(), "gd" | "tscn" | "tres") {
                     all.push(self.run_code(&code));
-                } else if runs && code.all_from() & NET != 0 {
-                    self.ask(Kind::Fetches, String::new());
+                } else if ["pck", "zip", "pcz", "gdc", "scn", "res"].contains(&&*extension) {
+                    // Nobody here can read what is in there.
+                    match code.all_from() & NET != 0 {
+                        true => self.ask(Kind::Fetches, String::new()),
+                        false => self.ask(Kind::Hidden, String::new()),
+                    }
                 }
                 continue;
+            }
+            if is_own {
+                continue;
+            }
+            if places::extension(&p) == "gdextension" {
+                self.ask(Kind::Native, String::new());
             }
             if let Place::Outside(place) = places::place(&p, &self.id) {
                 self.ask(Kind::Outside, format!("reads {}", shown(&place)));
@@ -562,10 +652,19 @@ impl Stage<'_> {
         join(all)
     }
 
+    /// Asks about a path that the mod holds, but in a way that keeps us from reading it.
+    fn lost_path(&mut self, path: &Val) {
+        if path.from & LOST != 0 && path.from & (MADE_UP | SKIPPED) == 0 {
+            self.ask(Kind::Hidden, String::new());
+        }
+    }
+
     /// Something is done with a file or folder. `from` is where its new content comes from.
     fn touch(&mut self, path: &Val, way: Way, from: From) {
         for path in path.each() {
+            self.lost_path(&path);
             let Some(p) = text_of(&path).map(str::to_string) else {
+                self.missed();
                 continue;
             };
             if way == Way::Write {
@@ -573,7 +672,7 @@ impl Stage<'_> {
                     let before = self.written.get(&whole).cloned();
                     let new = Val::unknown(from);
                     let joined = before.map_or(new.clone(), |b| join([b, new]));
-                    if from != 0 {
+                    if from & ORIGIN != 0 {
                         self.written.insert(whole, joined);
                     }
                 }
@@ -762,6 +861,15 @@ impl Stage<'_> {
                 self.class_method(object, &o.native, Some(&o), name, &args)
             }
             V::Unknown | V::Null => self.on_unknown(object, name, &args),
+            V::Script(d) => match (name, args.first()) {
+                ("set_source_code", Some(code)) => {
+                    self.member_set(object, "source_code", code.clone());
+                    Val::null()
+                }
+                ("duplicate" | "duplicate_deep", _) => object.clone(),
+                ("get_source_code", _) => d.shared.get("source_code").unwrap_or(Val::unknown(from)),
+                _ => Val::unknown(from),
+            },
             _ => Val::unknown(from),
         }
     }
@@ -776,7 +884,13 @@ impl Stage<'_> {
         let rest = || args.iter().skip(1).cloned().collect::<Vec<_>>();
         Some(match name {
             "get_object" | "get_object_id" if callable => match &object.v {
-                V::Method(m) => m.0.clone(),
+                V::Method(m) => {
+                    if matches!(&m.0.v, V::Native(c) if matches!(&**c, "OS" | "Engine" | "ClassDB"))
+                    {
+                        self.ask(Kind::Hidden, String::new());
+                    }
+                    m.0.clone()
+                }
                 V::Lambda(l) => match &l.this {
                     Some(this) => Val::new(V::Object(this.clone())),
                     None => Val::unknown(0),
@@ -802,8 +916,43 @@ impl Stage<'_> {
                 };
                 Val::new(V::Bound(Rc::new((object.clone(), more))))
             }
+            // One of the mod's own signals, by its name.
+            "connect" | "emit_signal" if args.first().and_then(known).is_some() => {
+                let def = match &object.v {
+                    V::Object(o) => o.def.clone(),
+                    _ => None,
+                };
+                let signal = args.first().and_then(known);
+                let signal = def.zip(signal).and_then(|(d, s)| self.signal(&d, s));
+                match (signal, name) {
+                    (Some(s), "connect") => return Some(self.method(&s, "connect", rest())),
+                    (Some(s), _) => return Some(self.method(&s, "emit", rest())),
+                    (None, "connect") => {
+                        let from = came_from(object);
+                        self.call_later(args, from | object.from);
+                        Val::unknown(0)
+                    }
+                    (None, _) => return None,
+                }
+            }
+            "call_group" | "call_group_flags" => {
+                let at = args
+                    .iter()
+                    .rposition(|a| known(a).is_some_and(|n| !n.is_empty()));
+                for (i, name) in args
+                    .iter()
+                    .enumerate()
+                    .take(at.map_or(0, |a| a + 1))
+                    .skip(1)
+                {
+                    if let Some(name) = known(name).map(str::to_string) {
+                        self.hand_on(&name, &args[i + 1..]);
+                    }
+                }
+                Val::unknown(0)
+            }
             // A signal, such as that of an answer from the internet.
-            "connect" => {
+            "connect" if !matches!(&object.v, V::Object(o) if &*o.native == "Signal") => {
                 let from = came_from(object);
                 self.call_later(args, from | object.from);
                 Val::unknown(0)
@@ -815,23 +964,42 @@ impl Stage<'_> {
                     ("callv", _) => vec![Val::unknown(0); 4],
                     _ => rest(),
                 };
+                if method.from & MIXED != 0 {
+                    self.reaches(object, Some(method));
+                }
                 let Some(m) = known(method).map(str::to_string) else {
                     self.reaches(object, Some(method));
                     self.call_later(&args, 0);
                     return Some(Val::unknown(0));
                 };
+                // A name that is only a text can be one that we got wrong.
+                if let V::Native(c) = &object.v {
+                    if matches!(&**c, "OS" | "Engine" | "ClassDB") {
+                        self.ask(Kind::Hidden, shown(&m));
+                    }
+                }
                 self.method(object, &m, args)
             }
             "get" | "get_indexed" if object_like && args.len() == 1 => match known(&args[0]) {
                 Some(n) => self.member(object, n),
                 None => {
-                    self.reaches(object, args.first());
+                    self.reaches(object, None);
                     Val::unknown(object.from)
                 }
             },
             "set" | "set_deferred" | "set_indexed" if object_like && args.len() == 2 => {
-                if let Some(n) = known(&args[0]) {
-                    self.member_set(object, n, args[1].clone());
+                match known(&args[0]) {
+                    Some(n) => self.member_set(object, n, args[1].clone()),
+                    // It could be the code of a script.
+                    None if args[1].each().iter().any(|v| {
+                        v.from & (LOST | MIXED) != 0
+                            || text_of(v)
+                                .is_some_and(|t| t.contains(['\n', ';']) || t.contains("func"))
+                    }) =>
+                    {
+                        self.unseen_name(&args[0])
+                    }
+                    None => {}
                 }
                 Val::null()
             }
@@ -894,7 +1062,7 @@ impl Stage<'_> {
             "resolve_path" => path(self),
             "load_script" | "compile_script_file" | "mount_pack" => {
                 let p = path(self);
-                self.load(&p)
+                self.load(&p, name != "mount_pack")
             }
             "load_json" => {
                 let p = path(self);
@@ -1035,7 +1203,12 @@ impl Stage<'_> {
                 return Val::unknown(SCREEN);
             }
             ("Engine", "get_singleton") => match known(&first) {
-                Some(n) => return Val::new(V::Native(n.into())),
+                Some(n) => {
+                    if check::NATIVE.contains(&n) {
+                        self.ask(Kind::Native, String::new());
+                    }
+                    return Val::new(V::Native(n.into()));
+                }
                 None => self.ask(Kind::Hidden, String::new()),
             },
             ("ClassDB", "instantiate") => match known(&first) {
@@ -1060,7 +1233,7 @@ impl Stage<'_> {
             }
             (_, "parse") if class == "Expression" => {
                 if let Some(o) = object {
-                    self.set_field(o, "~code", first);
+                    self.set_field(o, "~code", first.clone());
                     let names = args.get(1).cloned().unwrap_or(Val::null());
                     self.set_field(o, "~names", names);
                 }
@@ -1082,14 +1255,11 @@ impl Stage<'_> {
                     None => Val::unknown(0),
                 }));
             }
-            ("GDScript", "reload") => {
-                if let Some(code) = object.and_then(|o| o.get("source_code")) {
-                    let made = self.run_code(&code);
-                    if let Some(o) = object {
-                        self.set_field(o, "~made", made);
-                    }
-                }
+            ("GDScript", "set_source_code") => {
+                self.member_set(this, "source_code", first.clone());
             }
+            ("GDScript", "get_source_code") => return self.member(this, "source_code"),
+            ("GDScript", "duplicate" | "duplicate_deep") => return this.clone(),
             ("ConfigFile", "parse") => {
                 let mut made = Vec::new();
                 for text in first.each() {
@@ -1119,9 +1289,11 @@ impl Stage<'_> {
                 let made = object.and_then(|o| o.get("~made")).unwrap_or(unknown);
                 return self.method(&made, "new", args.to_vec());
             }
-            ("ResourceLoader", "load" | "load_threaded_request") => return self.load(&first),
+            ("ResourceLoader", "load" | "load_threaded_request") => {
+                return self.load(&first, false)
+            }
             ("ResourceLoader" | "FileAccess", "exists" | "file_exists") => return unknown,
-            ("ProjectSettings", "load_resource_pack") => return self.load(&first),
+            ("ProjectSettings", "load_resource_pack") => return self.load(&first, false),
             ("ProjectSettings", "save_custom") => self.touch(&first, Way::Write, 0),
             ("ProjectSettings", "globalize_path") => {
                 let Some(p) = text_of(&first) else {
@@ -1136,6 +1308,35 @@ impl Stage<'_> {
             ("ResourceSaver", "save") => {
                 let path = args.get(1).cloned().unwrap_or(unknown.clone());
                 self.touch(&path, Way::Write, first.all_from());
+                // A script is saved as its code.
+                let code = match &first.v {
+                    V::Object(o) => o.get("source_code"),
+                    V::Script(d) => d.shared.get("source_code"),
+                    _ => None,
+                };
+                let whole = text_of(&path).and_then(places::whole);
+                if let (Some(code), Some(whole)) = (code, whole) {
+                    self.written.insert(whole, code);
+                }
+            }
+            ("Signal", "connect") => {
+                self.call_later(args, 0);
+                if let Some(o) = object {
+                    let known = o.get("~to").into_iter().chain([first.clone()]);
+                    self.set_field(o, "~to", join(known));
+                    if let Some(V::Array(sent)) = o.get("~sent").map(|s| s.v) {
+                        let sent = sent.borrow().clone();
+                        self.call_value(&first, sent);
+                    }
+                }
+            }
+            ("Signal", "emit") => {
+                if let Some(o) = object {
+                    self.set_field(o, "~sent", Val::array(args.to_vec()));
+                    if let Some(to) = o.get("~to") {
+                        self.call_value(&to, args.to_vec());
+                    }
+                }
             }
             ("JSON", "parse_string") => return self.parse_json(&first),
             ("JSON", "parse") => {
@@ -1195,6 +1396,11 @@ impl Stage<'_> {
                 if writes && file {
                     for p in args {
                         self.touch(p, Way::Write, from | this.from);
+                        let whole = text_of(p).and_then(places::whole);
+                        if let (Some(whole), true) = (whole, class.ends_with("Packer")) {
+                            let packed = Val::unknown(from | this.from | LOST);
+                            self.written.insert(whole, packed);
+                        }
                     }
                 } else if file
                     && ["load", "open", "append_from"]
@@ -1220,13 +1426,29 @@ impl Stage<'_> {
         self.call_later(args, 0);
         // Pictures of the screen and the like stay what they are.
         let from = args.iter().fold(this.from, |f, a| f | a.all_from());
-        Val::unknown(from)
+        let changes = matches!(class, "RegEx") && known(&first).is_some();
+        Val::unknown(if changes { from | LOST } else { from })
     }
 
     /// Remembers the scripts that came with a settings file.
     fn keep_made(&mut self, object: Option<&Rc<Object>>, made: Vec<Val>) {
         if let (Some(o), false) = (object, made.is_empty()) {
             self.set_field(o, "~made", join(made));
+        }
+    }
+
+    /// Adds to a file that is open.
+    fn store(&mut self, file: Option<&Rc<Object>>, path: &Val, more: &Val) {
+        let before = file.and_then(|f| f.get("~text"));
+        let before = before.unwrap_or(Val::text(&GAP.to_string()));
+        let text = self.sum("+", &before, more);
+        if let Some(f) = file {
+            self.set_field(f, "~text", text.clone());
+        }
+        for path in path.each() {
+            if let Some(whole) = text_of(&path).and_then(places::whole) {
+                self.written.insert(whole, text.clone());
+            }
         }
     }
 
@@ -1245,6 +1467,13 @@ impl Stage<'_> {
                     self.touch(&path, Way::Read, 0);
                 }
                 let file = self.object(None, "FileAccess".into());
+                // Only a new file is empty at first.
+                let fresh = matches!(mode, Some(2 | 7));
+                let start = match fresh {
+                    true => Val::text(""),
+                    false => Val::text(&GAP.to_string()),
+                };
+                self.set_field(&file, "~text", start);
                 self.set_field(&file, "~path", path);
                 return Val::new(V::Object(file));
             }
@@ -1262,12 +1491,20 @@ impl Stage<'_> {
             _ if name.starts_with("store") => {
                 let from = args.iter().fold(0, |f, a| f | a.all_from());
                 self.touch(&held, Way::Write, from);
-                if let (Some(p), true) = (text_of(&held), name == "store_string") {
-                    if let Some(whole) = places::whole(p) {
-                        let content = args.first().map_or(Val::null(), |a| self.as_text(a));
-                        self.written.insert(whole, content);
+                let more = args.first().cloned().unwrap_or(Val::null());
+                let more = match name {
+                    "store_string" => self.as_text(&more),
+                    "store_line" => {
+                        let line = self.as_text(&more);
+                        self.sum("+", &line, &Val::text("\n"))
                     }
-                }
+                    "store_buffer" => self.method(&more, "get_string_from_utf8", vec![]),
+                    "store_8" => self.global("char", &[more]).unwrap_or(Val::null()),
+                    _ if is_blank(&more) => Val::text(&GAP.to_string()).and_from(from),
+                    // Numbers and the like, which are bytes in the end.
+                    _ => Val::text(&GAP.to_string()).and_from(LOST | from),
+                };
+                self.store(object, &held, &more);
             }
             "get_var" => {
                 self.with_objects(args.first());
@@ -1333,11 +1570,16 @@ impl Stage<'_> {
             }
             "rename" | "rename_absolute" | "copy" | "copy_absolute" | "create_link" => {
                 let (from, to) = (path(self, 0), path(self, 1));
-                let content = self.content(&from).all_from();
+                let content = self.content(&from);
                 if name.starts_with("rename") {
                     self.touch(&from, Way::Delete, 0);
                 }
-                self.touch(&to, Way::Write, content);
+                self.touch(&to, Way::Write, content.all_from());
+                for to in to.each() {
+                    if let Some(whole) = text_of(&to).and_then(places::whole) {
+                        self.written.insert(whole, content.clone());
+                    }
+                }
             }
             _ if name.starts_with("make_dir") => {
                 let p = path(self, 0);
@@ -1463,12 +1705,30 @@ impl Stage<'_> {
             "simplify_path" => return text(self, places::whole(t).unwrap_or_else(|| t.into())),
             "to_lower" => return text(self, t.to_lowercase()),
             "to_upper" => return text(self, t.to_uppercase()),
-            "strip_edges" => return text(self, t.trim().into()),
+            "strip_edges" => {
+                let side = |i: usize| args.get(i).is_none_or(|a| a.truth() != Some(false));
+                let t = if side(0) { t.trim_start() } else { t };
+                return text(self, (if side(1) { t.trim_end() } else { t }).into());
+            }
             "strip_escapes" => return text(self, t.replace(|c| c < ' ', "")),
-            "replace" | "replacen" if !missing => {
-                let (what, with) = (arg(0), arg(1));
+            "replace" | "replacen" | "replace_char" | "remove_char" if !missing => {
+                let one = |i: usize| match args.get(i).map(|a| &a.v) {
+                    Some(V::Int(n)) => char::from_u32(*n as u32).map(String::from),
+                    _ => None,
+                };
+                let what = one(0).unwrap_or_else(|| arg(0));
+                let with = one(1).unwrap_or_else(|| arg(1));
                 if what.is_empty() {
                     return text(self, t.into());
+                }
+                if name == "replacen" {
+                    // Without a difference between small and capital letters.
+                    let parts = apart(t, &what);
+                    let size = parts.len().saturating_mul(with.len());
+                    if t.len().saturating_add(size) > MAX_TEXT {
+                        return Val::unknown(from | LOST);
+                    }
+                    return text(self, parts.join(&with));
                 }
                 let times = t.matches(&what).count();
                 if t.len() + times.saturating_mul(with.len()) > MAX_TEXT {
@@ -1478,17 +1738,55 @@ impl Stage<'_> {
             }
             "trim_prefix" => return text(self, t.strip_prefix(&arg(0)).unwrap_or(t).into()),
             "trim_suffix" => return text(self, t.strip_suffix(&arg(0)).unwrap_or(t).into()),
+            "remove_chars" | "replace_chars" if !missing => {
+                let chars = arg(0);
+                self.steps_for(t.len().saturating_mul(chars.len()));
+                let with = args.get(1).and_then(int);
+                let with = with.and_then(|n| char::from_u32(n as u32));
+                let one = |c: char| match chars.contains(c) {
+                    true => with,
+                    false => Some(c),
+                };
+                return text(self, t.chars().filter_map(one).collect());
+            }
+            "lstrip" | "rstrip" if !missing => {
+                let chars = arg(0);
+                self.steps_for(t.len().saturating_mul(chars.len()));
+                let cut = |c: char| chars.contains(c);
+                return text(
+                    self,
+                    match name {
+                        "lstrip" => t.trim_start_matches(cut),
+                        _ => t.trim_end_matches(cut),
+                    }
+                    .into(),
+                );
+            }
             "split" | "rsplit" if !missing => {
                 let by = arg(0);
                 let skip = args.get(1).is_some_and(|a| a.truth() == Some(false));
+                let most = number(2).filter(|n| *n > 0).unwrap_or(i64::MAX);
+                let most = usize::try_from(most)
+                    .unwrap_or(usize::MAX)
+                    .saturating_add(1);
                 if !self.room(t.len() * 16) {
                     return Val::unknown(from);
                 }
                 let part = |p: &str| Val::text(p).and_from(from);
                 let parts: Vec<_> = match by.is_empty() {
                     true => t.chars().map(|c| part(&c.to_string())).collect(),
+                    // Which of them count towards the most is hard to tell.
+                    false if most < usize::MAX && skip => {
+                        return Val::array(vec![Val::unknown(from | LOST); 3])
+                    }
+                    false if name == "rsplit" => {
+                        let mut all: Vec<_> = t.rsplitn(most, &by).collect();
+                        all.reverse();
+                        let kept = all.into_iter().filter(|p| !skip || !p.is_empty());
+                        kept.map(part).collect()
+                    }
                     false => t
-                        .split(&by)
+                        .splitn(most, &by)
                         .filter(|p| !skip || !p.is_empty())
                         .map(part)
                         .collect(),
@@ -1501,12 +1799,20 @@ impl Stage<'_> {
                     Some(V::Dict(d)) => d.borrow().clone(),
                     Some(V::Array(a)) => {
                         let a = a.borrow();
-                        a.iter()
-                            .enumerate()
-                            .map(|(i, v)| (Val::int(i as i64), v.clone()))
-                            .collect()
+                        let one = |(i, v): (usize, &Val)| match &v.v {
+                            // A name and its value.
+                            V::Array(two) if two.borrow().len() == 2 => {
+                                (two.borrow()[0].clone(), two.borrow()[1].clone())
+                            }
+                            _ => (Val::int(i as i64), v.clone()),
+                        };
+                        a.iter().enumerate().map(one).collect()
                     }
                     _ => return Val::unknown(from),
+                };
+                let pattern = match args.get(1) {
+                    Some(_) => arg(1),
+                    None => "{_}".into(),
                 };
                 let mut from = from;
                 for (k, v) in pairs.iter().take(200) {
@@ -1514,7 +1820,10 @@ impl Stage<'_> {
                     self.written_out(k, &mut key, 0);
                     self.written_out(v, &mut value, 0);
                     from |= v.all_from();
-                    let key = format!("{{{key}}}");
+                    let key = pattern.replace('_', &key);
+                    if key.is_empty() {
+                        continue;
+                    }
                     if out.len() + out.matches(&key).count().saturating_mul(value.len()) > MAX_TEXT
                     {
                         return Val::unknown(from);
@@ -1567,6 +1876,10 @@ impl Stage<'_> {
                 _ => Val::unknown(from),
             };
         }
+        let small = |t: String| match name.ends_with('n') {
+            true => t.to_lowercase(),
+            false => t,
+        };
         // From here on it is known from start to end.
         let count = t.chars().count() as i64;
         let part = |start: i64, length: i64| -> String {
@@ -1621,20 +1934,59 @@ impl Stage<'_> {
                 let n = number(1).unwrap_or(1);
                 return text(self, part(0, at) + &part(at.saturating_add(n), i64::MAX));
             }
-            "contains" | "containsn" => Val::bool(t.contains(&arg(0))),
+            "contains" => Val::bool(t.contains(&arg(0))),
+            "containsn" => Val::bool(small(t.into()).contains(&small(arg(0)))),
             "ends_with" => Val::bool(t.ends_with(&arg(0))),
-            "find" => match t.find(&arg(0)) {
-                Some(i) => Val::int(t[..i].chars().count() as i64),
-                None => Val::int(-1),
-            },
-            "rfind" => match t.rfind(&arg(0)) {
-                Some(i) => Val::int(t[..i].chars().count() as i64),
-                None => Val::int(-1),
-            },
-            "count" => Val::int(match arg(0) {
-                w if w.is_empty() => 0,
-                w => t.matches(&w).count() as i64,
-            }),
+            "find" | "findn" | "rfind" | "rfindn" => {
+                let (all, what) = (small(t.into()), small(arg(0)));
+                let after = number(1).unwrap_or(if name.starts_with('r') { -1 } else { 0 });
+                let after = if after < 0 { count + after + 1 } else { after };
+                // In letters, because the text can have some that take more than one byte.
+                let byte = all.char_indices().nth(after.max(0) as usize);
+                let byte = byte.map_or(all.len(), |(i, _)| i);
+                let found = match name.starts_with('r') {
+                    false => all[byte..].find(&what).map(|i| byte + i),
+                    true => {
+                        let end = byte.saturating_add(what.len()).min(all.len());
+                        let end = (end..=all.len()).find(|n| all.is_char_boundary(*n));
+                        all[..end.unwrap_or(0)].rfind(&what)
+                    }
+                };
+                match found {
+                    Some(i) if !what.is_empty() => Val::int(all[..i].chars().count() as i64),
+                    _ => Val::int(-1),
+                }
+            }
+            "count" | "countn" if args.len() == 1 => {
+                let (all, what) = (small(t.into()), small(arg(0)));
+                Val::int(match what.is_empty() {
+                    true => 0,
+                    false => all.matches(&what).count() as i64,
+                })
+            }
+            "lpad" | "rpad" => {
+                let missing = number(0).unwrap_or(0).saturating_sub(count);
+                let with = match args.get(1) {
+                    Some(_) => arg(1).chars().next().unwrap_or(' '),
+                    None => ' ',
+                };
+                if missing.saturating_mul(4) > MAX_TEXT as i64 {
+                    return Val::unknown(from);
+                }
+                let more: String = (0..missing).map(|_| with).collect();
+                return text(
+                    self,
+                    match name {
+                        "lpad" => more + t,
+                        _ => t.to_string() + &more,
+                    },
+                );
+            }
+            "get_slicec" => {
+                let by = number(0).and_then(|n| char::from_u32(n as u32));
+                let n = number(1).unwrap_or(0).max(0) as usize;
+                Val::text(by.and_then(|by| t.split(by).nth(n)).unwrap_or_default())
+            }
             "unicode_at" => match number(0).and_then(|n| t.chars().nth(n.max(0) as usize)) {
                 Some(c) => Val::int(c as i64),
                 None => Val::unknown(0),
@@ -1723,9 +2075,44 @@ impl Stage<'_> {
                 }
                 return text(self, out);
             }
+            // None of these gives back a text that a mod could choose.
+            "md5_text"
+            | "sha1_text"
+            | "sha256_text"
+            | "md5_buffer"
+            | "sha1_buffer"
+            | "sha256_buffer"
+            | "hash"
+            | "match"
+            | "matchn"
+            | "casecmp_to"
+            | "nocasecmp_to"
+            | "naturalcasecmp_to"
+            | "naturalnocasecmp_to"
+            | "filecasecmp_to"
+            | "filenocasecmp_to"
+            | "get_slice_count"
+            | "countn"
+            | "count"
+            | "similarity"
+            | "is_subsequence_of"
+            | "is_subsequence_ofn"
+            | "is_absolute_path"
+            | "is_relative_path"
+            | "split_floats" => Val::unknown(0),
+            _ if name.starts_with("is_valid") => Val::unknown(0),
+            "validate_filename" | "validate_node_name" => {
+                const NOT: [char; 11] = [':', '/', '\\', '?', '*', '"', '|', '%', '<', '>', '.'];
+                let not = if name == "validate_filename" {
+                    &NOT[..10]
+                } else {
+                    &NOT[..]
+                };
+                return text(self, t.replace(not, "_"));
+            }
             _ => {
                 self.call_later(args, 0);
-                Val::unknown(0)
+                Val::unknown(LOST)
             }
         };
         value.and_from(from)
@@ -1746,11 +2133,15 @@ impl Stage<'_> {
             "is_empty" => return Val::bool(size == 0),
             "append" | "push_back" | "push_front" | "insert" => {
                 // Long lists of things nobody knows only take time.
-                let dull = size > 256 && args.last().is_some_and(|a| a.twin(&Val::unknown(0)));
+                let dull = size > 256 && args.last().is_some_and(is_nothing);
                 if size < MAX_ITEMS && !dull {
                     let (at, what) = match (name, args) {
                         ("insert", [at, what, ..]) => (
-                            int(at).unwrap_or(0).clamp(0, size as i64) as usize,
+                            match int(at).unwrap_or(0) {
+                                at if at < 0 => at + size as i64,
+                                at => at,
+                            }
+                            .clamp(0, size as i64) as usize,
                             what.clone(),
                         ),
                         ("push_front", _) => (0, first),
@@ -1780,8 +2171,9 @@ impl Stage<'_> {
                 let at = if name == "pop_front" {
                     0
                 } else {
-                    int(&first).unwrap_or(0).max(0)
+                    int(&first).unwrap_or(0)
                 };
+                let at = if at < 0 { at + size as i64 } else { at };
                 if size == 0 {
                     return Val::null();
                 }
@@ -1789,7 +2181,26 @@ impl Stage<'_> {
                     return a.borrow_mut().remove(at as usize);
                 }
             }
-            "clear" if sure => a.borrow_mut().clear(),
+            "clear" => {
+                if sure {
+                    a.borrow_mut().clear();
+                }
+            }
+            "erase" => {
+                let at = a.borrow().iter().position(|v| v.same(&first) == Some(true));
+                self.steps_for(size);
+                if let Some(at) = at {
+                    a.borrow_mut().remove(at);
+                }
+            }
+            "assign" => {
+                if let V::Array(b) = &first.v {
+                    let new = b.borrow().clone();
+                    if self.room(new.len() * 32) {
+                        *a.borrow_mut() = new;
+                    }
+                }
+            }
             "resize" => {
                 let n = int(&first).unwrap_or(0).clamp(0, MAX_ITEMS as i64) as usize;
                 if (n > size || sure) && self.room(n * 32) {
@@ -1863,14 +2274,53 @@ impl Stage<'_> {
                     items.sort_by_key(int);
                 }
             }
-            "sort_custom" => self.call_later(args, 0),
+            "sort_custom" | "shuffle" => {
+                self.steps_for(size);
+                self.call_later(args, 0);
+                a.borrow_mut().iter_mut().for_each(|v| v.from |= MIXED);
+            }
+            "encode_u16" | "encode_s16" | "encode_u32" | "encode_s32" | "encode_u64"
+            | "encode_s64" => {
+                let length = name[8..].parse::<usize>().unwrap_or(0) / 8;
+                let value = args.get(1).and_then(int);
+                for i in 0..length {
+                    let byte = match value {
+                        Some(n) => Val::int((n >> (8 * i)) & 255),
+                        None => Val::unknown(LOST),
+                    };
+                    let at = match int(&first) {
+                        Some(n) => Val::int(n.saturating_add(i as i64)),
+                        None => Val::unknown(0),
+                    };
+                    self.index_set(whole, &at, byte);
+                }
+            }
+            // These change nothing.
+            "count" | "rfind" | "rfind_custom" | "find_custom" | "bsearch" | "bsearch_custom"
+            | "hash" | "min" | "max" | "make_read_only" => {
+                self.call_later(args, 0);
+                return Val::unknown(whole.all_from());
+            }
+            "get_string_from_utf32"
+            | "get_string_from_wchar"
+            | "get_string_from_multibyte_char" => {
+                return Val::unknown(whole.all_from() | LOST);
+            }
             "pick_random" => return join(a.borrow().iter().take(64).cloned()).and_from(from),
             "get_string_from_utf8" | "get_string_from_ascii" | "get_string_from_utf16" => {
                 self.room(size);
                 let from = whole.all_from();
                 return match bytes_of(whole) {
                     Some(raw) => {
-                        let text = String::from_utf8_lossy(&raw).into_owned();
+                        let text = match name {
+                            "get_string_from_utf16" => {
+                                let pairs = raw.chunks(2).map(|p| {
+                                    u16::from_le_bytes([p[0], p.get(1).copied().unwrap_or(0)])
+                                });
+                                String::from_utf16_lossy(&pairs.collect::<Vec<_>>())
+                            }
+                            _ => String::from_utf8_lossy(&raw).into_owned(),
+                        };
                         self.new_text(text, from)
                     }
                     None => Val::unknown(from),
@@ -1883,7 +2333,12 @@ impl Stage<'_> {
             }
             _ => {
                 self.call_later(args, 0);
-                return Val::unknown(whole.all_from());
+                // It may have changed the list.
+                if !(name.starts_with("decode") || name.starts_with("is_")) {
+                    self.steps_for(size);
+                    a.borrow_mut().iter_mut().for_each(|v| v.from |= MIXED);
+                }
+                return Val::unknown(whole.all_from() | LOST);
             }
         }
         Val::null()
@@ -1917,6 +2372,8 @@ impl Stage<'_> {
             }
             "duplicate" => Val::dict(d.borrow().clone()).and_from(from),
             "merge" | "merged" => {
+                // Without the second, what is there already stays.
+                let over = args.get(1).is_some_and(|a| a.truth() != Some(false));
                 if let V::Dict(more) = &first.v {
                     let empty = d.borrow().is_empty();
                     let more = more.borrow().clone();
@@ -1926,7 +2383,9 @@ impl Stage<'_> {
                         return whole.clone();
                     }
                     for (k, v) in more {
-                        self.index_set(whole, &k, v);
+                        if over || self.is_in(&k, whole) != Some(true) {
+                            self.index_set(whole, &k, v);
+                        }
                     }
                 }
                 whole.clone()
@@ -1938,6 +2397,21 @@ impl Stage<'_> {
             "erase" if !self.unsure() => {
                 d.borrow_mut().retain(|(k, _)| k.same(&first) != Some(true));
                 Val::unknown(0)
+            }
+            "assign" => {
+                if let V::Dict(new) = &first.v {
+                    let new = new.borrow().clone();
+                    self.steps_for(new.len() * 32);
+                    *d.borrow_mut() = new;
+                }
+                Val::null()
+            }
+            "sort" => {
+                d.borrow_mut().iter_mut().for_each(|(k, v)| {
+                    k.from |= MIXED;
+                    v.from |= MIXED;
+                });
+                Val::null()
             }
             _ => {
                 let held = d.borrow();
@@ -1970,6 +2444,35 @@ impl Way {
             Way::Delete => "deletes",
         }
     }
+}
+
+/// Whether nothing at all is known of it, not even where it is from.
+fn is_nothing(v: &Val) -> bool {
+    matches!(v.v, V::Unknown) && v.from & !MADE_UP == 0
+}
+
+/// The parts of a text around another one, whatever is small or capital in there.
+fn apart<'a>(text: &'a str, by: &str) -> Vec<&'a str> {
+    // Every letter keeps its size, so that the places are the same in both texts.
+    let small = |t: &str| -> String {
+        let one = |c: char| {
+            let mut all = c.to_lowercase();
+            let first = all.next().unwrap_or(c);
+            match all.next().is_none() && first.len_utf8() == c.len_utf8() {
+                true => first,
+                false => c,
+            }
+        };
+        t.chars().map(one).collect()
+    };
+    let (all, by) = (small(text), small(by));
+    let (mut parts, mut start) = (Vec::new(), 0);
+    for (at, _) in all.match_indices(&by) {
+        parts.push(&text[start..at]);
+        start = at + by.len();
+    }
+    parts.push(&text[start..]);
+    parts
 }
 
 /// Every way the values could be, up to a point.

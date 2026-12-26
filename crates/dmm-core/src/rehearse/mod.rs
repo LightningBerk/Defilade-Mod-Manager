@@ -207,6 +207,109 @@ var helper
         );
     }
 
+    /// The functions of texts and lists give what Godot 4.7.1 gives.
+    #[test]
+    fn works_things_out_like_godot() {
+        for (code, what) in [
+            ("\"a-b-c-d\".split(\"-\", true, 1)[1]", "b-c-d"),
+            ("\"a-b-c-d\".rsplit(\"-\", true, 1)[0]", "a-b-c"),
+            ("\"xAbxaBx\".replacen(\"ab\", \"-\")", "x-x-x"),
+            ("str(\"abcabc\".find(\"b\", 2))", "4"),
+            ("str(\"abcabc\".rfind(\"b\", 3))", "1"),
+            ("str(\"abcABC\".findn(\"B\", 2))", "4"),
+            ("\"xxabxx\".lstrip(\"x\")", "abxx"),
+            ("\"xxabxx\".rstrip(\"x\")", "xxab"),
+            ("\" ab \".strip_edges(true, false) + \".\"", "ab ."),
+            ("\"7\".lpad(3, \"0\")", "007"),
+            ("\"a.b\".remove_char(46)", "ab"),
+            ("\"abcab\".remove_chars(\"ab\")", "c"),
+            ("\"a <n>\".format({\"n\": \"b\"}, \"<_>\")", "a b"),
+            ("\"{n} b\".format([[\"n\", \"a\"]])", "a b"),
+        ] {
+            let found = lines(&format!("OS.execute({code}, [])"));
+            assert!(
+                found.contains(&(Kind::Programs, what.into())),
+                "{code}: {found:?}"
+            );
+        }
+        for (code, what) in [
+            ("var a = [\"a\", \"b\", \"c\"]\na.erase(\"b\")\nvar x = \"\".join(a)", "ac"),
+            ("var a = [\"a\", \"b\", \"c\"]\na.pop_at(-2)\nvar x = \"\".join(a)", "ac"),
+            ("var x = \"abc\"\nx[1] = \"d\"", "adc"),
+            ("var x: String\nx += \"ab\"", "ab"),
+            ("var a := PackedByteArray([0, 0])\na.encode_u16(0, 25185)\nvar x = a.get_string_from_ascii()", "ab"),
+            ("var d = {\"a\": \"b\"}\nd.merge({\"a\": \"c\"})\nvar x = d.a", "b"),
+        ] {
+            let found = lines(&format!("{code}\nOS.execute(x, [])"));
+            assert!(found.contains(&(Kind::Programs, what.into())), "{code}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn follows_variables_with_functions_and_signals() {
+        let main = "extends Node
+signal told(x)
+var a: get = _a
+var b:
+	set(v): OS.execute(v, [])
+func _a(): return \"one\"
+func _mod_init(api):
+	told.connect(_hear)
+	told.emit(\"two\")
+	b = \"three\"
+	OS.execute(a, [])
+func _hear(x): OS.execute(x, [])
+";
+        let found = asks(&[("main.gd", main)]);
+        for what in ["one", "two", "three"] {
+            assert!(found.contains(&(Kind::Programs, what.into())), "{found:?}");
+        }
+    }
+
+    /// Something else can change a value before a condition asks for it.
+    #[test]
+    fn looks_behind_conditions_that_never_came_true() {
+        let main = "var on := false\nfunc _mod_init(api):\n\tif on: OS.execute(\"a\", [])\n";
+        assert!(asks(&[("main.gd", main)]).contains(&(Kind::Programs, "a".into())));
+    }
+
+    /// What we can't work out of a mod's own values is asked about, where it is run.
+    #[test]
+    fn asks_about_code_it_lost() {
+        let run = "var s = GDScript.new()\ns.source_code = x\ns.reload()";
+        let found = lines(&format!("var x = \"abc\".a_function_of_later()\n{run}"));
+        assert_eq!(found, [(Kind::Hidden, "".into())]);
+        // With one that says where the unknown part comes from there is no need to.
+        let found = lines(&format!(
+            "var x = \"extends \\\"%s\\\"\" % api.path()\n{run}"
+        ));
+        assert_eq!(found, []);
+    }
+
+    /// Many harmless things leave room for the others.
+    #[test]
+    fn notes_every_kind() {
+        let many: String = (0..900)
+            .map(|i| format!("\tDirAccess.remove_absolute(\"user://{i}\")\n"))
+            .collect();
+        let text = format!("func f():\n{many}\tOS.execute(\"a\", [])\n");
+        let r = play(&[("main.gd", &text)]);
+        assert!(!r.cut_short && r.asked.iter().any(|a| a.what == "a"));
+        let many: String = (0..900)
+            .map(|i| format!("\tOS.execute(\"{i}\", [])\n"))
+            .collect();
+        assert!(play(&[("main.gd", &format!("func f():\n{many}"))]).cut_short);
+    }
+
+    /// Long texts take no more time than they have to.
+    #[test]
+    fn looks_through_long_texts_quickly() {
+        let line = "s.replacen(\"a\".repeat(200000) + \"b\", \"c\")\n".repeat(20);
+        let started = std::time::Instant::now();
+        lines(&format!("var s = \"a\".repeat(500000)\n{line}"));
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    }
+
     #[test]
     fn leaves_ordinary_mods_alone() {
         for text in [
