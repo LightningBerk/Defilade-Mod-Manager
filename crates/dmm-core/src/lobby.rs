@@ -28,8 +28,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Also its id. `install` refuses a mod that calls itself this.
 pub(crate) const FOLDER: &str = "dmm_lobby";
+macro_rules! modded {
+    ($name:literal) => {
+        (
+            concat!("modded_", $name, ".gd"),
+            include_str!(concat!("../lobby/modded/", $name, ".gd")),
+        )
+    };
+}
 /// Its scripts. `main.gd` loads the others.
-const PARTS: [(&str, &str); 9] = [
+const PARTS: [(&str, &str); 29] = [
     ("main.gd", include_str!("../lobby/main.gd")),
     ("asking.gd", include_str!("../lobby/asking.gd")),
     ("consent.gd", include_str!("../lobby/consent.gd")),
@@ -39,6 +47,27 @@ const PARTS: [(&str, &str); 9] = [
     ("part_sign.gd", include_str!("../lobby/part_sign.gd")),
     ("chat_consent.gd", include_str!("../lobby/chat_consent.gd")),
     ("catchup.gd", include_str!("../lobby/catchup.gd")),
+    // Modded Multiplayer. In the game's folder its files lie beside the others.
+    modded!("hub"),
+    modded!("browser"),
+    modded!("browser_rules"),
+    modded!("browser_search"),
+    modded!("compare"),
+    modded!("create"),
+    modded!("join_page"),
+    modded!("line"),
+    modded!("look"),
+    modded!("maps"),
+    modded!("maps_book"),
+    modded!("match"),
+    modded!("mods_view"),
+    modded!("room"),
+    modded!("rules"),
+    modded!("seats"),
+    modded!("settings"),
+    modded!("setups"),
+    modded!("told"),
+    modded!("window"),
 ];
 /// The mods it may answer, for this one game.
 const LIST: &str = "lobby.json";

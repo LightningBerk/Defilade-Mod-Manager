@@ -1,0 +1,260 @@
+extends CanvasLayer
+# dmm-lobby-mods-not-for-release
+#
+# The frame around every page of Modded Multiplayer: title, page, a line for news, and the buttons at the foot.
+# A page and a panel are Controls with the functions in docs/modded-multiplayer.md. The window knows neither the game
+# nor Steam.
+
+signal closed
+
+const LAYER := 60                    # over the game's menu, below the question about mods and "Get missing mods"
+const TELL_FOR := 8.0
+const PAGES := {"browser": "browser", "create": "create", "join": "join_page", "room": "room"}
+
+var page := ""                       # the name of the page that shows, "" while the window is closed
+
+var _hub
+var _look
+var _root: Control
+var _title: Label
+var _slot: MarginContainer
+var _news: Label
+var _foot: HBoxContainer
+var _pages := {}
+var _before := []                    # the pages that lead here, the newest last
+var _tell_until := 0
+var _foot_was := []
+var _refresh := false
+
+
+func setup(hub) -> void:
+	_hub = hub
+	_look = hub.look
+	layer = LAYER
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	visible = false
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_root)
+
+
+# Once the font is there. The game's menu has it.
+func _build() -> void:
+	_root.add_child(_look.shade(0.9))
+	var all: VBoxContainer = _look.page_column()
+	all.add_theme_constant_override("separation", 14)
+	_root.add_child(all)
+	var both: VBoxContainer = _look.column(0)
+	both.add_child(_look.heading("Modded multiplayer", _look.ACCENT))
+	_title = _look.label("", 34, _look.INK, 740, 1)
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	both.add_child(_title)
+	all.add_child(both)
+	all.add_child(_look.rule())
+	_slot = MarginContainer.new()
+	_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_slot.clip_contents = true
+	_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	all.add_child(_slot)
+	all.add_child(_look.rule())
+	_foot = _look.row(12)
+	_foot.custom_minimum_size.y = 48
+	all.add_child(_foot)
+	_news = _look.paragraph("", 2, 14, _look.WARN, 520)
+	_news.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_news.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+
+## One of PAGES. `arg` is what the page wants, such as the row that was pressed in the list.
+func go(to: String, arg = null) -> void:
+	if not PAGES.has(to):
+		return
+	if page != "" and page != to and page != "room":
+		_before.append(page)
+	if to in ["browser", "room"]:
+		_before = []
+	_show(to, arg)
+
+
+func _show(to: String, arg = null) -> void:
+	if _title == null:
+		_build()
+	var next := _page(to)
+	if page != "" and page != to:
+		_pages[page].closed()
+		_pages[page].hide()
+	page = to
+	_foot_was = []
+	visible = true
+	next.show()
+	next.opened(arg)
+	# It may have gone on to another page by itself.
+	if page == to:
+		_draw_head()
+		redraw_foot()
+		_give_focus.call_deferred()
+
+
+func _page(name_of: String) -> Control:
+	if not _pages.has(name_of):
+		var made: Control = _hub.part(PAGES[name_of]).new()
+		made.setup(_hub)
+		made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		made.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		made.hide()
+		_slot.add_child(made)
+		_pages[name_of] = made
+	return _pages[name_of]
+
+
+## The page itself, for example for a test. Null if it was never opened.
+func page_of(name_of: String) -> Control:
+	return _pages.get(name_of)
+
+
+## One step back, as with Esc. From the first page it closes the window.
+func back() -> void:
+	if page == "" or _pages[page].back() == true:
+		return
+	if _before.is_empty():
+		close()
+	else:
+		_show(_before.pop_back())
+
+
+func close() -> void:
+	if page == "":
+		return
+	hide_page()
+	_before = []
+	closed.emit()
+
+
+## Away without a word to the menu, because a match begins or the menu is gone.
+func hide_page() -> void:
+	if page == "":
+		return
+	var was := page
+	page = ""
+	visible = false
+	_pages[was].closed()
+	_pages[was].hide()
+	_tell_until = 0
+
+
+## A short line at the foot, for a few seconds.
+func tell(text: String) -> void:
+	if _news == null:
+		return
+	_news.text = _look.plain(text, 240)
+	_news.add_theme_color_override("font_color", _look.WARN)
+	_tell_until = Time.get_ticks_msec() + int(TELL_FOR * 1000) if text != "" else 0
+
+
+## The lobby or the list changed. The page hears of it once in the next frame.
+func refresh() -> void:
+	_refresh = true
+
+
+func _process(_seconds: float) -> void:
+	if page == "":
+		_refresh = false
+		return
+	if _refresh:
+		_refresh = false
+		_pages[page].refresh()
+		if page != "":
+			_draw_head()
+			redraw_foot()
+	if _tell_until != 0 and Time.get_ticks_msec() > _tell_until:
+		tell("")
+		redraw_foot()
+
+
+func _draw_head() -> void:
+	_title.text = _look.plain(_pages[page].title(), 80)
+
+
+## Builds the buttons anew only if they are others than before, so that none loses the focus.
+func redraw_foot() -> void:
+	if page == "" or _foot == null:
+		return
+	var wanted := [{"text": "Back", "press": back}]
+	wanted.append_array(_pages[page].foot())
+	var shape := wanted.map(func(b): return [b.text, b.get("main", false)])
+	if shape != _foot_was:
+		var had := -1
+		for b in _foot.get_children():
+			if b.has_focus():
+				had = b.get_index()
+			_foot.remove_child(b)
+			if b != _news:
+				b.queue_free()
+		for one in wanted:
+			var made: Button = _look.button(_look.plain(one.text, 40), one.get("main", false))
+			made.pressed.connect(func() -> void:
+				if made.has_meta("press"):
+					made.get_meta("press").call())
+			_foot.add_child(made)
+			if one.text == "Back":
+				_foot.add_child(_news)
+		if had >= 0:
+			_foot.get_child(mini(had, _foot.get_child_count() - 1)).grab_focus()
+		_foot_was = shape
+	var buttons := _foot.get_children().filter(func(b): return b is Button)
+	for i in wanted.size():
+		var off := str(wanted[i].get("off", ""))
+		buttons[i].set_meta("press", wanted[i]["press"])
+		buttons[i].disabled = off != ""
+		buttons[i].tooltip_text = off
+		# Why the button that people look for can't be pressed.
+		if wanted[i].get("main", false) and _tell_until == 0:
+			_news.text = _look.plain(off, 240)
+			_news.add_theme_color_override("font_color", _look.SOFT)
+
+
+# The page can take the focus itself in `opened`. Otherwise the first thing in it that can have it does.
+func _give_focus() -> void:
+	if page == "":
+		return
+	var now := get_viewport().gui_get_focus_owner()
+	if now != null and _root.is_ancestor_of(now):
+		return
+	var first := _first(_pages[page])
+	if first == null:
+		first = _first(_foot)
+	if first != null:
+		first.grab_focus()
+
+
+func _first(node: Node) -> Control:
+	for child in node.get_children():
+		if child is Control and child.is_visible_in_tree():
+			if child.focus_mode == Control.FOCUS_ALL and not (child is BaseButton and child.disabled):
+				return child
+			var inside := _first(child)
+			if inside != null:
+				return inside
+	return null
+
+
+## Whether the player writes into a field of ours.
+func is_typing() -> bool:
+	var now := get_viewport().gui_get_focus_owner() if page != "" else null
+	return (now is LineEdit or now is TextEdit) and _root.is_ancestor_of(now)
+
+
+# After our own fields and buttons, before the game's keys. Another window above ours has taken its keys by then.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if page == "" or not event.is_pressed():
+		return
+	if event.keycode == KEY_ESCAPE and not event.is_echo():
+		if is_typing():
+			get_viewport().gui_get_focus_owner().release_focus()
+			_give_focus.call_deferred()
+		else:
+			back()
+	# F keys go on, for F9 and pictures of the screen. The rest would reach the menu below.
+	if event.keycode < KEY_F1 or event.keycode > KEY_F12:
+		get_viewport().set_input_as_handled()
