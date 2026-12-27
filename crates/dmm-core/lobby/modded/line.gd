@@ -40,6 +40,7 @@ var _late := false                   # given up, but Steam may still answer
 var _wait := 0.0
 var _joining := 0
 var _wanted := false                 # leaving was the player's wish
+var _lost := false                   # out of our lobby, and nobody has heard it yet
 var _lines := []
 var _count := 0
 var _next := 0.0
@@ -249,6 +250,15 @@ func _on_failed(why: String) -> void:
 	failed.emit(why)
 
 
+# That we are out, once for each lobby, and before anything is said about the next one.
+func _tell_left() -> void:
+	if not _lost:
+		return
+	_lost = false
+	var why := str(_lb.status) if is_instance_valid(_lb) else ""
+	left.emit("" if _wanted else why if why != "" else "The lobby is closed, or you are no longer in it.")
+
+
 # Something changed. Is it our lobby, a new one, or none any more?
 func _look() -> void:
 	if _looking or not is_instance_valid(_lb):
@@ -262,15 +272,20 @@ func _look() -> void:
 		if int(_lb.lobby) == _ours and _link.lobby_data(_ours, "game") == "":
 			_looking = false
 			return
-		var why := "" if _wanted else str(_lb.status) if str(_lb.status) != "" else "The lobby is closed, or you are no longer in it."
 		_ours = 0
 		_owner = 0
 		_lines = []
-		left.emit(why)
+		# The game says why only after it has left. So the reason is read once it is done.
+		_lost = true
+		if _wanted:
+			_tell_left()
+		else:
+			_tell_left.call_deferred()
 	if int(_lb.lobby) != 0:
 		_joining = 0
 	var is_new := now != 0 and _ours == 0
 	if is_new:
+		_tell_left()
 		_ours = now
 		_wanted = false
 		_lines = []

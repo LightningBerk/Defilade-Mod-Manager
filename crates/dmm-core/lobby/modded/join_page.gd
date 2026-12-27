@@ -61,6 +61,8 @@ func opened(lobby) -> void:
 	_next = 0.0
 	_look()
 	_was_short = _short() > 0
+	# Whoever pressed JOIN in the list with a key mustn't be on "Join anyway" with the next one.
+	_hub.window.focus_main.call_deferred()
 
 
 func closed() -> void:
@@ -106,7 +108,7 @@ func foot() -> Array:
 	var out := []
 	if short > 0 and _can_hand_over() and not (_is_taken and not _has_changed()):
 		out.append({"text": "Get them first" if _sent == "" else "Send the new list" if _has_changed() else "Send the list again", "press": _hand_over, "main": _sent == "" or _has_changed(), "off": ""})
-	out.append({"text": "Join" if short == 0 else "Join anyway", "press": _join, "main": short == 0, "off": ""})
+	out.append({"text": "Join" if short == 0 else "Join anyway", "press": _join, "main": short == 0 or not (_can_hand_over() or _is_taken), "off": ""})
 	return out
 
 
@@ -193,7 +195,9 @@ func _look() -> void:
 	_say.text = _what_it_means()
 	_next_step.text = _what_to_do()
 	_next_step.visible = _next_step.text != ""
-	_view.show_mods({"mods": _lobby.mods if _lobby.get("mods") is Array else [], "more": _fit.more, "ok": _lobby.get("mods") is Array}, _fit)
+	_view.visible = _fit.state != "unknown"      # the line above says it all then
+	var found = _lobby.get("found")
+	_view.show_mods(found if found is Dictionary and not found.is_empty() else {"mods": _lobby.mods if _lobby.get("mods") is Array else [], "more": _fit.more, "ok": _lobby.get("mods") is Array}, _fit)
 	_hub.window.redraw_foot()
 	# They are in the manager or a browser then, and would wait for nothing.
 	if was_short and _short() == 0 and not get_window().has_focus():
@@ -226,6 +230,8 @@ func _is_older(mine: String, theirs: Variant) -> bool:
 func _what_it_means() -> String:
 	if _is_gone:
 		return "The list no longer has this lobby. It may be full, playing or closed. You can still try."
+	if _fit.state == "unknown" and _lobby.get("newer") == true:
+		return "This lobby was opened with a newer version of Defilade Mod Management, so its mods can't be read here. You can join all the same, and see inside."
 	if _fit.state == "unknown":
 		return "What this lobby says about its mods can't be read, so nobody knows whether you have them. You can join all the same, and see inside."
 	var out := PackedStringArray()
@@ -257,7 +263,8 @@ func _what_to_do() -> String:
 	if not _fit.rows.any(_is_for_manager):
 		return "%s already on this PC. Press %s: the list of mods there turns %s on, or says why %s couldn't start." % ["It is" if _short() == 1 else "They are", _menu_key(), "it" if _short() == 1 else "them", "it" if _short() == 1 else "they"]
 	if _sent == "":
-		return "" if _can_hand_over() else "Defilade Mod Management can get them for you. Start Defilade with Play there."
+		var first := "This lobby asks for a password. Make sure that you know it before you get the mods. " if _lobby.get("locked") == true else ""
+		return first.strip_edges() if _can_hand_over() else first + "Defilade Mod Management can get them for you. Start Defilade with Play there."
 	if _has_changed():
 		return "The mods of this lobby have changed since. Send the new list to Defilade Mod Management. What you have already got stays."
 	var mac := OS.get_name() == "macOS"

@@ -20,6 +20,7 @@ var problem := ""
 
 var _watched                         # the game's own way to notice that a host has gone away, while it looks at our page
 var _watched_before = null
+var _page: Control
 
 var _hub
 var _line
@@ -105,6 +106,16 @@ func words_for(seat: String) -> String:
 	return ""
 
 
+## Whether somebody surely has no manager. Everybody who has it leaves a mark beside themselves (consent.gd). While this
+## PC has left none, nobody can tell.
+func is_without_manager(id: int) -> bool:
+	var lb = _line.raw()
+	if _line.number() == 0 or not is_instance_valid(lb) or not is_instance_valid(lb.link):
+		return false
+	var mark: String = _hub.consent_rules.HAS
+	return str(lb.link.member_data(lb.lobby, _line.me(), mark)) != "" and str(lb.link.member_data(lb.lobby, id, mark)) == ""
+
+
 # --- Whether the host is there -------------------------------------------------------------------
 
 ## The game notes in its list when a host hasn't touched the lobby for long. It only sees that on its own page, so while
@@ -117,6 +128,7 @@ func watch(page: Control) -> void:
 	_watched = away
 	_watched_before = away.page
 	away.page = page
+	_page = page
 
 
 func unwatch() -> void:
@@ -124,6 +136,7 @@ func unwatch() -> void:
 		_watched.page = _watched_before if is_instance_valid(_watched_before) else null
 	_watched = null
 	_watched_before = null
+	_page = null
 
 
 # --- Taking a seat -------------------------------------------------------------------------------
@@ -151,6 +164,10 @@ func take(seat: String) -> void:
 
 ## From the page, in every frame while it is open.
 func tick(delta: float) -> void:
+	# The game's own page is made anew when something changes, and puts itself there.
+	if is_instance_valid(_watched) and _watched.page != _page:
+		_watched_before = _watched.page
+		_watched.page = _page
 	if _wish == "":
 		return
 	_wish_in -= delta

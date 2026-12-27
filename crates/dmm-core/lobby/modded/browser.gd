@@ -12,7 +12,7 @@ const SIDE := 400.0                  # width of what is told about the chosen lo
 const NARROW := 1180.0               # a page less wide than this gives that part less room
 const ROW_H := 52.0
 const NAMED := 2                     # mods named in a line of the list
-const PICTURE := 200.0               # side of the map's picture
+const PICTURE := 112.0               # side of the map's picture
 const AT_ONCE := 14                  # so many new lines in a frame, about as many as can be seen
 const KEEP_FILE := "user://dmm_modded_list.json"
 const MOST_KEPT := 4096
@@ -55,6 +55,7 @@ var _side: Control
 var _side_box: VBoxContainer
 var _view: Control                   # of the chosen lobby's mods
 var _picture: Control                # of the chosen lobby's map
+var _facts: VBoxContainer            # what the lobby plays, beside the picture
 var _picture_of := []
 
 
@@ -302,7 +303,8 @@ func _fill(anew := false) -> void:
 		_ticks[name].button_pressed = _rules.get(name)
 		_ticks[name].get_node("Mark").queue_redraw()
 	_games.text = "Game:  %s" % (_rules.game if _rules.game != "" else "all")
-	_games.disabled = _rules.game == "" and _rules.games(_rows).is_empty()
+	# There is nothing to choose from before the first lobby says what it plays.
+	_games.visible = _rules.game != "" or not _rules.games(_rows).is_empty()
 	for by in _heads:
 		_heads[by].button_pressed = _rules.sort == by
 		_heads[by].get_node("Mark").down = _rules.down
@@ -455,7 +457,9 @@ func _write_line(line: Button, r: Dictionary) -> void:
 	var out: bool = _rules.barred(r) != ""
 	var ink: Color = _look.FAINT if out else _look.INK
 	_write(line, "title", r.title, "%s%s" % ["Password  ·  " if r.locked else "", r.host], ink)
-	_write(line, "game", _join_words([r.game, r.mode]), r.map, ink)
+	var plays := _join_words([r.game, r.mode])
+	# A lobby that doesn't say what it plays: the map goes first, or that line stays empty.
+	_write(line, "game", plays if plays != "" else r.map, r.map if plays != "" else r.detail, ink)
 	_write(line, "people", "%d / %d" % [r.people, r.places] if r.places > 0 else str(r.people), _state_word(r), ink)
 	var fit := _fit_words(r)
 	_write(line, "mods", fit[0], _mods_word(r), _look.FAINT if out else fit[1])
@@ -501,6 +505,8 @@ func _mods_word(r: Dictionary) -> String:
 		return _many(r.count, "mod", "mods") if r.count > 0 else ""
 	var names: Array = r.mods.slice(0, NAMED).map(func(m): return m.name if m.name != "" else m.id)
 	var rest: int = r.mods.size() - names.size() + r.more
+	if names.is_empty():
+		return _many(rest, "mod", "mods")
 	# The number goes first, or it would be the first thing to be cut off.
 	return ("%d mods: " % (names.size() + rest) if rest > 0 else "") + ", ".join(names)
 
@@ -527,10 +533,13 @@ func _show_side() -> void:
 	_told = r
 	var pane: ScrollContainer = _side.get_node("Scroll")
 	var at := pane.scroll_vertical if same_lobby else 0
+	# These two stay the same ones. The picture lies one row deeper.
+	for c in [_picture, _view]:
+		if is_instance_valid(c) and c.get_parent() != null:
+			c.get_parent().remove_child(c)
 	for c in _side_box.get_children():
 		_side_box.remove_child(c)
-		if c != _picture and c != _view:
-			c.queue_free()
+		c.queue_free()
 	if r.is_empty():
 		_drop_picture()
 		_side_box.add_child(_look.paragraph("Choose a lobby to see what it plays and which mods it uses.", 4, 15, _look.FAINT))
@@ -545,31 +554,39 @@ func _show_side() -> void:
 		_side_box.add_child(_look.gap(6))
 		_side_box.add_child(_look.paragraph(barred, 3, 15, _look.WARN, 560))
 	_side_box.add_child(_look.gap(12))
+	var about: HBoxContainer = _look.row(10)
+	_side_box.add_child(about)
+	_facts = _look.column(5)
+	_facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	about.add_child(_facts)
 	_fact("Game", _join_words([r.game, r.mode]))
 	_fact("Rules", r.rules)
 	_fact("Map", _join_words([r.map, r.detail]))
 	_fact("Players", ("%d of %d places taken" % [r.people, r.places]) if r.places > 0 else str(r.people))
 	_fact("Now", {"open": "Waiting for players", "starting": "Starting", "ready": "Starting", "playing": "In battle"}[r.state])
 	_fact("Entry", "Asks for a password" if r.locked else "")
+	_side_picture(r, about)
 	_side_box.add_child(_look.gap(14))
 	_side_mods(r, same_lobby)
-	_side_picture(r)
 	pane.set_deferred("scroll_vertical", at)
 
 
 # It stays the same one while the map does, because drawing it takes a while and it would flicker at each look.
-func _side_picture(r: Dictionary) -> void:
+func _side_picture(r: Dictionary, beside: Control) -> void:
 	var of := [r.id, r.map, r.code]
-	if _picture_of != of or not is_instance_valid(_picture):
+	if _picture_of != of:
 		_drop_picture()
-		var maps = _hub.panel("maps")
-		if not maps.has_method("picture"):
-			return
-		_picture = maps.picture(_search.text_of(r.id), _look.px(PICTURE))
 		_picture_of = of
+		var maps = _hub.panel("maps")
+		if maps.has_method("picture"):
+			_picture = maps.picture(_search.text_of(r.id), _look.px(PICTURE))
+		# None there and none on its way: then no empty frame for it either.
+		if _picture is TextureRect and _picture.texture == null and str(_picture.get("asked")) in ["", "<null>"]:
+			_picture.free()
+			_picture = null
 	if _picture != null:
-		_side_box.add_child(_look.gap(14))
-		_side_box.add_child(_picture)
+		_picture.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		beside.add_child(_picture)
 
 
 func _drop_picture() -> void:
@@ -582,13 +599,13 @@ func _drop_picture() -> void:
 func _fact(name_: String, text: String) -> void:
 	if text == "":
 		return
-	var line: HBoxContainer = _look.row(12)
+	var line: HBoxContainer = _look.row(8)
 	var head: Label = _look.label(name_, 14, _look.FAINT)
-	head.custom_minimum_size.x = _look.px(70)
+	head.custom_minimum_size.x = _look.px(54)
 	head.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	line.add_child(head)
 	line.add_child(_look.paragraph(text, 3, 14, _look.INK))
-	_side_box.add_child(line)
+	_facts.add_child(line)
 
 
 func _side_mods(r: Dictionary, same_lobby: bool) -> void:
@@ -598,7 +615,7 @@ func _side_mods(r: Dictionary, same_lobby: bool) -> void:
 		_side_box.add_child(_look.paragraph("This lobby was made with a newer version of Defilade Mod Management, so its list can't be read." if r.newer
 			else "The list of mods can't be read.", 4, 14, _look.WARN))
 		return
-	if r.mods.is_empty() and r.more == 0 and (r.count > 0 or int(r.found.get("bad", 0)) > 0):
+	if r.mods.is_empty() and int(r.found.get("bad", 0)) > 0:
 		_side_box.add_child(_look.paragraph("The host lists mods, but the list can't be read.", 4, 14, _look.WARN))
 		return
 	if r.mods.is_empty() and r.more == 0:
@@ -619,10 +636,6 @@ func _build() -> void:
 	_build_line_looks()
 	var all: VBoxContainer = _look.column(8)
 	all.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# The window cuts a page off at its edge, and with it half of the thin line around the panes.
-	all.offset_left = 2
-	all.offset_right = -2
-	all.offset_bottom = -2
 	add_child(all)
 	var top: HBoxContainer = _look.row(10)
 	all.add_child(top)
@@ -651,7 +664,7 @@ func _build() -> void:
 	_count = _look.label("", 13, _look.FAINT)
 	_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_count.clip_text = true
-	_all = _small("Show all")
+	_all = _small("SHOW ALL")
 	_all.pressed.connect(_show_all)
 	for state in ["normal", "hover", "pressed", "focus"]:
 		var low = _all.get_theme_stylebox(state).duplicate()

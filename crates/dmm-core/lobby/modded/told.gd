@@ -70,8 +70,8 @@ func pack(mods: Array) -> String:
 
 func _entry(m: Dictionary, less: int) -> Array:
 	var name := str(m.get("name", ""))
-	if less >= 1:
-		name = name.left(SHORT_NAME)
+	if less >= 1 and name.length() > SHORT_NAME:
+		name = name.left(SHORT_NAME - 1).strip_edges() + "…"
 	if less >= 4 or (less >= 3 and not needs(m)):
 		name = ""
 	return [m.id, name, m.version if less < 2 else "", m.print, m.kind, m.asks, m.page]
@@ -258,10 +258,11 @@ class Teller:
 	func tick(now: float, line) -> void:
 		if _since < 0:
 			_since = now
-		if now < _next or _marks.is_empty():
+		var lobby: int = line.number()
+		# Whoever searches in the moment a lobby opens would find it without its mods, so a new one doesn't wait.
+		if _marks.is_empty() or (now < _next and lobby == _in):
 			return
 		_next = now + EVERY
-		var lobby: int = line.number()
 		if lobby == 0 or line.owner_number() != line.me():
 			_in = 0
 			return

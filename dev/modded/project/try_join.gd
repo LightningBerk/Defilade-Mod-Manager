@@ -39,7 +39,8 @@ func says(text: String) -> bool:
 	return await t.until(func(): return text in t.words())
 
 
-func run(to: Node) -> void:
+## The parts of the helper that the page speaks to, as main.gd puts them together.
+func with_helper(to: Node) -> Node:
 	t = to
 	# Tries run side by side with the same scripts. The files between game and manager are in our own folder.
 	var own := OS.get_user_data_dir().path_join("helper")
@@ -56,6 +57,12 @@ func run(to: Node) -> void:
 	helper._catchup.setup(t.api, helper._asking)
 	helper.add_child(helper._catchup)
 	t.hub.main = helper
+	await t.get_tree().process_frame
+	return helper
+
+
+func run(to: Node) -> void:
+	await with_helper(to)
 	var hub = t.hub
 	now_runs(WORLD.mods([1, 5]))
 
