@@ -259,7 +259,8 @@ func _what_to_do() -> String:
 	if not _fit.rows.any(_is_for_manager):
 		return "%s already on this PC. Press %s: the list of mods there turns %s on, or says why %s couldn't start." % ["It is" if _short() == 1 else "They are", _menu_key(), "it" if _short() == 1 else "them", "it" if _short() == 1 else "they"]
 	if _sent == "":
-		return "" if _can_hand_over() else "Defilade Mod Management can get them for you. Start Defilade with Play there."
+		var first := "This lobby asks for a password. Make sure that you know it before you get the mods. " if _lobby.get("locked") == true else ""
+		return first.strip_edges() if _can_hand_over() else first + "Defilade Mod Management can get them for you. Start Defilade with Play there."
 	if _has_changed():
 		return "The mods of this lobby have changed since. Send the new list to Defilade Mod Management. What you have already got stays."
 	var mac := OS.get_name() == "macOS"
