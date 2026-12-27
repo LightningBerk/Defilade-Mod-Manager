@@ -106,6 +106,16 @@ func words_for(seat: String) -> String:
 	return ""
 
 
+## Whether somebody surely has no manager. Everybody who has it leaves a mark beside themselves (consent.gd). While this
+## PC has left none, nobody can tell.
+func is_without_manager(id: int) -> bool:
+	var lb = _line.raw()
+	if _line.number() == 0 or not is_instance_valid(lb) or not is_instance_valid(lb.link):
+		return false
+	var mark: String = _hub.consent_rules.HAS
+	return str(lb.link.member_data(lb.lobby, _line.me(), mark)) != "" and str(lb.link.member_data(lb.lobby, id, mark)) == ""
+
+
 # --- Whether the host is there -------------------------------------------------------------------
 
 ## The game notes in its list when a host hasn't touched the lobby for long. It only sees that on its own page, so while

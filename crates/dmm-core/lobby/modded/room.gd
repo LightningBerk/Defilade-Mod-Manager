@@ -5,6 +5,8 @@ extends VBoxContainer
 # panels for match, map and mods. It decides nothing about a match. Everything goes through line.gd,
 # seats.gd and settings.gd, and what others wrote goes into plain labels, cut.
 
+const MARK_LATE := 6.0               # seconds
+const WITHOUT := "They see Defilade's own lobby page and can play along. Mods that everybody needs stay off while they are here."
 const TABS := [["settings", "Match"], ["maps", "Map"], ["mods_view", "Mods"]]
 const NAME_MOST := 28
 const TITLE_MOST := 40
@@ -72,6 +74,8 @@ var _loose_shown := ""
 var _tools_shown := ""
 var _mods_shown := ""
 var _phase := ""
+var _unmarked := {}                  # person -> since when they are here without a mark of the manager
+var _look_again := 0.0
 var _ready_left := ""                # who was ready when the last match ended, until that changes
 var _mods_note: Label                # when the list may be old
 
@@ -307,6 +311,7 @@ func _begin() -> void:
 	_mods_shown = ""
 	_phase = _line.phase()
 	_ready_left = ""
+	_unmarked = {}
 	_let_go_of_all()
 	_muted = {}
 	_seen = {}
@@ -333,6 +338,10 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree() or _line.number() == 0:
 		return
 	_seats.tick(delta)
+	if _look_again > 0.0:
+		_look_again -= delta
+		if _look_again <= 0.0:
+			refresh()
 	if _sure != 0:
 		_sure_for -= delta
 		if _sure_for <= 0.0:
@@ -451,6 +460,11 @@ func _build_seat(seat: String) -> Control:
 	var all: VBoxContainer = _look.column(4)
 	var line: HBoxContainer = _look.row(6)
 	all.add_child(line)
+	var without: Label = _look.label("Without the manager", 12, _look.FAINT)
+	without.tooltip_text = WITHOUT
+	without.mouse_filter = MOUSE_FILTER_PASS
+	without.hide()
+	all.add_child(without)
 	var stripe := ColorRect.new()
 	stripe.custom_minimum_size = Vector2(5, 0)
 	stripe.mouse_filter = MOUSE_FILTER_IGNORE
@@ -474,8 +488,19 @@ func _build_seat(seat: String) -> Control:
 	var strip: HFlowContainer = _look.flow()
 	strip.hide()
 	all.add_child(strip)
-	_rows[seat] = {"main": main, "words": words, "tag": tag, "ai": ai, "strip": strip, "stripe": stripe, "mine": false, "strip_drawn": ""}
+	_rows[seat] = {"main": main, "words": words, "tag": tag, "ai": ai, "strip": strip, "without": without, "stripe": stripe, "mine": false, "strip_drawn": ""}
 	return all
+
+
+# The mark of somebody who has just come in needs a moment to arrive.
+func _is_without(id: int) -> bool:
+	if id == _line.me() or not _seats.is_without_manager(id):
+		_unmarked.erase(id)
+		return false
+	if not _unmarked.has(id):
+		_unmarked[id] = Time.get_ticks_msec()
+		_look_again = MARK_LATE + 0.2
+	return Time.get_ticks_msec() - _unmarked[id] > MARK_LATE * 1000
 
 
 func _draw_seat(seat: Dictionary, person) -> void:
@@ -512,6 +537,7 @@ func _draw_seat(seat: Dictionary, person) -> void:
 		tag = "" if here else ("Swap" if person != null else "Put here")
 	_set_text(row.words, words, "faint" if person == null and ai == "" else "text")
 	_set_text(row.tag, tag, kind)
+	row.without.visible = person != null and _is_without(person.id)
 	main.tooltip_text = words if person != null and words.length() > 10 else ""      # it may be cut off
 	main.disabled = off
 	main.focus_mode = FOCUS_NONE if off else FOCUS_ALL
