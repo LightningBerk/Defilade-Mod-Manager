@@ -90,6 +90,7 @@ var _listed := {}
 # id -> true: mods that the player is building and keeps to themselves, only set in the manager. The others get no
 # word of them, and they hear the truth.
 var _private := {}
+var _resting := {}                  # mods that are turned off in the manager: id -> {name, version, print}
 # id -> {run, scripts, about, word, is_old, is_past}: what was found out about each mod when it was loaded.
 var _looked := {}
 # The same, with the parts of mods that are asked about now. See parts.gd.
@@ -178,6 +179,7 @@ func _mod_init(api) -> void:
 	_agree = config.get("agree") == true
 	_listed = config["mods"]
 	_private = _ids(config.get("private"))
+	_resting = config["resting"] if config.get("resting") is Dictionary else {}
 	_list_time = FileAccess.get_modified_time(_api.resolve_path(CONFIG))
 	_broken = _missing()
 	if _broken == "" and not _redirect():
@@ -517,6 +519,7 @@ func _look_at_list() -> void:
 			_listed = config["mods"]
 			if not _has_begun():
 				_private = _ids(config.get("private"))
+				_resting = config["resting"] if config.get("resting") is Dictionary else {}
 	_look_at_mods()
 
 # What counts is what DefiladeSE really runs. Its F9 menu can switch a mod on or off at any time,

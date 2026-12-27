@@ -30,6 +30,7 @@ var _button: Button
 var _hidden: CanvasLayer
 var _next := 0.0
 var _typing := false
+var _owes_room := false             # we came into a lobby while there was no menu: by an invitation, or as the game started
 
 
 ## Before this is added to the tree.
@@ -39,7 +40,7 @@ func setup(to_api, to_main = null) -> void:
 	name = "ModdedMultiplayer"
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	consent_rules = api.load_script("consent.gd")
-	look = part("look").new()
+	look = part("look").new(consent_rules)
 	line = part("line").new()
 	line.setup(api.get_game)
 	add_child(line)
@@ -51,7 +52,7 @@ func setup(to_api, to_main = null) -> void:
 	matches.setup(self)
 	add_child(matches)
 	line.changed.connect(window.refresh)
-	line.entered.connect(func() -> void: show_room())
+	line.entered.connect(func() -> void: _owes_room = not show_room())
 	line.left.connect(_on_left)
 	line.failed.connect(_on_failed)
 	window.closed.connect(_give_back)
@@ -81,9 +82,21 @@ func set_mods(list: Array, of_loader := "") -> void:
 	window.refresh()
 
 
-## "running": as above. "resting": here, but off, as the manager wrote them down.
+## {"running", "resting"}, see compare.gd.
 func mine() -> Dictionary:
-	return {"running": _mods, "resting": main.resting() if main != null and main.has_method("resting") else []}
+	if main == null:
+		return {"running": _mods, "resting": []}
+	return part("compare").mine_of(_mods, main._listed, main._resting, main._private)
+
+
+## "Get missing mods" (catchup.gd), or null.
+func catchup() -> Node:
+	return main._catchup if main != null else null
+
+
+## The key of DefiladeSE's menu.
+func menu_key() -> int:
+	return main._asking.menu_key() if main != null and main._asking != null else KEY_F9
 
 
 # --- The game's menu ------------------------------------------------------------------------------------
@@ -95,6 +108,8 @@ func _process(seconds: float) -> void:
 		var menu := _menu()
 		if menu != null and not is_instance_valid(_button):
 			_add_button(menu)
+		if _owes_room and menu != null and is_instance_valid(_button):
+			_owes_room = line.number() != 0 and not show_room()
 	if window.page != "" and (_menu() == null or _menu().visible):
 		# The game opened its menu anew or brought it back, or a battle began: it doesn't get covered.
 		step_aside()
