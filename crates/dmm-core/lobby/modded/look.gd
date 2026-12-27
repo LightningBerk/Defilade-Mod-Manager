@@ -24,12 +24,15 @@ const EDGE := 72.0
 const MENU := "res://scripts/ui/menu_style.gd"
 const FROM_MENU := {"INK": "INK", "DIM": "SOFT", "ACCENT": "ACCENT", "WARN": "WARN"}
 
+var _rules: Script
 var _base: Font
 var _fonts := {}
 var _tag := {}
 
 
-func _init() -> void:
+## `consent_rules`: the script of consent.gd.
+func _init(consent_rules: Script) -> void:
+	_rules = consent_rules
 	var ts := TextServerManager.get_primary_interface()
 	_tag = {weight = ts.name_to_tag("wght"), size = ts.name_to_tag("opsz")}
 	var menu = load(MENU) if ResourceLoader.exists(MENU) else null
@@ -69,22 +72,10 @@ func font(weight := 450, spacing := 0) -> Font:
 	return _fonts[key]
 
 
-## Makes text from others fit to show: one paragraph style, no invisible characters
-## that could hide or reorder words, and never endless.
-static func plain(text: Variant, most := 600) -> String:
-	var out := ""
-	for c in str(text).left(most):
-		var u := c.unicode_at(0)
-		if u == 10:
-			out += "\n"
-		elif u == 9:
-			out += " "
-		elif u < 32 or (u >= 0x7f and u < 0xa0) or (u >= 0x200b and u <= 0x200f) \
-				or (u >= 0x2028 and u <= 0x202e) or (u >= 0x2060 and u <= 0x206f) or u == 0xfeff:
-			continue
-		else:
-			out += c
-	return out.strip_edges()
+## Makes text from others fit to show, by the same rules as the question about mods: one line, nothing invisible,
+## nothing that turns words around, never endless.
+func plain(text: Variant, most := 600) -> String:
+	return _rules.plain(text, most)
 
 
 func label(text: Variant, size := 15, colour := INK, weight := 450, spacing := 0) -> Label:
