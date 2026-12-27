@@ -7,7 +7,7 @@ extends VBoxContainer
 #
 # Everything is changed at once for everybody in the lobby, as on the game's own page. Whoever isn't the host only reads.
 
-const PARTS := {"game": "Game", "sides": "Teams", "rules": "Rules", "waves": "Waves", "more": "Rarely changed"}
+const PARTS := {"game": "", "sides": "", "rules": "Battle", "waves": "Waves", "more": "Rarely changed"}
 
 var rules
 var setups
@@ -44,7 +44,8 @@ func setup(hub) -> void:
 	add_child(_head)
 	for part in PARTS:
 		var made: VBoxContainer = _look.column(10)
-		made.add_child(_look.group(PARTS[part]))
+		if PARTS[part] != "":           # their first row says it
+			made.add_child(_look.group(PARTS[part]))
 		made.hide()
 		add_child(made)
 		_groups[part] = made

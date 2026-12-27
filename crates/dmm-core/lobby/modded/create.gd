@@ -29,7 +29,7 @@ func setup(hub) -> void:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(left)
 	left.add_child(_look.label("Begin with", 17, _look.INK, 560))
-	left.add_child(_look.paragraph("You can change everything in the room, also the map.", 2, 14, _look.FAINT))
+	left.add_child(_look.paragraph("You can change everything in the room, also the map and the password.", 2, 14, _look.FAINT))
 	var frame: ScrollContainer = _look.scroll()
 	left.add_child(frame)
 	_list = _look.column(6)
@@ -80,7 +80,7 @@ func refresh() -> void:
 
 
 func title() -> String:
-	return "Create a lobby"
+	return "Host a lobby"
 
 
 func foot() -> Array:
@@ -112,7 +112,7 @@ func _read() -> void:
 	for one in from.setups.all():
 		_all.append({"id": "own " + one.name, "name": one.name, "says": one.says, "words": one.words, "group": "Your set-ups"})
 	for one in from.rules.picks():
-		_all.append({"id": one.id, "name": one.name, "says": from.rules.words_for(one.words), "words": one.words, "group": "Defilade's modes"})
+		_all.append({"id": one.id, "name": one.name, "says": _without(from.rules.words_for(one.words), one.name), "words": one.words, "group": "Defilade's modes"})
 	for child in _list.get_children():
 		_list.remove_child(child)
 		child.queue_free()
@@ -140,6 +140,11 @@ func _read() -> void:
 	elif not _rows.has(_chosen):
 		_chosen = _all[0].id
 	_choose(_chosen)
+
+
+# The name stands right above, so the line below says only the rest.
+func _without(says: String, name_of: String) -> String:
+	return " · ".join(Array(says.split(" · ")).filter(func(t): return t != name_of))
 
 
 func _choose(id: String) -> void:
