@@ -44,6 +44,7 @@ const ONE_BY_ONE := 4.0               # the same after somebody turned on a mod:
 const AWAY := 300.0                   # so long the others are told that somebody is restarting
 
 var line                             # lobby_line.gd
+var only_here := []                   # names of the mods that this player keeps to themselves. The others never hear of them
 var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
 var loader := ""                     # version of DefiladeSE on this PC, "" if unknown
 var settings := {}                   # id -> 6 letters that change with a mod's settings on this PC. See `asking.gd`

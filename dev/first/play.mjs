@@ -345,7 +345,7 @@ const ways = {
     await all.screen.press("CLOSE", 3);
     check("can still agree to the others", await all.screen.press("AGREE"), await all.screen.seen());
     await match(all, ["Roads", "Snow"], ["Rain"]);
-    check("and in the match why one is off", await all.screen.shows("Heavy Rain stays off", 5), await all.screen.seen());
+    check("and in the match why one is off", await all.screen.shows("Heavy Rain isn't part of that", 5), await all.screen.seen());
   }],
 
   "Another preset in the lobby": [{
@@ -621,7 +621,7 @@ const ways = {
     check("agrees", await all.screen.press("AGREE"));
     check("is told that something is missing", await all.screen.shows("missing", 5), await all.screen.seen());
     await match(all, ["Snow"], ["Rain"]);
-    check("and in the match why it is off", await all.screen.shows("Heavy Rain stays off", 5), await all.screen.seen());
+    check("and in the match why it is off", await all.screen.shows("Heavy Rain isn't part of that", 5), await all.screen.seen());
   }],
 
   "Closes the manager while a mod waits": [{

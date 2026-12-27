@@ -785,7 +785,7 @@ func test_a_mode_is_explained() -> void:
 	here([BOB])
 	chat.question("one", [eye])
 	wait(20)
-	check("Mods: Gods Eye View." in ours()[0], "its own name: " + ours()[0])
+	check("Mods to agree on: Gods Eye View." in ours()[0], "its own name: " + ours()[0])
 	same(told.call(0), 1, "said with the first question")
 	check("[Y] or [N]" in ours()[-1], "the question comes last: " + ours()[-1])
 	var before := lines.size()
