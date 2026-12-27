@@ -19,7 +19,7 @@ const NEEDS := {
 	"world/map_gen.gd": ["Settings", "Biome", "from_code", "front_for", "check", "laid_for", "name_of", "fresh_seed", "DICE_ROLL", "SIZE_CROP", "_map_rect_of"],
 	"world/city_gen.gd": ["on"],
 	"world/infantry_city.gd": ["across_km"],
-	"ui/map_gen_preview.gd": ["PICTURE_W", "roll", "rolling", "holds", "wish", "of", "_free", "_tasks", "_keep", "_landed", "_cache"],
+	"ui/map_gen_preview.gd": ["PICTURE_W", "roll", "rolling", "holds", "_free", "_tasks", "_keep", "_landed", "_cache"],
 	"ui/map_picture.gd": ["paint"],
 	"ui/step_way.gd": ["way"],
 	"core/lobby_host.gd": ["busy"],
@@ -53,6 +53,10 @@ const CITY := [
 ]
 # Rows of the game that LAND and CITY stand for. All its others are shown as the game has them.
 const OURS := ["Map", "Size", "Biome", "Edge", "River", "Parks", "Industry", "Outskirts", "New map", "Generator"]
+
+# What else ours read of a map's settings
+const MADE_OF := ["seed", "urban", "autumn_v2", "valleys", "borgo", "mall"]
+const CHANGED := "An update of the game changed how maps are chosen. The host can still choose one on the game's own lobby page."
 
 const MANY := 6                      # maps to compare
 const THROWS := 16                   # dice for one map, as many as the game takes
@@ -93,7 +97,7 @@ var _code_row: Control
 var _code: LineEdit
 var _use: Button
 var _note_label: Label
-var _tabs: HBoxContainer
+var _tabs: HFlowContainer
 var _body: VBoxContainer
 var _tip: Label
 var _sides: BoxContainer
@@ -109,10 +113,15 @@ func setup(with) -> void:
 	book.open()
 	var gone: Array = hub.line.missing(NEEDS)
 	if not gone.is_empty():
-		off = "An update of the game changed how maps are chosen. The host can still choose one on the game's own lobby page."
+		off = CHANGED
 		return
 	for name in NEEDS:
 		game[name.get_file().get_basename()] = hub.line.script_of(name)
+	# A setting that got another name would be left out without a word
+	var s = game.map_gen.Settings.new()
+	for name in (LAND + CITY).map(func(row): return row.key) + MADE_OF:
+		if not name in s:
+			off = CHANGED
 
 
 func opened(_arg = null) -> void:
@@ -384,6 +393,40 @@ func use_code(text: String) -> String:
 	return ""
 
 
+## The map for another match in the same lobby: "same", "new" (another with the same settings) or "saved" (the next of
+## the saved ones that fits the game mode). "" if it is taken, or why not.
+func next_round(how: String) -> String:
+	if how == "same":
+		return ""
+	_lb = hub.line.raw()
+	if off != "" or not is_instance_valid(_lb):
+		return off if off != "" else "You aren't in a lobby."
+	if not _can():
+		return _shut() if _shut() != "" else "The game is still drawing. Try again in a moment."
+	if how == "new":
+		if _want() == null:
+			return "This map is always the same. Choose the map generator for new ones."
+		_new_map()
+		return ""
+	var fits := _fitting(book.kept)
+	if fits.is_empty():
+		return "None of your saved maps fits this game mode."
+	var at := -1
+	for n in fits.size():
+		if fits[n][0].code == _there():
+			at = n
+	return use_code(fits[(at + 1) % fits.size()][0].code)
+
+
+func _fitting(list: Array) -> Array:
+	var out := []
+	for one in list:
+		var s = game.map_gen.from_code(one.code)
+		if s != null and s.urban == (_kind() == "city") and (not _small_only() or s.size == 0):
+			out.append([one, s])
+	return out
+
+
 # The game checks each map and takes another one nearby if something is wrong with it. Whoever typed a code should know.
 func _after_landing() -> void:
 	if _asked == "" or game.map_gen_preview.rolling():
@@ -576,10 +619,12 @@ func _build() -> void:
 		acts.add_child(b)
 	_code_row = VBoxContainer.new()
 	_left.add_child(_code_row)
-	_code_row.add_child(look.label("Map code", 13, look.FAINT))
 	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation", 6)
 	_code_row.add_child(line)
+	var says = look.label("Map code", 13, look.FAINT)
+	says.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	says.size_flags_vertical = Control.SIZE_SHRINK_END
+	line.add_child(says)
 	_code = look.field("W2-1C4T-R1H1W1-F-4ZK2", 200)
 	_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_code.select_all_on_focus = true
@@ -588,7 +633,7 @@ func _build() -> void:
 	_code.text_submitted.connect(func(_t): _use_typed())
 	_code.text_changed.connect(func(_t): _show_use())
 	_code.focus_exited.connect(func(): refresh.call_deferred())
-	line.add_child(_code)
+	_code_row.add_child(_code)
 	_use = _button("Copy", _copy_or_use, "")
 	line.add_child(_use)
 	_note_label = look.paragraph("", 4, 14, look.SOFT)
@@ -600,8 +645,9 @@ func _build() -> void:
 	_sides.add_child(right)
 	_why = look.label("", 14, look.SOFT)
 	right.add_child(_why)
-	_tabs = HBoxContainer.new()
-	_tabs.add_theme_constant_override("separation", 6)
+	_tabs = HFlowContainer.new()
+	_tabs.add_theme_constant_override("h_separation", 6)
+	_tabs.add_theme_constant_override("v_separation", 6)
 	right.add_child(_tabs)
 	_body = VBoxContainer.new()
 	_body.add_theme_constant_override("separation", 9)
@@ -977,11 +1023,7 @@ func _show_kept() -> void:
 	for part in [["Saved maps", book.kept, "Press Save below a map that you like, and it is here for every later match."],
 			["Played lately", book.played, "Generated maps that you play here are listed on their own."]]:
 		_body.add_child(hub.look.heading(part[0]))
-		var fits := []
-		for one in part[1]:
-			var s = game.map_gen.from_code(one.code)
-			if s != null and s.urban == (_kind() == "city") and (not _small_only() or s.size == 0):
-				fits.append([one, s])
+		var fits := _fitting(part[1])
 		if fits.is_empty():
 			var says: String = part[2] if part[1].is_empty() else "None of them fits this game mode. There are %d for others." % part[1].size()
 			_body.add_child(hub.look.paragraph(says, 2, 14, hub.look.SOFT))

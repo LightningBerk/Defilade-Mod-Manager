@@ -9,3 +9,6 @@ static func chosen(lobby) -> int:
 
 static func is_host(lobby) -> bool:
 	return lobby.lobby != 0 and lobby.host_id == lobby.link.my_id
+
+static func busy(_lobby) -> String:
+	return ""
