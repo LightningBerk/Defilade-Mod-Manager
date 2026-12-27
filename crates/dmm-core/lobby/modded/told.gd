@@ -282,7 +282,7 @@ class Shelf:
 # --- For the lobby's owner --------------------------------------------------------------------
 
 ## Keeps what the lobby says right while mods come and go and when Steam makes somebody else its owner.
-## `line` is line.gd. Of it only number(), owner(), me(), data(key) and put(key, text) are used.
+## `line` is line.gd. Of it only number(), owner_number(), me(), data(key) and put(key, text) are used.
 class Teller:
 	const CALM := 1.0                # several mods are often turned on one after the other
 	const EVERY := 0.5
@@ -313,7 +313,7 @@ class Teller:
 			return
 		_next = now + EVERY
 		var lobby: int = line.number()
-		if lobby == 0 or line.owner() != line.me():
+		if lobby == 0 or line.owner_number() != line.me():
 			_in = 0
 			return
 		# Nobody has read a new lobby yet, so there is nothing to wait for.

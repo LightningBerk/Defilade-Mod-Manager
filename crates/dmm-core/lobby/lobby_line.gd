@@ -13,6 +13,7 @@ const HOSTING := "res://scripts/core/lobby_host.gd"
 const NEEDS := ["link", "lobby", "owner_id", "host_id", "members", "state", "lines"]
 const LINK_NEEDS := ["my_id"]
 const LINK_CALLS := ["member_data", "set_member_data", "lobby_data"]
+const LABELS := ["defilade", "dmm_modded"]     # normal lobbies, and those of Modded Multiplayer
 const SIGN := "[Mods] "              # what the companion's lines in chat begin with
 
 const AGAIN_MS := 5000               # Steam may take that long to give back what was written
@@ -85,10 +86,10 @@ func let_go() -> void:
 	_link = null
 
 
-## 0 outside of a normal lobby. The Scenario Box compares mods in its own lobbies, a quick match
+## 0 outside of a normal lobby and one of Modded Multiplayer. The Scenario Box compares mods in its own lobbies, a quick match
 ## brings strangers together who should just play, and whoever is still at the password door isn't in.
 func lobby() -> int:
-	if not find() or int(_lb.lobby) == 0 or _link.lobby_data(_lb.lobby, "game") != "defilade" or _is_quick() or not _is_in(me()):
+	if not find() or int(_lb.lobby) == 0 or not _link.lobby_data(_lb.lobby, "game") in LABELS or _is_quick() or not _is_in(me()):
 		_written = {}                # Steam forgets it when somebody leaves
 		return 0
 	return int(_lb.lobby)

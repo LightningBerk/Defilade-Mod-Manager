@@ -1,11 +1,9 @@
-extends SceneTree
+extends RefCounted
 # Tries what a lobby tells about its mods (lobby/modded/told.gd): honest lists of any length, lists from other
-# versions, and lists by somebody who means harm. Needs nothing from the game.
+# versions, and lists by somebody who means harm.
 
-const PARTS := "../../crates/dmm-core/lobby/"
-
-var told = part("modded/told.gd").new(part("consent.gd"))
-var failed := 0
+var told
+var _t: Node
 
 class Line:
 	var id := 7
@@ -14,14 +12,16 @@ class Line:
 	var writes := 0
 	var late := false                # Steam hasn't given back yet what was written
 	func number() -> int: return id
-	func owner() -> int: return boss
+	func owner_number() -> int: return boss
 	func me() -> int: return 1
 	func data(key: String) -> String: return "" if late else steam.get(key, "")
 	func put(key: String, value: String) -> void:
 		steam[key] = value
 		writes += 1
 
-func _init() -> void:
+func run(t: Node) -> void:
+	_t = t
+	told = t.api.load_script("modded_told.gd").new(t.api.load_script("consent.gd"))
 	there_and_back()
 	long_lists()
 	versions()
@@ -31,19 +31,9 @@ func _init() -> void:
 	shelf()
 	teller()
 	at_random()
-	print("All good" if failed == 0 else "%d failed" % failed)
-	quit(1 if failed > 0 else 0)
-
-func part(name: String) -> GDScript:
-	var made := GDScript.new()
-	made.source_code = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(PARTS + name))
-	made.reload()
-	return made
 
 func ok(what: String, good: bool) -> void:
-	if not good:
-		failed += 1
-	print(("ok      " if good else "FAILED  ") + what)
+	_t.ok(what, good)
 
 func mod(id: String, kind := "everyone", name := "", asks := 1) -> Dictionary:
 	return {"id": id, "name": name if name != "" else id.capitalize(), "version": "1.0", "print": id.sha256_text().left(12), "kind": kind, "asks": asks, "page": 107, "hint": ""}
