@@ -31,6 +31,7 @@ var _rows: Array = []                # all lobbies
 var _shown: Array = []
 var _lines := {}                     # lobby -> its line in the list
 var _chosen := 0
+var _watched := 0                    # the lobby that the page before joining is about
 var _open := false
 var _ever := false                   # an answer has come since the page was opened
 var _trouble := ""
@@ -63,7 +64,7 @@ func setup(hub) -> void:
 	_look = hub.look
 	_rules = hub.part("browser_rules").new()
 	# One line, whatever a stranger put into it.
-	_rules.plain = func(text, most): return _look.plain(str(text).left(most * 4).replace("\n", " "), most)
+	_rules.plain = func(text, most): return hub.consent_rules.plain(text, most)
 	_rules.take(_read_kept())
 	_search = hub.part("browser_search").new()
 	_search.setup(hub, _rules)
@@ -81,6 +82,8 @@ func title() -> String:
 
 func opened(_arg = null) -> void:
 	_open = true
+	_watched = 0
+	_search.stop()
 	_ever = false
 	_trouble = ""
 	_field.text = _rules.typed
@@ -128,7 +131,7 @@ func foot() -> Array:
 
 
 func _process(delta: float) -> void:
-	if not _open:
+	if not _open and not _is_watching():
 		return
 	_search.tick()
 	if _due:
@@ -136,7 +139,7 @@ func _process(delta: float) -> void:
 	_typing = maxf(_typing - delta, 0.0)
 	_next -= delta
 	# Nobody looks at a window in the background, and Steam needn't be asked for it.
-	if _next <= 0.0 and _typing == 0.0 and not _search.searching and is_visible_in_tree() and get_window().has_focus():
+	if _next <= 0.0 and _typing == 0.0 and not _search.searching and (is_visible_in_tree() or not _open) and get_window().has_focus():
 		_look_now()
 	_say_count()
 
@@ -149,19 +152,46 @@ func _look_now() -> void:
 
 
 func _on_found(rows: Array) -> void:
+	_next = AGAIN
+	if not _open:
+		_tell_watcher(rows)
+		return
 	_ever = true
 	_trouble = ""
-	_next = AGAIN
 	_rows = rows
 	_has_delay = rows.any(func(r): return r.delay >= 0)
 	_fill()
 
 
 func _on_failed(why: String) -> void:
+	if not _open:
+		return
 	_ever = true
 	_trouble = why
 	_next = AGAIN
 	_fill()
+
+
+# While the page between list and lobby is open, we go on looking for it: the player may be away for minutes to download,
+# and meanwhile the host can change mods, start or leave.
+func _is_watching() -> bool:
+	if _watched != 0 and _hub.window.page != "join":
+		_watched = 0
+		_search.stop()
+	return _watched != 0
+
+
+func _tell_watcher(rows: Array) -> void:
+	var page = _hub.window.page_of("join")
+	if not is_instance_valid(page):
+		return
+	for r in rows:
+		if r.id == _watched:
+			if page.has_method("update"):
+				page.update(r)
+			return
+	if page.has_method("gone"):
+		page.gone()
 
 
 func _row_of(id: int) -> Dictionary:
@@ -175,7 +205,12 @@ func _join() -> void:
 	var r := _row_of(_chosen)
 	if r.is_empty() or _rules.barred(r) != "":
 		return
-	_hub.window.go("join", r)
+	# The page in between only comes when there is something to say about the mods.
+	if r.fit.get("speaks", false) == true:
+		_watched = r.id
+		_hub.window.go("join", r)
+	else:
+		_hub.line.join(r.id)
 
 
 # --- What the player sets ----------------------------------------------------------------------------
@@ -349,10 +384,10 @@ static func _many(n: int, one: String, more: String) -> String:
 func _build_line_looks() -> void:
 	var lit: StyleBoxFlat = _look.box(Color(1, 1, 1, 0.09), 0, 0)
 	lit.border_width_left = 3
-	lit.border_color = _look.GOLD
+	lit.border_color = _look.ACCENT
 	var ring: StyleBoxFlat = _look.box(Color.TRANSPARENT, 0, 0)
 	ring.set_border_width_all(1)
-	ring.border_color = _look.GOLD
+	ring.border_color = _look.ACCENT
 	_line_looks = {"normal": _look.box(Color.TRANSPARENT, 0, 0), "hover": _look.box(Color(1, 1, 1, 0.05), 0, 0), "pressed": lit, "hover_pressed": lit, "focus": ring}
 
 
@@ -515,8 +550,8 @@ func _side_picture(r: Dictionary) -> void:
 	var of := [r.id, r.map, r.code]
 	if _picture_of != of or not is_instance_valid(_picture):
 		_drop_picture()
-		var maps = _hub.part("maps")
-		if not maps is Script or not maps.get_script_method_list().any(func(m): return m.name == "picture"):
+		var maps = _hub.panel("maps")
+		if not maps.has_method("picture"):
 			return
 		_picture = maps.picture(_search.text_of(r.id), _look.px(PICTURE))
 		_picture_of = of
@@ -559,7 +594,7 @@ func _side_mods(r: Dictionary, same_lobby: bool) -> void:
 	_side_box.add_child(_look.gap(4))
 	if not same_lobby:
 		_view.start_over()
-	_view.show_mods(r.found, r.compared)
+	_view.show_mods(r.found, r.fit)
 	_side_box.add_child(_view)
 
 
@@ -667,7 +702,7 @@ func _build_heads() -> Control:
 			b.add_theme_stylebox_override(state, _look.box(Color.TRANSPARENT, 0, 6))
 		var ring: StyleBoxFlat = _look.box(Color.TRANSPARENT, 0, 6)
 		ring.border_width_bottom = 2
-		ring.border_color = _look.GOLD
+		ring.border_color = _look.ACCENT
 		b.add_theme_stylebox_override("focus", ring)
 		if GROWS.has(by):
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -717,9 +752,9 @@ class Tick extends Control:
 
 	func _draw() -> void:
 		var on: bool = get_parent().button_pressed
-		draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2.ONE), look.GOLD if on else look.FAINT, false, 1.0)
+		draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2.ONE), look.ACCENT if on else look.FAINT, false, 1.0)
 		if on:
-			draw_polyline(PackedVector2Array([size * Vector2(0.22, 0.52), size * Vector2(0.43, 0.73), size * Vector2(0.8, 0.27)]), look.GOLD, 2.0, true)
+			draw_polyline(PackedVector2Array([size * Vector2(0.22, 0.52), size * Vector2(0.43, 0.73), size * Vector2(0.8, 0.27)]), look.ACCENT, 2.0, true)
 
 
 # Which way a column is sorted.
@@ -731,7 +766,7 @@ class Turn extends Control:
 		if not get_parent().button_pressed:
 			return
 		var y := [0.25, 0.75] if down else [0.75, 0.25]
-		draw_colored_polygon(PackedVector2Array([size * Vector2(0, y[0]), size * Vector2(1, y[0]), size * Vector2(0.5, y[1])]), look.GOLD)
+		draw_colored_polygon(PackedVector2Array([size * Vector2(0, y[0]), size * Vector2(1, y[0]), size * Vector2(0.5, y[1])]), look.ACCENT)
 
 
 func _fit() -> void:

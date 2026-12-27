@@ -30,7 +30,7 @@ var asked_at := 0                    # milliseconds, for "Steam takes its time"
 
 var _hub
 var _rules
-var _words := {}                     # part -> its script with `words_of`, or null
+var _words := {}                     # part -> its panel with `words_of`, or null
 var _told
 var _compare
 var _to_read: Array = []
@@ -48,8 +48,8 @@ func setup(hub, rules) -> void:
 	_hub = hub
 	_rules = rules
 	for name in ["settings", "maps"]:
-		var script = hub.part(name)
-		_words[name] = script if script is Script and _can(script, "words_of") else null
+		var panel = hub.panel(name)
+		_words[name] = panel if panel.has_method("words_of") else null
 	var told = hub.told
 	_told = told if is_instance_valid(told) and told.has_method("read") else null
 	var compare = hub.part("compare")
@@ -183,12 +183,10 @@ func compare_all(rows: Array, mine: Dictionary) -> void:
 
 func _compare_one(r: Dictionary, mine: Dictionary) -> void:
 	r.fit = {}
-	r.compared = {}
-	if _compare != null and r.mods is Array:
-		var said = _compare.compare(r.mods, r.more, mine)
-		if said is Dictionary and said.get("sum") is Dictionary:
-			r.fit = said.sum
-			r.compared = said
+	if _compare != null:
+		var said = _compare.compare(r.mods, mine, r.more)
+		if said is Dictionary:
+			r.fit = said
 
 
 # --- The game's line to Steam ----------------------------------------------------------------------

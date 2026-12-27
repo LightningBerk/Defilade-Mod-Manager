@@ -8,8 +8,8 @@ extends RefCounted
 #   delay, mods, more, count, loader, fit}
 #   mods   the records that told.gd reads, or null if the list can't be read
 #   more   how many mods the lobby had no room to name, count: how many it says there are
-#   fit    the sum that compare.gd makes of these mods and ours, or {} without it
-#   found, compared   all that told.gd read and compare.gd said, for the view of the mods
+#   fit    what compare.gd says about these mods and ours, or {} without it: state, word, speaks and more
+#   found  all that told.gd read, for the view of the mods
 #   delay  milliseconds to the host, or -1 if Steam can't tell
 
 const MOST := 100                    # as many as we ask Steam for
@@ -68,7 +68,6 @@ func row(id: int, texts: Dictionary, seen: Dictionary) -> Dictionary:
 		"loader": _line(seen.get("loader", ""), 16),
 		"fit": seen.get("fit", {}),
 		"found": seen.get("found", {}),
-		"compared": {},
 	}
 	if out.title == "":
 		out.title = "%s's lobby" % out.host
@@ -88,11 +87,7 @@ func _line(text: Variant, most: int) -> String:
 # --- What fits -------------------------------------------------------------------------------------
 
 static func fit_of(r: Dictionary) -> int:
-	if not r.mods is Array or not r.fit.has("ready"):
-		return Fit.UNKNOWN
-	if r.fit.ready:
-		return Fit.READY
-	return Fit.GET if int(r.fit.get("get", 0)) + int(r.fit.get("change", 0)) + int(r.fit.get("unknown", 0)) > 0 else Fit.TURN_ON
+	return {"none": Fit.READY, "same": Fit.READY, "load": Fit.TURN_ON, "get": Fit.GET}.get(str(r.fit.get("state", "")), Fit.UNKNOWN)
 
 
 ## Why the player can't get in, or "". Everything else is advice and never keeps anybody out.
@@ -148,7 +143,7 @@ func _key(r: Dictionary) -> Array:
 		"people":
 			return [-r.people, name, r.id]
 		"mods":
-			return [fit_of(r), _work(r), name, r.id]
+			return [fit_of(r), str(r.fit.get("word", "")), name, r.id]
 		"delay":
 			return [far, name, r.id]
 	# Steam only estimates the delay, so small differences don't count.
@@ -160,10 +155,6 @@ func _before(a: Array, b: Array) -> bool:
 		if a[0][i] != b[0][i]:
 			return (a[0][i] > b[0][i]) if down and i < a[0].size() - 1 else (a[0][i] < b[0][i])
 	return false
-
-
-static func _work(r: Dictionary) -> int:
-	return int(r.fit.get("get", 0)) + int(r.fit.get("change", 0)) + int(r.fit.get("turn_on", 0))
 
 
 ## A click on the head of a column: the first sorts by it, the second turns it round, the third goes back to the best first.
