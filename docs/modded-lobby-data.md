@@ -1,7 +1,7 @@
 # What a modded lobby says about its mods
 
 For people who work on this. **In development and in no release** (feature `lobby-mods`). Tried outside the game only, never with
-the real Steam (December 2026). The code is `crates/dmm-core/lobby/modded/told.gd`, its tests `dev/modded/told.gd`.
+the real Steam (December 2026). The code is `crates/dmm-core/lobby/modded/told.gd`, its tests `dev/modded/project/try_told.gd` and `try_told_lobby.gd`.
 
 Somebody who looks for a lobby isn't in it yet. Steam gives them the lobby's own data and nothing that lies beside its players, so the
 mods have to be there. Only the lobby's owner can write it. After joining, what counts is the list beside each player and everybody's
@@ -24,12 +24,13 @@ may say that a list shows all mods.
 
 ## Reading what a stranger wrote
 
-- An entry that makes no sense takes only itself out and is counted. A label that we don't know counts as "not tested". Numbers are cut.
+- An entry that makes no sense takes only itself out and counts as one of those that aren't named, and if none is left the list counts as one that can't be read, never as one that asks for nothing. A label that we don't know counts as "not tested". Numbers are cut.
 - Texts lose invisible letters and those that turn text around (`plain` in `consent.gd`). They only ever go into plain labels.
 - A name that looks like an address on the web isn't shown, because a public list is a good place for advertising. The mod's id takes its place.
 - Nothing is downloaded, opened or loaded because of a list. `page` is a number for a page of Defilade on Nexus Mods and may be the wrong one.
-- The browser reads through a `Shelf`: a few milliseconds a frame, and a lobby only again when it says something else. A hundred lobbies with the
-  most that fits into one took 189 frames of at most 2.1 ms (one computer in the cloud, December 2026).
+- Texts for which Godot would fill the log (letters 0, numbers that are far too large) are refused before it reads them.
+- The most work that fits into one lobby takes about 4 ms (one computer in the cloud, December 2026). So the browser reads a lobby anew only when its
+  texts have changed, and few in each frame.
 
 ## Keeping it right
 
