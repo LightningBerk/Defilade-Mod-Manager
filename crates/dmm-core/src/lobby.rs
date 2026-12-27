@@ -37,7 +37,7 @@ macro_rules! modded {
     };
 }
 /// Its scripts. `main.gd` loads the others.
-const PARTS: [(&str, &str); 27] = [
+const PARTS: [(&str, &str); 29] = [
     ("main.gd", include_str!("../lobby/main.gd")),
     ("asking.gd", include_str!("../lobby/asking.gd")),
     ("consent.gd", include_str!("../lobby/consent.gd")),
@@ -62,8 +62,10 @@ const PARTS: [(&str, &str); 27] = [
     modded!("match"),
     modded!("mods_view"),
     modded!("room"),
+    modded!("rules"),
     modded!("seats"),
     modded!("settings"),
+    modded!("setups"),
     modded!("told"),
     modded!("window"),
 ];
