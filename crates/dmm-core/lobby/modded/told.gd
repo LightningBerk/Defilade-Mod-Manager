@@ -133,6 +133,8 @@ func read(get_text: Callable) -> Dictionary:
 	# everything that nobody can check, or a list that can't be read would look like one that asks for nothing.
 	found.count = maxi(found.count, found.mods.size() + found.more + found.bad)
 	found.more = found.count - found.mods.size()
+	# Nothing to compare, or a lobby with nothing but nonsense would be one of which the player has everything.
+	found.ok = found.count == 0 or not found.mods.is_empty()
 	return found
 
 
@@ -211,11 +213,11 @@ func line(found: Dictionary, most := 3) -> String:
 func gaps(found: Dictionary) -> String:
 	if found.newer:
 		return "This lobby was made with a newer version of Defilade Mod Management. Update yours to see its mods here."
+	if found.mods.is_empty() and found.count > 0:
+		return "The host lists %s, but the list can't be read." % ("1 mod" if found.count == 1 else "%d mods" % found.count)
 	if not found.ok:
 		return "This lobby doesn't say which mods it has."
 	var missing: int = found.count - found.mods.size()
-	if found.mods.is_empty() and missing > 0:
-		return "The host lists %s, but the list can't be read." % ("1 mod" if missing == 1 else "%d mods" % missing)
 	return "" if missing <= 0 else "1 more mod isn't named here." if missing == 1 else "%d more mods aren't named here." % missing
 
 

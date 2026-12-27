@@ -137,10 +137,10 @@ func quiet() -> void:
 		ok("one of the worst lobbies takes %.1f ms" % least, least < 15)
 
 func not_nothing() -> void:
-	# Whoever compares looks at `mods` and `more`. A list that can't be read must never look like one that asks for nothing.
+	# A list that can't be read must never look like one that asks for nothing, or of which the player has everything.
 	for odd in [text([["a"]]), text([5, 6]), text("[]", "1", "3")]:
 		var found := read(odd)
-		ok("unread mods count as unnamed: " + str(odd.mm_mods), found.ok and found.mods.is_empty() and found.more == found.count and found.more > 0 and told.gaps(found).ends_with("can't be read."))
+		ok("nothing in it can be read: " + str(odd.mm_mods), not found.ok and found.mods.is_empty() and found.more == found.count and found.more > 0 and told.gaps(found).ends_with("can't be read."))
 	ok("and an empty list is empty", read(text("[]")).more == 0 and told.gaps(read(text("[]"))) == "")
 	ok("a list from another part counts them once", told.whole({"mods": [mod("a")], "more": 2, "bad": 2}).count == 3)
 
