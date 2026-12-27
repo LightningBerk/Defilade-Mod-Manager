@@ -457,7 +457,9 @@ func _write_line(line: Button, r: Dictionary) -> void:
 	var out: bool = _rules.barred(r) != ""
 	var ink: Color = _look.FAINT if out else _look.INK
 	_write(line, "title", r.title, "%s%s" % ["Password  ·  " if r.locked else "", r.host], ink)
-	_write(line, "game", _join_words([r.game, r.mode]), r.map, ink)
+	var plays := _join_words([r.game, r.mode])
+	# A lobby that doesn't say what it plays: the map goes first, or that line stays empty.
+	_write(line, "game", plays if plays != "" else r.map, r.map if plays != "" else r.detail, ink)
 	_write(line, "people", "%d / %d" % [r.people, r.places] if r.places > 0 else str(r.people), _state_word(r), ink)
 	var fit := _fit_words(r)
 	_write(line, "mods", fit[0], _mods_word(r), _look.FAINT if out else fit[1])

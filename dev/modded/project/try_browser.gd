@@ -2,7 +2,7 @@ extends RefCounted
 # Tries the list of modded lobbies (lobby/modded/browser*.gd) with a Steam that answers when the try says so, which the
 # shared one doesn't. Whatever needs more than the list is tried elsewhere.
 
-const ALL := 56
+const ALL := 57
 
 var done := 0
 var _t: Node
@@ -439,6 +439,11 @@ func _page() -> void:
 	page._picture_of = []
 	page._show_side()
 	_check("a map without a picture leaves no empty frame", page._picture == null and page._facts.get_parent().get_child_count() == 1)
+	var quiet: Dictionary = page._row_of(32).duplicate()
+	quiet.merge({"game": "", "mode": "", "map": "Quiet valley", "detail": "Autumn"}, true)
+	page._write_line(page._lines[32], quiet)
+	var cell: Array = page._lines[32].find_children("*", "Label", true, false).map(func(l): return l.text)
+	_check("a lobby that doesn't say what it plays shows its map there", cell.find("Quiet valley") >= 0 and cell.find("Autumn") == cell.find("Quiet valley") + 1)
 	_check("the choice of games is there once a lobby plays one", page._games.visible and not page._games.disabled)
 	_check("a list with nothing but such entries isn't told as none", page._side_box.get_children().any(func(c): return c is Label and "can't be read" in c.text))
 	# As many as there can be, with texts meant to hurt.
