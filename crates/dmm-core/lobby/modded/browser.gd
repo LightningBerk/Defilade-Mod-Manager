@@ -1,0 +1,768 @@
+extends Control
+# dmm-lobby-mods-not-for-release
+#
+# The page with the list of modded lobbies: search, filters, order, and beside the list what the chosen lobby plays and
+# which mods its host lists. What it shows and in which order is decided in browser_rules.gd, and
+# browser_search.gd asks Steam. All texts in a row come from strangers and only ever go into labels.
+# Mods that differ never keep anybody out: they are named, and Join goes on to the page that helps with them.
+
+const AGAIN := 10.0                  # seconds between two looks while the page is open
+const SLOW := 4.0                    # so long until it says that Steam takes its time
+const SIDE := 400.0                  # width of what is told about the chosen lobby
+const NARROW := 1180.0               # a page less wide than this gives that part less room
+const ROW_H := 52.0
+const NAMED := 2                     # mods named in a line of the list
+const PICTURE := 200.0               # side of the map's picture
+const AT_ONCE := 14                  # so many new lines in a frame, about as many as can be seen
+const KEEP_FILE := "user://dmm_modded_list.json"
+const MOST_KEPT := 4096
+# Widths of the columns that don't grow.
+const COLUMNS := {"people": 78.0, "delay": 76.0}
+# How the others share the rest.
+const GROWS := {"title": 1.1, "game": 1.0, "mods": 1.15}
+const HEADS := {"title": "Lobby", "game": "Game and map", "people": "Players", "mods": "Mods", "delay": "Delay"}
+const FAR := 160                     # milliseconds from which orders feel late
+
+var _hub
+var _look
+var _rules
+var _search
+var _rows: Array = []                # all lobbies
+var _shown: Array = []
+var _lines := {}                     # lobby -> its line in the list
+var _chosen := 0
+var _open := false
+var _ever := false                   # an answer has come since the page was opened
+var _trouble := ""
+var _next := 0.0
+var _told := {}                      # what the side shows at the moment, so that it is only built anew when it changes
+var _typing := 0.0
+var _due := false                    # there are lines still to be built
+var _has_delay := false
+
+var _field: LineEdit
+var _games: Button
+var _ticks := {}
+var _heads := {}
+var _heads_frame: MarginContainer
+var _line_looks := {}
+var _count: Label
+var _all: Button
+var _list: VBoxContainer
+var _scroll: ScrollContainer
+var _empty: VBoxContainer
+var _side: Control
+var _side_box: VBoxContainer
+var _view: Control                   # of the chosen lobby's mods
+var _picture: Control                # of the chosen lobby's map
+var _picture_of := []
+
+
+func setup(hub) -> void:
+	_hub = hub
+	_look = hub.look
+	_rules = hub.part("browser_rules").new()
+	# One line, whatever a stranger put into it.
+	_rules.plain = func(text, most): return _look.plain(str(text).left(most * 4).replace("\n", " "), most)
+	_rules.take(_read_kept())
+	_search = hub.part("browser_search").new()
+	_search.setup(hub, _rules)
+	_search.found.connect(_on_found)
+	_search.failed.connect(_on_failed)
+	_view = hub.part("mods_view").new()
+	_view.setup(hub)
+	_build()
+	resized.connect(_fit)
+
+
+func title() -> String:
+	return "Modded lobbies"
+
+
+func opened(_arg = null) -> void:
+	_open = true
+	_ever = false
+	_trouble = ""
+	_field.text = _rules.typed
+	_look_now()
+	_fill()
+	_focus_first()
+
+
+func closed() -> void:
+	_open = false
+	_search.stop()
+	_drop_picture()
+	_told = {}
+
+
+func _notification(what: int) -> void:
+	# These two are only in the page while a lobby is chosen.
+	if what == NOTIFICATION_PREDELETE:
+		for c in [_picture, _view]:
+			if is_instance_valid(c) and c.get_parent() == null:
+				c.free()
+
+
+## Our own mods may have changed, or a lobby was left.
+func refresh() -> void:
+	_search.compare_all(_rows, _hub.mine())
+	_fill()
+
+
+func back() -> bool:
+	if _field.has_focus() and _field.text != "":
+		_field.text = ""
+		_on_typed("")
+		return true
+	return false
+
+
+func foot() -> Array:
+	var r := _row_of(_chosen)
+	return [
+		{"text": "Refresh", "press": _look_now, "main": false, "off": ""},
+		{"text": "Host a lobby", "press": func(): _hub.window.go("create"), "main": r.is_empty(), "off": ""},
+		{"text": "Join", "press": _join, "main": not r.is_empty(), "off": _rules.barred(r) if not r.is_empty() else "Choose a lobby first."},
+	]
+
+
+func _process(delta: float) -> void:
+	if not _open:
+		return
+	_search.tick()
+	if _due:
+		_put_lines()
+	_typing = maxf(_typing - delta, 0.0)
+	_next -= delta
+	# Nobody looks at a window in the background, and Steam needn't be asked for it.
+	if _next <= 0.0 and _typing == 0.0 and not _search.searching and is_visible_in_tree() and get_window().has_focus():
+		_look_now()
+	_say_count()
+
+
+# --- The answers of Steam ----------------------------------------------------------------------------
+
+func _look_now() -> void:
+	_next = AGAIN
+	_search.look(_hub.mine())
+
+
+func _on_found(rows: Array) -> void:
+	_ever = true
+	_trouble = ""
+	_next = AGAIN
+	_rows = rows
+	_has_delay = rows.any(func(r): return r.delay >= 0)
+	_fill()
+
+
+func _on_failed(why: String) -> void:
+	_ever = true
+	_trouble = why
+	_next = AGAIN
+	_fill()
+
+
+func _row_of(id: int) -> Dictionary:
+	for r in _rows:
+		if r.id == id:
+			return r
+	return {}
+
+
+func _join() -> void:
+	var r := _row_of(_chosen)
+	if r.is_empty() or _rules.barred(r) != "":
+		return
+	_hub.window.go("join", r)
+
+
+# --- What the player sets ----------------------------------------------------------------------------
+
+func _on_typed(text: String) -> void:
+	_typing = 1.0
+	_rules.typed = text
+	_fill(true)
+
+
+func _tick(name: String) -> void:
+	_rules.set(name, not _rules.get(name))
+	_changed_filters()
+
+
+func _changed_filters() -> void:
+	_keep()
+	_fill(true)
+
+
+func _step_game() -> void:
+	var all: Array = [""] + _rules.games(_rows)
+	_rules.game = all[(all.find(_rules.game) + 1) % all.size()]
+	_changed_filters()
+
+
+func _show_all() -> void:
+	_rules.show_all()
+	_field.text = ""
+	_changed_filters()
+	_field.grab_focus()
+
+
+func _keep() -> void:
+	var file := FileAccess.open(KEEP_FILE, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(_rules.keep()))
+
+
+func _read_kept() -> Variant:
+	var file := FileAccess.open(KEEP_FILE, FileAccess.READ)
+	if file == null or file.get_length() > MOST_KEPT:
+		return null
+	var json := JSON.new()
+	return json.data if json.parse(file.get_as_text()) == OK else null
+
+
+# --- Showing it --------------------------------------------------------------------------------------
+
+# `anew`: the player changed what to show, so everything may move.
+func _fill(anew := false) -> void:
+	var rows: Array = _rules.shown(_rows)
+	if not anew and _is_pointed_at():
+		rows = _rules.held(rows, _shown.map(func(r): return r.id))
+	_shown = rows
+	var here := {}
+	for r in rows:
+		here[r.id] = true
+	var had_focus := _focused_line()
+	var at := _place_in(had_focus)
+	for id in _lines.keys():
+		if not here.has(id):
+			_list.remove_child(_lines[id])
+			_lines[id].queue_free()
+			_lines.erase(id)
+	_put_lines()
+	if not here.has(_chosen):
+		_chosen = 0
+	# The line with the focus is gone: the one that took its place gets it, or keys would lead nowhere.
+	if had_focus != 0 and not _lines.has(had_focus) and _list.get_child_count() > 0:
+		(_list.get_child(clampi(at, 0, _list.get_child_count() - 1)) as Button).grab_focus()
+	for name in _ticks:
+		_ticks[name].button_pressed = _rules.get(name)
+		_ticks[name].get_node("Mark").queue_redraw()
+	_games.text = "Game:  %s" % (_rules.game if _rules.game != "" else "all")
+	_games.disabled = _rules.game == "" and _rules.games(_rows).is_empty()
+	for by in _heads:
+		_heads[by].button_pressed = _rules.sort == by
+		_heads[by].get_node("Mark").down = _rules.down
+		_heads[by].get_node("Mark").queue_redraw()
+	_heads.delay.visible = _has_delay
+	_say_empty()
+	_say_count()
+	_show_side()
+	_hub.window.redraw_foot()
+
+
+# Building a hundred lines at once would stop the picture for a moment, so what is further down follows in the next frames.
+func _put_lines() -> void:
+	_due = false
+	var made := 0
+	for i in _shown.size():
+		var r: Dictionary = _shown[i]
+		if not _lines.has(r.id):
+			if made == AT_ONCE:
+				_due = true
+				return
+			made += 1
+			_lines[r.id] = _new_line(r.id)
+			_list.add_child(_lines[r.id])
+		var line: Button = _lines[r.id]
+		if line.get_index() != i:
+			_list.move_child(line, i)
+		_write_line(line, r)
+
+
+func _is_pointed_at() -> bool:
+	return _scroll.is_visible_in_tree() and _scroll.get_global_rect().has_point(_scroll.get_global_mouse_position())
+
+
+func _focused_line() -> int:
+	for id in _lines:
+		if _lines[id].has_focus():
+			return id
+	return 0
+
+
+func _place_in(id: int) -> int:
+	return _lines[id].get_index() if _lines.has(id) else 0
+
+
+func _say_count() -> void:
+	var slow: bool = _search.searching and Time.get_ticks_msec() - _search.asked_at > SLOW * 1000.0
+	var hidden := _rows.size() - _shown.size()
+	var text := ""
+	if slow:
+		text = "Steam takes its time ..."
+	elif _search.searching and not _ever:
+		text = "Looking for lobbies ..."
+	elif _trouble != "" and not _rows.is_empty():
+		text = _trouble
+	elif not _rows.is_empty():
+		text = _many(_shown.size(), "lobby", "lobbies") + (", %d hidden by your filters" % hidden if hidden > 0 else "")
+		if _rows.size() >= _rules.MOST:
+			text += ". Steam gives only the first %d" % _rules.MOST
+	if _count.text != text:
+		_count.text = text
+	_all.visible = hidden > 0
+
+
+func _say_empty() -> void:
+	_empty.visible = _shown.is_empty()
+	_scroll.visible = not _shown.is_empty()
+	if not _shown.is_empty():
+		return
+	var head := ""
+	var more := ""
+	if not _ever:
+		head = "Looking for lobbies ..."
+	elif not _rows.is_empty():
+		head = "No lobby fits your filters"
+		more = "%s hidden. Show all brings them back." % ("One is" if _rows.size() == 1 else "%d are" % _rows.size())
+	elif _trouble != "":
+		head = "The list can't be shown"
+		more = _trouble
+	else:
+		head = "No modded lobbies right now"
+		more = "Host one and others will find it here. The list looks again by itself every few seconds."
+	_empty.get_node("Head").text = head
+	_empty.get_node("More").text = more
+	_empty.get_node("More").visible = more != ""
+
+
+static func _many(n: int, one: String, more: String) -> String:
+	return "%d %s" % [n, one if n == 1 else more]
+
+
+# --- One line of the list ------------------------------------------------------------------------------
+
+# Shared by all lines.
+func _build_line_looks() -> void:
+	var lit: StyleBoxFlat = _look.box(Color(1, 1, 1, 0.09), 0, 0)
+	lit.border_width_left = 3
+	lit.border_color = _look.GOLD
+	var ring: StyleBoxFlat = _look.box(Color.TRANSPARENT, 0, 0)
+	ring.set_border_width_all(1)
+	ring.border_color = _look.GOLD
+	_line_looks = {"normal": _look.box(Color.TRANSPARENT, 0, 0), "hover": _look.box(Color(1, 1, 1, 0.05), 0, 0), "pressed": lit, "hover_pressed": lit, "focus": ring}
+
+
+func _new_line(id: int) -> Button:
+	var line := Button.new()
+	line.custom_minimum_size.y = _look.px(ROW_H)
+	line.toggle_mode = true
+	line.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+	line.clip_contents = true
+	for state in _line_looks:
+		line.add_theme_stylebox_override(state, _line_looks[state])
+	line.focus_entered.connect(_choose.bind(id))
+	line.pressed.connect(_choose.bind(id))
+	line.gui_input.connect(func(event: InputEvent) -> void:
+		if (event is InputEventMouseButton and event.double_click and event.button_index == MOUSE_BUTTON_LEFT) or (event.is_action_pressed("ui_accept") and not event is InputEventMouseButton):
+			line.accept_event()
+			_choose(id)
+			_join())
+	var cells: HBoxContainer = _look.row(16)
+	cells.name = "Cells"
+	cells.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cells.offset_left = 16
+	cells.offset_right = -16
+	line.add_child(cells)
+	for by in HEADS:
+		_two(cells, by, GROWS.get(by, 0.0))
+	return line
+
+
+# A cell with a word and a smaller one below it.
+func _two(cells: Control, name_: String, grows: float) -> void:
+	var cell: VBoxContainer = _look.column(1)
+	cell.name = name_
+	cell.alignment = BoxContainer.ALIGNMENT_CENTER
+	if grows > 0.0:
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.size_flags_stretch_ratio = grows
+	cell.custom_minimum_size.x = _look.px(COLUMNS.get(name_, 0.0))
+	for part in [["Upper", 15, _look.INK, 560], ["Lower", 12, _look.FAINT, 450]]:
+		var l: Label = _look.label("", part[1], part[2], part[3])
+		l.name = part[0]
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		cell.add_child(l)
+	cells.add_child(cell)
+
+
+func _write_line(line: Button, r: Dictionary) -> void:
+	line.button_pressed = r.id == _chosen
+	var out: bool = _rules.barred(r) != ""
+	var ink: Color = _look.FAINT if out else _look.INK
+	_write(line, "title", r.title, "%s%s" % ["Password  ·  " if r.locked else "", r.host], ink)
+	_write(line, "game", _join_words([r.game, r.mode]), r.map, ink)
+	_write(line, "people", "%d / %d" % [r.people, r.places] if r.places > 0 else str(r.people), _state_word(r), ink)
+	var fit := _fit_words(r)
+	_write(line, "mods", fit[0], _mods_word(r), _look.FAINT if out else fit[1])
+	_write(line, "delay", "%d ms" % r.delay if r.delay >= 0 else "?", "", _look.WARN if r.delay >= FAR and not out else ink)
+	line.get_node("Cells/delay").visible = _has_delay
+
+
+func _write(line: Button, cell: String, upper: String, lower: String, colour: Color) -> void:
+	var box := line.get_node("Cells/" + cell)
+	box.get_node("Upper").text = upper
+	box.get_node("Upper").add_theme_color_override("font_color", colour)
+	box.get_node("Lower").text = lower
+	box.get_node("Lower").visible = lower != ""
+
+
+static func _join_words(words: Array) -> String:
+	return "  ·  ".join(words.filter(func(w): return w != ""))
+
+
+func _state_word(r: Dictionary) -> String:
+	if r.removed:
+		return "removed"
+	if not r.same_game:
+		return "version"
+	if r.state == "open" and r.places > 0 and r.people >= r.places:
+		return "full"
+	return {"open": "", "starting": "starting", "ready": "starting", "playing": "in battle"}[r.state]
+
+
+# What the player has to do about the mods, in words and in a colour.
+func _fit_words(r: Dictionary) -> Array:
+	match _rules.fit_of(r):
+		_rules.Fit.READY:
+			return [str(r.fit.get("word", "Ready")), _look.GOOD]
+		_rules.Fit.TURN_ON:
+			return [str(r.fit.get("word", "Turned off")), _look.INK]
+		_rules.Fit.GET:
+			return [str(r.fit.get("word", "Some to get")), _look.WARN]
+	return ["Can't be told", _look.FAINT]
+
+
+# The names, because that is what people look for. A list that can't be read may still say how long it is.
+func _mods_word(r: Dictionary) -> String:
+	if not r.mods is Array:
+		return _many(r.count, "mod", "mods") if r.count > 0 else ""
+	var names: Array = r.mods.slice(0, NAMED).map(func(m): return m.name if m.name != "" else m.id)
+	var rest: int = r.mods.size() - names.size() + r.more
+	# The number goes first, or it would be the first thing to be cut off.
+	return ("%d mods: " % (names.size() + rest) if rest > 0 else "") + ", ".join(names)
+
+
+func _choose(id: int) -> void:
+	if _chosen != id:
+		_chosen = id
+		for other in _lines:
+			_lines[other].button_pressed = other == id
+		_show_side()
+		_hub.window.redraw_foot()
+	elif _lines.has(id):
+		_lines[id].button_pressed = true
+
+
+# --- What is told about the chosen lobby ----------------------------------------------------------------
+
+func _show_side() -> void:
+	var r := _row_of(_chosen)
+	if r == _told and not _told.is_empty() and _side_box.get_child_count() > 0:
+		return
+	var same_lobby: bool = r.get("id", 0) == _told.get("id", -1)
+	_told = r
+	var pane: ScrollContainer = _side.get_node("Scroll")
+	var at := pane.scroll_vertical if same_lobby else 0
+	for c in _side_box.get_children():
+		_side_box.remove_child(c)
+		if c != _picture and c != _view:
+			c.queue_free()
+	if r.is_empty():
+		_drop_picture()
+		_side_box.add_child(_look.paragraph("Choose a lobby to see what it plays and which mods it uses.", 4, 15, _look.FAINT))
+		return
+	_side_box.add_child(_look.paragraph(r.title, 2, 22, _look.INK, 620))
+	var host: Label = _look.label("Hosted by %s" % r.host, 14, _look.FAINT)
+	host.clip_text = true
+	host.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_side_box.add_child(host)
+	var barred: String = _rules.barred(r)
+	if barred != "":
+		_side_box.add_child(_look.gap(6))
+		_side_box.add_child(_look.paragraph(barred, 3, 15, _look.WARN, 560))
+	_side_box.add_child(_look.gap(12))
+	_fact("Game", _join_words([r.game, r.mode]))
+	_fact("Rules", r.rules)
+	_fact("Map", _join_words([r.map, r.detail]))
+	_fact("Players", ("%d of %d places taken" % [r.people, r.places]) if r.places > 0 else str(r.people))
+	_fact("Now", {"open": "Waiting for players", "starting": "Starting", "ready": "Starting", "playing": "In battle"}[r.state])
+	_fact("Entry", "Asks for a password" if r.locked else "")
+	if r.delay >= 0:
+		_fact("Delay", "about %d ms%s" % [r.delay, ", orders may feel late" if r.delay >= FAR else ""])
+	_side_box.add_child(_look.gap(14))
+	_side_mods(r, same_lobby)
+	_side_picture(r)
+	pane.set_deferred("scroll_vertical", at)
+
+
+# It stays the same one while the map does, because drawing it takes a while and it would flicker at each look.
+func _side_picture(r: Dictionary) -> void:
+	var of := [r.id, r.map, r.code]
+	if _picture_of != of or not is_instance_valid(_picture):
+		_drop_picture()
+		var maps = _hub.part("maps")
+		if not maps is Script or not maps.get_script_method_list().any(func(m): return m.name == "picture"):
+			return
+		_picture = maps.picture(_search.text_of(r.id), _look.px(PICTURE))
+		_picture_of = of
+	if _picture != null:
+		_side_box.add_child(_look.gap(14))
+		_side_box.add_child(_picture)
+
+
+func _drop_picture() -> void:
+	if is_instance_valid(_picture):
+		_picture.queue_free()
+	_picture = null
+	_picture_of = []
+
+
+func _fact(name_: String, text: String) -> void:
+	if text == "":
+		return
+	var line: HBoxContainer = _look.row(12)
+	var head: Label = _look.label(name_, 14, _look.FAINT)
+	head.custom_minimum_size.x = _look.px(70)
+	head.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	line.add_child(head)
+	line.add_child(_look.paragraph(text, 3, 14, _look.INK))
+	_side_box.add_child(line)
+
+
+func _side_mods(r: Dictionary, same_lobby: bool) -> void:
+	_side_box.add_child(_look.heading("Mods the host lists"))
+	_side_box.add_child(_look.gap(4))
+	if not r.mods is Array:
+		_side_box.add_child(_look.paragraph("This lobby was made with a newer version of Defilade Mod Management, so its list can't be read." if r.newer
+			else "The list of mods can't be read.", 4, 14, _look.WARN))
+		return
+	if r.mods.is_empty() and r.more == 0:
+		_side_box.add_child(_look.paragraph("None.", 1, 14, _look.FAINT))
+		return
+	var fit := _fit_words(r)
+	_side_box.add_child(_look.paragraph(str(fit[0]) + ("" if _rules.fit_of(r) == _rules.Fit.READY else ". You can join all the same."), 2, 14, fit[1], 560))
+	_side_box.add_child(_look.gap(4))
+	if not same_lobby:
+		_view.start_over()
+	_view.show_mods(r.found, r.compared)
+	_side_box.add_child(_view)
+
+
+# --- Building it once ----------------------------------------------------------------------------------
+
+func _build() -> void:
+	_build_line_looks()
+	var all: VBoxContainer = _look.column(12)
+	all.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(all)
+	var top: HBoxContainer = _look.row(10)
+	all.add_child(top)
+	_field = _look.field("Search lobbies, hosts, maps or mods", _rules.TYPED)
+	_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_field.text_changed.connect(_on_typed)
+	_field.text_submitted.connect(func(_t): _focus_list())
+	top.add_child(_field)
+	_games = _small("Game:  all")
+	_games.pressed.connect(_step_game)
+	top.add_child(_games)
+	for spec in [["only_open", "Joinable"], ["no_locked", "No password"], ["only_ready", "I have the mods"]]:
+		var b := _small(spec[1])
+		b.toggle_mode = true
+		_sign(b, Tick.new(), 14.0, true)
+		b.pressed.connect(_tick.bind(spec[0]))
+		_ticks[spec[0]] = b
+		top.add_child(b)
+
+	var said: HBoxContainer = _look.row(14)
+	_count = _look.label("", 13, _look.FAINT)
+	_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_count.clip_text = true
+	_all = _small("Show all")
+	_all.pressed.connect(_show_all)
+	said.custom_minimum_size.y = _look.px(42)
+	said.add_child(_count)
+	said.add_child(_all)
+	all.add_child(said)
+
+	var middle: HBoxContainer = _look.row(16)
+	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	all.add_child(middle)
+	var left: PanelContainer = _look.pane(8.0)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	middle.add_child(left)
+	var rows: VBoxContainer = _look.column(4)
+	left.add_child(rows)
+	rows.add_child(_build_heads())
+	rows.add_child(_look.rule())
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rows.add_child(_scroll)
+	# The heads stay above their columns when the bar takes some of the width.
+	var bar := _scroll.get_v_scroll_bar()
+	bar.visibility_changed.connect(func() -> void:
+		_heads_frame.add_theme_constant_override("margin_right", 16 + (int(bar.size.x) if bar.visible else 0)))
+	_list = _look.column(2)
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_list)
+	_empty = _look.column(8)
+	_empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_empty.alignment = BoxContainer.ALIGNMENT_CENTER
+	for spec in [["Head", 18, _look.INK, 600], ["More", 14, _look.FAINT, 450]]:
+		var l: Label = _look.paragraph("", 3, spec[1], spec[2], spec[3])
+		l.name = spec[0]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_empty.add_child(l)
+	rows.add_child(_empty)
+
+	_side = _look.pane(20.0)
+	middle.add_child(_side)
+	var pane := ScrollContainer.new()
+	pane.name = "Scroll"
+	pane.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_side.add_child(pane)
+	_side_box = _look.column(5)
+	_side_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var room := MarginContainer.new()
+	room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	room.add_theme_constant_override("margin_right", 12)
+	room.add_child(_side_box)
+	pane.add_child(room)
+
+
+func _build_heads() -> Control:
+	var frame := MarginContainer.new()
+	_heads_frame = frame
+	frame.add_theme_constant_override("margin_left", 16)
+	frame.add_theme_constant_override("margin_right", 16)
+	var heads: HBoxContainer = _look.row(16)
+	frame.add_child(heads)
+	for by in HEADS:
+		var b := Button.new()
+		b.toggle_mode = true
+		b.text = HEADS[by].to_upper()
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.clip_text = true
+		b.add_theme_font_override("font", _look.font(600, 1))
+		b.add_theme_font_size_override("font_size", _look.px(12))
+		for state in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+			b.add_theme_color_override(state, _look.FAINT if state == "font_color" else _look.INK)
+		for state in ["normal", "hover", "pressed", "hover_pressed"]:
+			b.add_theme_stylebox_override(state, _look.box(Color.TRANSPARENT, 0, 6))
+		var ring: StyleBoxFlat = _look.box(Color.TRANSPARENT, 0, 6)
+		ring.border_width_bottom = 2
+		ring.border_color = _look.GOLD
+		b.add_theme_stylebox_override("focus", ring)
+		if GROWS.has(by):
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.size_flags_stretch_ratio = GROWS[by]
+		b.custom_minimum_size.x = _look.px(COLUMNS.get(by, 0.0))
+		_sign(b, Turn.new(), 9.0, false)
+		b.pressed.connect(func():
+			_rules.sort_by(by)
+			_changed_filters())
+		_heads[by] = b
+		heads.add_child(b)
+	return frame
+
+
+func _small(text: String) -> Button:
+	var b: Button = _look.button(text)
+	b.text = text
+	b.add_theme_font_size_override("font_size", _look.px(14))
+	return b
+
+
+# A small drawn sign in a button, on its left side or right behind its words.
+func _sign(b: Button, sign_: Control, side: float, left: bool) -> void:
+	sign_.name = "Mark"
+	sign_.look = _look
+	sign_.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var s: float = _look.px(side)
+	sign_.size = Vector2(s, s)
+	b.add_child(sign_)
+	if left:
+		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+			var box = b.get_theme_stylebox(state).duplicate()
+			box.content_margin_left = 14 + s + 9
+			box.content_margin_right = 16
+			b.add_theme_stylebox_override(state, box)
+	var put := func() -> void:
+		var x := 14.0
+		if not left:
+			x = minf(b.get_theme_font("font").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, b.get_theme_font_size("font_size")).x + 6.0, b.size.x - s)
+		sign_.position = Vector2(x, (b.size.y - s) / 2.0)
+	b.resized.connect(put)
+
+
+# A box with a tick in it, so that on and off differ in more than a colour.
+class Tick extends Control:
+	var look
+
+	func _draw() -> void:
+		var on: bool = get_parent().button_pressed
+		draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2.ONE), look.GOLD if on else look.FAINT, false, 1.0)
+		if on:
+			draw_polyline(PackedVector2Array([size * Vector2(0.22, 0.52), size * Vector2(0.43, 0.73), size * Vector2(0.8, 0.27)]), look.GOLD, 2.0, true)
+
+
+# Which way a column is sorted.
+class Turn extends Control:
+	var look
+	var down := false
+
+	func _draw() -> void:
+		if not get_parent().button_pressed:
+			return
+		var y := [0.25, 0.75] if down else [0.75, 0.25]
+		draw_colored_polygon(PackedVector2Array([size * Vector2(0, y[0]), size * Vector2(1, y[0]), size * Vector2(0.5, y[1])]), look.GOLD)
+
+
+func _fit() -> void:
+	_side.custom_minimum_size.x = _look.px(SIDE if size.x >= NARROW else SIDE * 0.8)
+
+
+# --- Keys ----------------------------------------------------------------------------------------------
+
+func _focus_first() -> void:
+	if not _lines.is_empty():
+		_focus_list()
+	else:
+		_field.grab_focus()
+
+
+func _focus_list() -> void:
+	if _lines.has(_chosen):
+		_lines[_chosen].grab_focus()
+	elif not _shown.is_empty():
+		_lines[_shown[0].id].grab_focus()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not _open or not is_visible_in_tree() or not event.pressed or event.echo:
+		return
+	match event.keycode:
+		KEY_F5:
+			_look_now()
+		KEY_F when event.is_command_or_control_pressed():
+			_field.grab_focus()
+			_field.select_all()
+		_:
+			return
+	get_viewport().set_input_as_handled()
