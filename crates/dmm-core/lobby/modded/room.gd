@@ -76,6 +76,8 @@ var _ready_words := {}               # what was set when this player pressed Rea
 var _loose_shown := ""
 var _tools_shown := ""
 var _mods_shown := ""
+var _mods_known := {}                # the last list of mods that could be read: raw, by, mods (id -> name and version), more
+var _was_ready := false
 var _phase := ""
 var _unmarked := {}                  # person -> since when they are here without a mark of the manager
 var _look_again := 0.0
@@ -336,10 +338,12 @@ func _begin() -> void:
 	_asked_for = ""
 	_last_line = 0
 	_at_end = true
+	_mods_known = {"raw": "", "by": 0, "mods": {}, "more": 0}
 	_words = _words_now()
 	_told = _words
 	_changed_for = -1.0
 	_ready_words = {}
+	_was_ready = false
 	for line in _chat.get_children():
 		_chat.remove_child(line)
 		line.queue_free()
@@ -853,11 +857,31 @@ func _words_now() -> Dictionary:
 			if words is Dictionary:
 				for key in words:
 					out[key] = _look.plain(str(words[key]), 80)
+	out["mods"] = _mods_now()
 	return out
+
+
+# Mods for the lines about changes. A list that can't be read, or that a host has left behind, says nothing new.
+func _mods_now() -> Dictionary:
+	var raw := str(["mm", "mm_mods", "mm_n", "mm_by"].map(_line.data)) + str(_line.owner_number())
+	if raw != _mods_known.raw and _hub.told.has_method("read"):
+		var found: Dictionary = _hub.told.read(_line.data)
+		if found.ok and (found.by == 0 or found.by == _line.owner_number()):
+			var mods := {}
+			for m in found.mods:
+				mods[m.id] = [_look.plain(m.name, NAME_MOST), m.version, m.print]
+			_mods_known = {"raw": raw, "by": _line.owner_number(), "mods": mods, "more": found.more}
+		else:
+			_mods_known = _mods_known.merged({"raw": raw}, true)
+	return {"by": _mods_known.by, "mods": _mods_known.mods, "more": _mods_known.more}
 
 
 func _look_at_words() -> void:
 	var now := _words_now()
+	var ready := _am_ready()
+	if ready != _was_ready:
+		_was_ready = ready
+		_ready_words = now if ready else {}
 	if now != _words:
 		_words = now
 		_quiet_for = 0.0
@@ -895,6 +919,24 @@ func _differences(before: Dictionary, now: Dictionary) -> PackedStringArray:
 			out.append("Map: " + said)
 	elif is_other.call("code") and str(now.get("code", "")) != "":
 		out.append("Map: another one of the same kind")
+	out.append_array(_mod_differences(before.get("mods", {}), now.get("mods", {})))
+	return out
+
+
+# A new host brings their own list. That isn't a change that somebody made.
+func _mod_differences(before: Dictionary, now: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	if before.is_empty() or now.is_empty() or before.by == 0 or before.by != now.by:
+		return out
+	var on: Array = now.mods.keys().filter(func(id): return not before.mods.has(id))
+	var off: Array = before.mods.keys().filter(func(id): return not now.mods.has(id))
+	var other: Array = now.mods.keys().filter(func(id): return before.mods.has(id) and before.mods[id] != now.mods[id])
+	if before.more > 0 or now.more > 0:
+		# Not all of them are named, so nobody can tell what went and what only had no room.
+		return PackedStringArray(["The host's mods changed"]) if on.size() + off.size() + other.size() > 0 or before.more != now.more else out
+	for group in [["Mods turned on", on, now], ["Mods turned off", off, before], ["In another version", other, now]]:
+		if not group[1].is_empty():
+			out.append("%s: %s" % [group[0], _names(group[1].map(func(id): return {"name": group[2].mods[id][0]}))])
 	return out
 
 
@@ -1012,6 +1054,7 @@ func _am_ready() -> bool:
 
 
 func _set_ready(on: bool) -> void:
+	_was_ready = on
 	_ready_words = _words_now() if on else {}
 	_line.set_ready(on)
 	_draw_banner()
