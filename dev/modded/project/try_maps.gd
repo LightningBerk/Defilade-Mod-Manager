@@ -112,6 +112,9 @@ func _host() -> void:
 	var other = t.robots[0].lobby
 	await _open()
 	t.ok("this part runs", panel.off == "", panel.off)
+	# The lobby came without a map, so it gets one first
+	await t.wait(0.5)
+	await _still()
 	lb.set_map_word("SKIRMISH RTS")
 	lb.set_rts_data("sgen", "W2-00103101100-4ZK2")
 	await t.wait(0.2)
@@ -150,6 +153,8 @@ func _host() -> void:
 		panel._use_typed()
 		await t.wait(0.05)
 		t.ok("'%s' is refused in words" % text.left(10), panel._note != "" and lb.rts_data("sgen") == before and not PREVIEW.rolling(), panel._note)
+	panel.use_code("nothing")
+	t.ok("asked by another part, no old message stays", panel._note == "", panel._note)
 	t.ok("a city isn't taken for a skirmish", "infantry mode" in panel.use_code("W1U-01111-ABC"))
 	t.ok("a good code is", panel.use_code("look: a1-00001101100-abd") == "")
 	await _still()
@@ -193,6 +198,26 @@ func _host() -> void:
 	await _still()
 	t.ok("which it is", lb.rts_data("sgen") == third)
 
+	# The next match
+	await _press("land")
+	t.ok("the next match can have a new map", await _press("after:New one") and panel.book.after == "new")
+	var again = t.hub.part("maps_book").new()
+	again.open()
+	t.ok("which is remembered", again.after == "new")
+	for n in 2:
+		other.set_ready(true)
+		await t.until(func(): return lb.is_ready(other.link.my_id))
+		var played: String = lb.rts_data("sgen")
+		t.ok("a match starts", lb.start() == "" and await t.until(func(): return lb.state == "playing"), lb.status)
+		t.ok("and is noted", await t.until(func(): return panel.book.played.size() > 0 and panel.book.played[0].code == played))
+		t.ok("with its map to the end", lb.rts_data("sgen") == played)
+		t.game.net_game.finish()
+		t.ok("after it there is another", await t.until(func(): return lb.state == "open" and not PREVIEW.rolling() and lb.rts_data("sgen") != played), lb.rts_data("sgen"))
+		t.ok("a new one, or a saved one", lb.rts_data("sgen").begins_with("A1-00001101100-") if n == 0 else lb.rts_data("sgen") == third, lb.rts_data("sgen"))
+		await _open()
+		await _press("after:Next saved" if n == 0 else "after:Same map")
+		await t.wait(0.3)
+
 	# Fixed maps and other modes
 	await _press("land")
 	t.ok("a map of the game's", await _press("map:1") and lb.rts_data("sground") == "field")
@@ -211,6 +236,9 @@ func _host() -> void:
 	t.ok("with infantry only small ones", _by("size:Large").disabled and "small maps" in panel.use_code("W2-00003101100-ABD"))
 	lb.set_map_word("MADE UP CITY FIGHT")
 	await t.wait(0.1)
+	await t.wait(0.5)
+	await _still()
+	t.ok("a mode without a map gets its first one", panel._there() != "", lb.rts_data("igen"))
 	await _press("ring:Sea")
 	await _still()
 	t.ok("a city for infantry", lb.rts_data("igen").begins_with("W2U-10"), lb.rts_data("igen"))
@@ -280,10 +308,11 @@ func _lists() -> void:
 		str(says.call({"map": "SKIRMISH RTS", "sgen": "W2-00103101100-4ZK2"})))
 	t.ok("one of the game's, with its size", says.call({"map": "SKIRMISH RTS", "sground": "field", "ssize": "1"}).detail == "Wide, 600 m")
 	t.ok("one of Frontlines", says.call({"map": "MADE UP SNOW"}).map == "Made Up Snow", str(says.call({"map": "MADE UP SNOW"})))
+	t.ok("a mode with a map of its own says something, too", says.call({"map": GAMES.OTHER}).map != "" and says.call({"map": GAMES.OTHER}).detail != "")
 	var fine := true
-	for map in ["SKIRMISH RTS", "MADE UP SNOW", "MADE UP GENERATOR", "MADE UP CITY FIGHT", "", "x".repeat(9000), "[url=a]b[/url]", "\u202e"]:
+	for map in ["SKIRMISH RTS", "MADE UP SNOW", "MADE UP GENERATOR", "MADE UP CITY FIGHT", GAMES.OTHER, "", "x".repeat(9000), "[url=a]b[/url]", "\u202e"]:
 		for value in ["", "-1", "99999999999999999999", "W2-1C4T", "W0-00000000000-1", "é".repeat(8000), "field", "soon", "{}", "[b]", "W2U-99999-ZZZZZZZZZZZZ"]:
-			var got: Dictionary = says.call({"map": map, "sground": value, "ssize": value, "sgen": value, "igen": value})
+			var got: Dictionary = says.call({"map": map, "sground": value, "ssize": value, "sgen": value, "igen": value, "hground": value, "rground": value})
 			fine = fine and str(got.map).length() < 60 and str(got.detail).length() < 120 and not "[" in str(got)
 	t.ok("nothing strange comes out of strange lobbies", fine)
 	var from := Time.get_ticks_usec()

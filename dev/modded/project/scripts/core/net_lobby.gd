@@ -38,7 +38,7 @@ var quick = null
 var hosting := {}
 var _pending := 0
 var _makes := 0
-var _wished := {}                             # who -> the seat they asked for last, so that each wish counts once
+var _honoured := {}                             # who -> the seat they asked for last, so that each wish counts once
 var _wait := 0.0
 
 
@@ -165,7 +165,7 @@ func _empty_all() -> void:
 	colours.clear()
 	lines.clear()
 	door = {}
-	_wished.clear()
+	_honoured.clear()
 	for seat in SEATS:
 		seats[seat] = 0
 
@@ -268,8 +268,8 @@ func _share_seats() -> void:
 		if not DOOR.lets_sit(self, id):
 			continue
 		var want: String = members[id].want
-		if want != "" and _wished.get(id, "") != want:
-			_wished[id] = want
+		if want != "" and _honoured.get(id, "") != want:
+			_honoured[id] = want
 			if want in there and seats[want] == 0:
 				if seat_of(id) != "":
 					seats[seat_of(id)] = 0
@@ -279,7 +279,7 @@ func _share_seats() -> void:
 				if seats[seat] == 0:
 					seats[seat] = id
 					break
-	var text := ",".join(SEATS.map(func(seat): return "%s:%d" % [seat, seats[seat]]))
+	var text := _seats_text()
 	if text != _word("seats"):
 		_put("seats", text)
 	if str(there.size()) != _word("places"):
@@ -287,6 +287,10 @@ func _share_seats() -> void:
 		link.set_member_limit(lobby, maxi(MAX_MEMBERS, there.size()))
 	if before != seats:
 		changed.emit()
+
+
+func _seats_text() -> String:
+	return ",".join(SEATS.map(func(seat): return "%s:%d" % [seat, seats[seat]]))
 
 
 func seat_of(id: int) -> String:
@@ -322,7 +326,7 @@ func ai_seat(_seat: String) -> bool:
 
 func take_seat(seat: String) -> void:
 	if lobby != 0 and seat in seats_now() and seats[seat] == 0:
-		_wished.erase(link.my_id)
+		_honoured.erase(link.my_id)
 		link.set_member_data(lobby, "want", seat)
 		_look_at_people()
 		_share_seats()
@@ -330,7 +334,7 @@ func take_seat(seat: String) -> void:
 
 func name_of(id: int) -> String:
 	var called: String = members.get(id, {}).get("name", "")
-	return called if called != "" else "somebody"
+	return called if called != "" else "a player"         # our room waits for more than this
 
 
 func is_ready(id: int) -> bool:
@@ -381,6 +385,14 @@ func rts() -> bool:
 
 func front_game() -> bool:
 	return not rts()
+
+
+func hunt() -> bool:
+	return false
+
+
+func royale() -> bool:
+	return false
 
 
 func fog_level() -> int:

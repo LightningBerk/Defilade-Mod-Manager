@@ -10,7 +10,7 @@ extends MarginContainer
 # For other parts: words_of(get) for a lobby in a list, picture(get, wide) for its details.
 
 const NEEDS := {
-	"core/lobby_games.gd": ["FRONTLINES", "KEY_FRONT", "game", "game_of", "fronts_of", "front_generated", "generated", "map_rows", "map_name", "map_line",
+	"core/lobby_games.gd": ["FRONTLINES", "KEY_FRONT", "game", "games", "game_of", "fronts_of", "front_generated", "generated", "map_rows", "map_name", "map_line",
 		"infantry_rules", "picture", "generators", "generator_of", "step_generator", "_roll_first", "GEN_AUTUMN", "MAP_DOOR"],
 	"modes/rts_lobby.gd": ["WORD", "KEY_GROUND", "KEY_SIZE", "KEY_GEN", "KEY_IGEN", "ground", "grounds", "size", "gen", "want", "infantry"],
 	"modes/sandbox_ground.gd": ["Ground", "NAME", "NOTE", "PICTURE", "sizes", "first_size", "size_words", "id_of", "from_id", "offered"],
@@ -32,15 +32,17 @@ const LAND := [
 	{"key": "ground", "label": "Ground", "of": ["Realistic", "Classic"], "tip": "How the snow looks. It changes nothing in the battle."},
 	{"key": "time", "label": "Light", "of": ["Day", "Dusk"], "tip": "The time of day. The land stays the same."},
 	{"key": "cities", "label": "Cities", "of": 2, "tip": "Cities take a lot of room, so there are fewer towns beside them."},
-	{"key": "industrial", "label": "Industrial towns", "of": 2, "tip": "Halls, tanks and silos. They take as much room as a city."},
+	{"key": "industrial", "label": "Industry", "of": 2, "tip": "Towns with halls, tanks and silos. They take as much room as a city."},
 	{"key": "towns", "label": "Towns", "of": 8, "tip": "Small towns with a few streets."},
 	{"key": "rivers", "label": "Rivers", "of": ["None", "One", "Two"], "tip": "Vehicles only cross at bridges."},
 	{"key": "lakes", "label": "Lakes", "of": ["None", "One", "Two"], "tip": "Nobody gets through a lake."},
 	{"key": "high", "label": "Hills", "of": ["None", "Some", "Many"], "tip": "High ground with steep sides and a few ways up."},
 	{"key": "woods", "label": "Woods", "of": ["Few", "Some", "Many"], "tip": "Woods hide men and stop vehicles."},
-	{"key": "starts", "label": "Starting places", "of": ["Facing", "Across", "Any"],
-		"tip": "Facing: opposite each other. Across: in opposite corners. Any: where the dice put them."},
+	{"key": "starts", "label": "Starts", "of": ["Facing", "Across", "Any"],
+		"tip": "The starting places. Facing: opposite each other. Across: in opposite corners. Any: where the dice put them."},
 ]
+# The map for the next match in the same lobby
+const AFTER := [["same", "Same map"], ["new", "New one"], ["saved", "Next saved"]]
 # The city of the game's infantry mode
 const CITY := [
 	{"key": "size", "label": "Size", "of": ["Small", "Medium", "Large"], "tip": "How far it is across. The larger one is all city and can be slow on a weaker PC."},
@@ -62,9 +64,10 @@ const MANY := 6                      # maps to compare
 const THROWS := 16                   # dice for one map, as many as the game takes
 const REST_MS := 90                  # between two pieces of work, so that the menu goes on moving
 const KEEP_DRAWN := 40
+const FIRST_MAP := 0.4               # seconds until a mode without a map gets one
 const BIG := 1024
 
-const TABS := [["land", "Settings"], ["many", "Compare maps"], ["kept", "Saved and played"]]
+const TABS := [["land", "Settings"], ["many", "Compare"], ["kept", "Saved"]]
 
 static var _drawer = null
 static var _words := {}
@@ -84,7 +87,10 @@ var _many_from := ""                 # the recipe they were made from
 var _many_wild := false
 var _shown := {}                     # piece -> what it showed last, so that only what changed is built
 var _phase := ""
+var _phase_of := 0                   # the lobby that `_phase` is about
 var _built := false
+var _fitting_soon := false
+var _waits := false
 
 var _why: Label
 var _shot: Control
@@ -102,7 +108,8 @@ var _body: VBoxContainer
 var _tip: Label
 var _sides: BoxContainer
 var _left: Control
-var _wide := 300.0
+var _wide := 300.0                   # of the picture on the left
+var _tile := 166.0                   # of a map to compare, three in a row
 
 
 # ---------------------------------------------------------------- what the room calls
@@ -117,6 +124,7 @@ func setup(with) -> void:
 		return
 	for name in NEEDS:
 		game[name.get_file().get_basename()] = hub.line.script_of(name)
+	hub.line.changed.connect(_follow_match)
 	# A setting that got another name would be left out without a word
 	var s = game.map_gen.Settings.new()
 	for name in (LAND + CITY).map(func(row): return row.key) + MADE_OF:
@@ -144,7 +152,8 @@ func refresh() -> void:
 		_build()
 	if off != "" or not is_instance_valid(_lb) or hub.line.number() == 0:
 		return
-	_remember_played()
+	_follow_match()
+	_first_map()
 	_after_landing()
 	_show_left()
 	_show_tabs()
@@ -177,6 +186,11 @@ func words_of(get: Callable) -> Dictionary:
 	elif kind == game.infantry_mode.WORD:
 		code = _text(get, game.rts_lobby.KEY_IGEN, 60)
 	else:
+		# The game's other modes say it themselves, but only for a word that the game knows
+		if word in game.lobby_games.games():
+			var listed := Listed.new(word, get)
+			out.map = _said(String(game.lobby_games.map_name(listed)))
+			out.detail = String(game.lobby_games.map_line(listed)).left(100).trim_suffix(".")
 		return out
 	code = hub.part("maps_book").only_code(code)
 	out.map = "Generated map"
@@ -227,10 +241,10 @@ static func _first_big(text: String) -> String:
 	return text.left(1).to_upper() + text.substr(1).to_lower()
 
 
-func _summary(s) -> String:
+func _summary(s, far := true) -> String:
 	if s.urban:
 		return String(s.summary()).replace(" · ", ", ")
-	var out := PackedStringArray([["Winter", "Autumn", "Desert"][clampi(s.biome, 0, 2)], _km(s)])
+	var out := PackedStringArray([["Winter", "Autumn", "Desert"][clampi(s.biome, 0, 2)]] + ([_km(s)] if far else []))
 	for one in [["cities", "city", "cities"], ["industrial", "industrial town", "industrial towns"], ["towns", "town", "towns"],
 			["rivers", "river", "rivers"]] + ([["lakes", "lake", "lakes"]] if s.autumn_v2 else []):
 		var n: int = s.get(one[0])
@@ -286,11 +300,55 @@ func _small_only() -> bool:
 	return _kind() == "front" and game.front_infantry.of_lobby(_lb)
 
 
-func _remember_played() -> void:
+# Whoever changed the mode without the game's own button may have left it without a map. Not at once: a saved set-up
+# writes the mode first and its map right after it.
+func _first_map() -> void:
+	if not _lacks_map() or _waits:
+		return
+	_waits = true
+	# The panel may be behind another tab, and the match needs its map all the same
+	await hub.get_tree().create_timer(FIRST_MAP, true, false, true).timeout
+	_waits = false
+	if is_instance_valid(_lb) and hub.line.number() != 0 and _lacks_map():
+		game.lobby_games._roll_first(_lb)
+
+
+func _lacks_map() -> bool:
+	return _kind() != "other" and _can() and not game.map_gen_preview.rolling() and _want() == null
+
+
+# Matches come and go while the lobby's page is closed, so this hears it from the lobby itself.
+func _follow_match() -> void:
+	_lb = hub.line.raw()
+	if off != "" or not is_instance_valid(_lb):
+		return
+	var number: int = hub.line.number()
 	var phase: String = hub.line.phase()
-	if phase != _phase and phase == "playing" and _there() != "":
-		book.was_played(_there())
+	if number != _phase_of:
+		_phase = ""
+		_phase_of = number
+	if phase == _phase:
+		return
+	var was := _phase
 	_phase = phase
+	if phase == "playing" and _there() != "":
+		book.was_played(_there())
+	elif was == "playing" and phase == "open" and book.after != "same":
+		_move_on(number)
+
+
+# The match is over. The game may still be busy with it, so this waits a little for its turn.
+func _move_on(number: int) -> void:
+	var before := _there()
+	for n in 20:
+		await hub.get_tree().create_timer(0.5, true, false, true).timeout
+		# Whoever chose another map meanwhile, or left, has decided
+		if hub.line.number() != number or hub.line.phase() != "open" or not hub.line.i_am_owner() or _there() != before:
+			return
+		if _can() and not game.map_gen_preview.rolling():
+			next_round(book.after)
+			refresh()
+			return
 
 
 # ---------------------------------------------------------------- changing it
@@ -342,10 +400,15 @@ func _choose_generator(n: int) -> void:
 		return
 	var all: Array = game.lobby_games.generators()
 	var now := all.find(game.lobby_games.generator_of(_want()))
+	var size: int = _want().size
 	game.step_way.way = posmod(n - now, all.size())
 	if game.step_way.way != 0:
 		game.lobby_games.step_generator(_lb)
 	game.step_way.way = 1
+	# Each kind of land has settings of its own to begin with. The size that somebody chose stays.
+	var s = _want()
+	if s != null and s.size != size and game.map_gen_preview.rolling():
+		_choose(_with(s, "size", size))
 	refresh()
 
 
@@ -361,6 +424,7 @@ func _step(row: Callable, by: int) -> void:
 
 ## A code that somebody typed, pasted or kept. The answer is for the player, "" if it is taken.
 func use_code(text: String) -> String:
+	_note = ""
 	if not _can():
 		return _shut()
 	var code: String = hub.part("maps_book").code_in(text)
@@ -628,7 +692,13 @@ func _build() -> void:
 	_code = look.field("W2-1C4T-R1H1W1-F-4ZK2", 200)
 	_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_code.select_all_on_focus = true
-	_code.add_theme_stylebox_override("read_only", look.box(Color(1, 1, 1, 0.03), 14, 11))
+	_code.add_theme_stylebox_override("read_only", look.box(Color(1, 1, 1, 0.03), 9, 10))
+	for state in ["normal", "focus"]:
+		var style: StyleBox = _code.get_theme_stylebox(state).duplicate()
+		style.content_margin_left = 9
+		style.content_margin_right = 6
+		_code.add_theme_stylebox_override(state, style)
+	_code.add_theme_font_size_override("font_size", 14)
 	_code.add_theme_color_override("font_uneditable_color", look.INK)
 	_code.text_submitted.connect(func(_t): _use_typed())
 	_code.text_changed.connect(func(_t): _show_use())
@@ -666,9 +736,16 @@ func _fit() -> void:
 	var wide := size.x - 20.0 if _sides.vertical else clampf(size.x * 0.36, 230.0, 400.0)
 	_left.custom_minimum_size.x = wide
 	_wide = minf(wide, 400.0)
+	var beside := size.x - 20.0 - (0.0 if _sides.vertical else wide + 22.0)
+	_tile = clampf(floorf((beside - 18.0) / 3.0), 118.0, 230.0)
 	_shot.fit(_wide)
-	if _name.text != "" and is_instance_valid(_lb):
-		_show_left()
+	# Not at once: a window that is being pulled larger says so in every frame
+	if _name.text != "" and not _fitting_soon:
+		_fitting_soon = true
+		(func():
+			_fitting_soon = false
+			if is_visible_in_tree():
+				refresh()).call_deferred()
 
 
 func _button(text: String, press: Callable, tip: String) -> Button:
@@ -699,7 +776,7 @@ func _show_left() -> void:
 	var code := _there()
 	var drawing: bool = game.map_gen_preview.rolling() and _want() != null
 	var can := _can()
-	var what := String(game.lobby_games.map_name(_lb)) if code == "" or game.map_gen_preview._cache.has(code) else ""
+	var what := String(game.lobby_games.map_name(_lb)) if (code == "" and not drawing) or game.map_gen_preview._cache.has(code) else ""
 	if code != "":
 		if what == "" and Drawer.drawn.has(_key(code)):
 			what = String(Drawer.drawn[_key(code)].name)
@@ -709,7 +786,7 @@ func _show_left() -> void:
 		_shot.high(_wide * 9.0 / 16.0)
 		_shot.show_texture(_game_picture(String(_lb.map_word()), game.rts_lobby.ground(_lb) if _kind() == "skirmish" else -1))
 	_shot.modulate.a = 0.45 if drawing else 1.0
-	_name.text = _said(what) if what != "" else ("Generated map" if code != "" else "")
+	_name.text = _said(what) if what != "" else ("Generated map" if code != "" or drawing else "")
 	var s = _want()
 	if drawing:
 		_line.text = "Drawing the map: %s ..." % _summary(s)
@@ -767,7 +844,7 @@ func _toggle_kept() -> void:
 	if book.has(code):
 		book.let_go(code)
 	elif book.keep(code, _name.text):
-		_say("Saved. You find it under Saved and played.", false)
+		_say("Saved. You find it under Saved.", false)
 	_note = "" if book.trouble != "" else _note
 	refresh()
 
@@ -814,7 +891,8 @@ func _show_land() -> void:
 	var s = _want()
 	var kind := _kind()
 	var can := _can()
-	var ask: Array = [_tab, kind, can, _shut(), book.recipe(s.code()) if s != null else "", String(_lb.map_word()), _small_only()]
+	var ask: Array = [_tab, _tile, kind, can, _shut(), book.recipe(s.code()) if s != null else "", String(_lb.map_word()), _small_only(),
+		book.after, book.kept.size()]
 	if kind == "skirmish":
 		ask += [game.rts_lobby.ground(_lb), game.rts_lobby.size(_lb)]
 	var extra := []
@@ -845,7 +923,7 @@ func _show_land() -> void:
 				for n in all.size():
 					values.append({"text": "Realistic autumn" if all[n] == game.lobby_games.GEN_AUTUMN else _said(all[n]),
 						"on": all[n] == game.lobby_games.generator_of(s), "press": _choose_generator.bind(n), "why": ""})
-				_add_row({"key": "generator", "label": "Kind of land", "values": values,
+				_add_row({"key": "generator", "label": "Land", "values": values,
 					"tip": "Realistic autumn: farmland with lakes, mountains and small fields. Classic: winter, autumn or desert."})
 		for row in choices(s):
 			for v in row.values:
@@ -853,6 +931,20 @@ func _show_land() -> void:
 			_add_row(row)
 	for row in extra:
 		_add_step(row)
+	if kind != "other" and _shut() == "":
+		var values := []
+		for one in AFTER:
+			var why := ""
+			if one[0] == "new" and s == null:
+				why = "Only with the map generator."
+			elif one[0] == "saved" and _fitting(book.kept).is_empty():
+				why = "None of your saved maps fits this game mode."
+			values.append({"text": one[1], "on": book.after == one[0], "why": why, "press": func():
+				book.set_after(one[0])
+				refresh()})
+		_body.add_child(hub.look.gap(4))
+		_add_row({"key": "after", "label": "Next match", "values": values,
+			"tip": "The map after this match, in the same lobby. New one: made with the same settings. Next saved: your saved maps, one after the other."})
 	_focus(_body, had)
 
 
@@ -860,6 +952,7 @@ func _add_grounds(kind: String) -> void:
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 8)
 	flow.add_theme_constant_override("v_separation", 8)
+	var wide := clampf(_tile, 100.0, 134.0)
 	var list: Array = game.lobby_games.fronts_of(_lb) if kind == "front" else game.rts_lobby.grounds()
 	for g in list:
 		var on: bool = String(_lb.map_word()) == g if kind == "front" else game.rts_lobby.ground(_lb) == g
@@ -868,7 +961,7 @@ func _add_grounds(kind: String) -> void:
 		var made: bool = g == String(game.lobby_games.MAP_DOOR.WORD) if kind == "front" else g == game.sandbox_ground.Ground.GENERATED
 		var word := "Map generator" if made else _said(g if kind == "front" else String(game.sandbox_ground.NAME[g]))
 		var tile := _pick("", on, _choose_ground.bind(g))
-		tile.custom_minimum_size = Vector2(132, 92)
+		tile.custom_minimum_size = Vector2(wide, wide * 0.7)
 		tile.set_meta("key", "map:%s" % g)
 		tile.disabled = not on and not _can()
 		_tip_for(tile, "A new map every time, with the land you choose." if made else String(game.sandbox_ground.NOTE[g]) if kind == "skirmish" else word)
@@ -878,7 +971,7 @@ func _add_grounds(kind: String) -> void:
 		inside.add_theme_constant_override("separation", 2)
 		tile.add_child(inside)
 		var shot := Shot.new()
-		shot.fit(122, 60)
+		shot.fit(wide - 10, wide * 0.7 - 30)
 		inside.add_child(shot)
 		if made:
 			shot.draw_dice(hub.look.SOFT)
@@ -897,7 +990,7 @@ func _add_row(row: Dictionary) -> void:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 10)
 	var label = hub.look.label(row.label, 14, hub.look.SOFT)
-	label.custom_minimum_size.x = 118
+	label.custom_minimum_size.x = 76
 	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	label.custom_minimum_size.y = 30
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -923,7 +1016,7 @@ func _add_step(row: Array) -> void:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 6)
 	var label = hub.look.label(_first_big(String(row[0])), 14, hub.look.SOFT)
-	label.custom_minimum_size.x = 122
+	label.custom_minimum_size.x = 80
 	line.add_child(label)
 	var press: Callable = row[2] if row[2] is Callable else Callable()
 	var steps := _shut() == "" and press.is_valid()
@@ -948,7 +1041,7 @@ func _show_many() -> void:
 	if s == null:
 		return
 	var ready := _many.filter(func(m): return m.code != "").size()
-	if not _changed("body", [_tab, _can(), _there(), _many_from == book.recipe(s.code()), _many.map(func(m): return [m.code, m.settings.seed])]):
+	if not _changed("body", [_tab, _tile, _can(), _there(), _many_from == book.recipe(s.code()), _many.map(func(m): return [m.code, m.settings.seed])]):
 		return
 	var had := _focused(_body)
 	_empty(_body)
@@ -972,7 +1065,7 @@ func _show_many() -> void:
 	_body.add_child(grid)
 	for n in _many.size():
 		var m: Dictionary = _many[n]
-		grid.add_child(_map_tile(m.code, "many:%d" % n, _summary(m.settings) if _many_wild else "", m))
+		grid.add_child(_map_tile(m.code, "many:%d" % n, _summary(m.settings, false) if _many_wild else "", m))
 	_focus(_body, had)
 
 
@@ -982,21 +1075,21 @@ func _map_tile(code: String, key: String, line: String, makes = null, own_name :
 	var tile := _pick("", there, _take.bind(code))
 	tile.set_meta("key", key)
 	tile.disabled = code == "" or not _can()
-	tile.custom_minimum_size = Vector2(166, 200 if line != "" else 184)
+	tile.custom_minimum_size = Vector2(_tile, _tile + (48 if line != "" else 18))
 	var inside := VBoxContainer.new()
 	inside.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
 	inside.add_theme_constant_override("separation", 1)
 	inside.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(inside)
 	var shot := Shot.new()
-	shot.fit(154)
+	shot.fit(_tile - 12)
 	inside.add_child(shot)
 	var name = hub.look.label(own_name, 13, hub.look.INK)
-	var detail = hub.look.label(line, 11, hub.look.SOFT)
+	var detail = hub.look.paragraph(line, 2, 11, hub.look.SOFT)
 	for l in [name, detail]:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		l.custom_minimum_size.x = 154
+		l.custom_minimum_size.x = _tile - 12
 		inside.add_child(l)
 	detail.visible = line != ""
 	_tip_for(tile, "%s. %s" % [code, line if line != "" else "Press to take this map"] if code != "" else "")
@@ -1016,7 +1109,7 @@ func _map_tile(code: String, key: String, line: String, makes = null, own_name :
 # ---- saved and played
 
 func _show_kept() -> void:
-	if not _changed("body", [_tab, _can(), _kind(), _small_only(), _there(), book.kept, book.played]):
+	if not _changed("body", [_tab, _tile, _can(), _kind(), _small_only(), _there(), book.kept, book.played]):
 		return
 	var had := _focused(_body)
 	_empty(_body)
@@ -1128,30 +1221,34 @@ func _focus(box: Node, key: String) -> void:
 
 # ---------------------------------------------------------------- a lobby that is only a word
 
-# What the game's own picture() asks of a lobby
+# What the game's own functions for the map's name, line and picture ask of a lobby. `get` gives the lobby's texts.
 class Listed extends RefCounted:
 	var _word: String
+	var _get: Callable
 
-	func _init(word: String) -> void:
+	func _init(word: String, get := Callable()) -> void:
 		_word = word
+		_get = get
 
 	func map_word() -> String:
 		return _word
 
-	func rts_data(_key: String) -> String:
-		return ""
+	func rts_data(key: String) -> String:
+		var got = _get.call(key) if _get.is_valid() else ""
+		return got if got is String and got.length() <= 300 else ""
 
 	func i_am_owner() -> bool:
 		return false
 
 	func hunt_ground() -> int:
-		return -1
+		var got := rts_data("hground")
+		return int(got) if got.length() < 4 and got.is_valid_int() else -1
 
 	func royale_river() -> bool:
-		return false
+		return rts_data("rground") == "desertriver"
 
 	func royale_desert() -> bool:
-		return false
+		return royale_river() or rts_data("rground") == "desert"
 
 
 # ---------------------------------------------------------------- a picture that comes when it is drawn

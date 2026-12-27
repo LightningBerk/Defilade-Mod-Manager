@@ -12,9 +12,11 @@ const MOST_KEPT := 60
 const MOST_PLAYED := 12
 const MOST_NAME := 32
 const MOST_BYTES := 64 * 1024
+const AFTER := ["same", "new", "saved"]
 
 var kept: Array = []                 # [{code, name}], the newest first. name: the player's own, may be empty
 var played: Array = []               # [{code}], the newest first
+var after := "same"                  # the map for the next match in the same lobby, one of AFTER
 var trouble := ""                    # why the file can't be written, for the player
 
 var _file := FILE
@@ -61,6 +63,7 @@ func open(file := FILE) -> void:
 	_file = file
 	kept = []
 	played = []
+	after = "same"
 	trouble = ""
 	_locked = false
 	if not FileAccess.file_exists(_file):
@@ -80,6 +83,8 @@ func open(file := FILE) -> void:
 		return
 	kept = _entries(json.data.get("kept"), MOST_KEPT)
 	played = _entries(json.data.get("played"), MOST_PLAYED)
+	if json.data.get("after") is String and json.data.after in AFTER:
+		after = json.data.after
 
 
 static func _entries(from, most: int) -> Array:
@@ -134,6 +139,12 @@ func was_played(code: String) -> void:
 	_write()
 
 
+func set_after(how: String) -> void:
+	if how in AFTER and how != after:
+		after = how
+		_write()
+
+
 static func _at(list: Array, code: String) -> int:
 	for n in list.size():
 		if list[n].code == code:
@@ -149,7 +160,7 @@ func _write() -> bool:
 	if to == null:
 		trouble = "Your saved maps can't be written to the disk. They stay until you close the game."
 		return false
-	var fine := to.store_string(JSON.stringify({"version": 1, "kept": kept, "played": played}, "\t"))
+	var fine := to.store_string(JSON.stringify({"version": 1, "kept": kept, "played": played, "after": after}, "\t"))
 	to.flush()
 	fine = fine and to.get_error() == OK
 	to.close()
