@@ -454,6 +454,12 @@ func _shape() -> String:
 		"guest":
 			return "guest %d" % _own_number()
 		"window", "joined":
+			# Whoever took their yes back and isn't in the match is outside again before their no is counted.
+			var gone := _fit.keys().filter(func(id): return not _still_fits(id))
+			for id in gone:
+				_fit.erase(id)
+			if not gone.is_empty():
+				_asking.consent.look()
 			# Whoever has a connection but isn't among those who were asked counts as somebody new.
 			# The connection of somebody whose game crashed can outlast their place in the lobby.
 			var asked: int = maxi(_people().size(), _room)
