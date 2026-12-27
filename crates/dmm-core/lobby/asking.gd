@@ -45,6 +45,7 @@ func setup(api) -> void:
 	consent.changed.connect(_on_changed)
 	consent.keep.connect(_keep)
 	consent.asks_in_chat.connect(_on_asks_in_chat)
+	consent.noted.connect(_note)
 	line.heard.connect(func(id: int, text: String) -> void:
 		if _chat == null:
 			return
@@ -67,8 +68,9 @@ func setup(api) -> void:
 	if FileAccess.file_exists(api.resolve_path("chat_consent.gd")):
 		_chat = api.load_script("chat_consent.gd").new()
 		_chat.still = func(code: String) -> bool: return consent.still(code)
+		_chat.noted.connect(_note)
 		_chat.say.connect(func(text: String) -> void: line.say(text))
-		_chat.answered.connect(func(id: int, said: String, code: String) -> void: consent.heard_in_chat(id, said, code))
+		_chat.answered.connect(func(id: int, said: String, code: String) -> void: consent.heard_in_chat(id, said, code, _chat.words(id)))
 		_chat.asked.connect(func(ids: Array, code: String) -> void: consent.asked_in_chat(ids, code))
 	# Online battles of a host can run in a process without a window. There is nobody to ask.
 	if DisplayServer.get_name() != "headless":
@@ -127,15 +129,21 @@ func _process(_seconds: float) -> void:
 		if consent.i_am_asker():
 			_chat.outcome(consent.state())
 			_chat.tick(now)
+	# Whoever opened the lobby with these mods on has said yes by that. The small button takes it back.
+	if consent.asks_me() and consent.only_mine():
+		consent.answer(true, consent.question)
+		_note("The owner's own mods need no yes from the owner.")
 	if _page != null:
 		_page.show_chat(line.shows_chat())
 		_page.menu_key = menu_key()
 		_page.can_get = not get_missing.get_connections().is_empty()
 		_page.starting = line.lobby() != 0 and line.phase() == "starting"
-		_page.look(not _aside and line.lobby() != 0 and _has_time(now) and not _api.is_in_match())
-		if not consent.is_in_lobby() or line.phase() in ["ready", "playing"]:
+		_page.look(not _aside and line.lobby() != 0 and (_has_time(now) or consent.is_coming_late()) and not _api.is_in_match())
+		if not consent.is_in_lobby() or line.phase() in ["ready", "playing"] and not consent.is_coming_late():
 			_page.later_is_over()
-		line.hide_lines(consent.asker())
+		# Whoever asks goes on seeing them: otherwise it looks as if nobody had been asked.
+		if not consent.i_am_asker():
+			line.hide_lines(consent.asker())
 
 
 # id -> 6 letters for each mod that has settings under F9. The same settings give the same letters on
@@ -246,6 +254,10 @@ func _kept() -> Dictionary:
 		return {}
 	var json := JSON.new()
 	return json.data if json.parse(file.get_as_text()) == OK and json.data is Dictionary else {}
+
+
+func _note(text: String) -> void:
+	_api.log_info(text)
 
 
 func _on_changed() -> void:

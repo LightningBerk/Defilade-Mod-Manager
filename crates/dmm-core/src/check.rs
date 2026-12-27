@@ -521,7 +521,9 @@ pub(crate) fn contents(path: &Path, is_entry: bool) -> std::io::Result<Contents>
     }
     file.seek(SeekFrom::Start(0))?;
     if start.starts_with(b"RSRC") {
-        return Ok(packed(contains(&mut file, &[b"GDScript"])?));
+        let mut names = reaching();
+        names.push(b"GDScript");
+        return Ok(packed(contains(&mut file, &names)?));
     }
 
     let script = is_entry || matches!(extension.as_str(), "gd" | "tscn" | "tres");
@@ -542,10 +544,11 @@ pub(crate) fn contents(path: &Path, is_entry: bool) -> std::io::Result<Contents>
 /// call one as it is made, or an object in a settings file, which can carry a script.
 pub(crate) fn holds_code(mut file: &mut dyn Read) -> std::io::Result<bool> {
     static CODE: LazyLock<Regex> = LazyLock::new(|| {
-        let name = r"[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]{0,99}";
-        let gap = r"[ \t\r\n\\]{1,20}";
+        let name = r"[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]{0,999}";
+        let gap = r"[ \t\r\n\\]{1,900}";
+        let more = r"[ \t\r\n\\]{0,900}";
         let code = format!(
-            r"(?-u)(?:^|[^A-Za-z0-9_]|\\[ntr])(?:func{gap}{name}[ \t]*\(|var{gap}{name}[ \t]*[:=])|Object[ \t]*\("
+            r"(?-u)(?:^|[^A-Za-z0-9_]|\\[ntr])(?:func{gap}{name}{more}\(|var{gap}{name}{more}[:=])|Object{more}\("
         );
         Regex::new(&code).expect("tested")
     });
@@ -566,7 +569,7 @@ pub(crate) fn holds_code(mut file: &mut dyn Read) -> std::io::Result<bool> {
     if MEDIA.iter().any(|m| start.starts_with(m)) {
         return Ok(false);
     }
-    search(&mut start.as_slice().chain(file), 300, &|part| {
+    search(&mut start.as_slice().chain(file), 4096, &|part| {
         CODE.is_match(part)
     })
 }
@@ -683,7 +686,8 @@ fn pack_has_code(file: &mut File, start: &[u8]) -> std::io::Result<bool> {
         return Ok(true);
     }
     file.seek(SeekFrom::Start(0))?;
-    let names: [&[u8]; 6] = [
+    let mut names = reaching();
+    let more: [&[u8]; 6] = [
         b".gd\0",
         b".gdc",
         b".gd.remap",
@@ -691,6 +695,7 @@ fn pack_has_code(file: &mut File, start: &[u8]) -> std::io::Result<bool> {
         b"GDScript",
         b"RSCC",
     ];
+    names.extend(more);
     if contains(file, &names)? {
         return Ok(true);
     }
@@ -698,9 +703,15 @@ fn pack_has_code(file: &mut File, start: &[u8]) -> std::io::Result<bool> {
     holds_code(file)
 }
 
+/// Parts of Godot that a scene can hold without any script, and that lead out of the game.
+fn reaching() -> Vec<&'static [u8]> {
+    let all = INTERNET.iter().chain(&NATIVE);
+    all.map(|name| name.as_bytes()).collect()
+}
+
 fn contains(file: &mut File, words: &[&[u8]]) -> std::io::Result<bool> {
     let finders: Vec<_> = words.iter().map(memchr::memmem::Finder::new).collect();
-    search(file, 16, &|part| {
+    search(file, 64, &|part| {
         finders.iter().any(|f| f.find(part).is_some())
     })
 }
@@ -1756,5 +1767,35 @@ mod tests {
         let only = shown.for_mod("a", &found(Kind::Internet)).unwrap();
         assert!(only.covers("a", &found(Kind::Internet)));
         assert!(trusted.forget("a") && !trusted.covers("a", &found(Kind::Internet)));
+    }
+
+    #[test]
+    fn knows_code_by_what_is_in_it() {
+        let long = "a".repeat(700);
+        for text in [
+            "func a(): pass".to_string(),
+            format!("func{}a(): pass", " ".repeat(400)),
+            format!("func {long}(): pass"),
+            "func a\\\n(): pass".into(),
+            format!("{}\nvar a = 1", "text ".repeat(300_000)),
+        ] {
+            assert!(holds_code(&mut text.as_bytes()).unwrap(), "{:.40}", text);
+        }
+        assert!(!holds_code(&mut &b"This is how functions vary."[..]).unwrap());
+    }
+
+    /// A scene can hold parts of Godot that need no script to do something.
+    #[test]
+    fn asks_about_scenes_that_nobody_can_read() {
+        let t = tempfile::tempdir().unwrap();
+        let mut found = vec![];
+        for word in ["Node3D", "HTTPRequest"] {
+            let dir = t.path().join(word);
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("mod.json"), "{}").unwrap();
+            fs::write(dir.join("a.scn"), format!("RSRC\0\0{word}\0")).unwrap();
+            found.push(folder(&dir).iter().any(|f| f.asks));
+        }
+        assert_eq!(found, [false, true]);
     }
 }

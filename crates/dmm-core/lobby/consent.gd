@@ -8,6 +8,7 @@ extends RefCounted
 
 signal changed                       # anything here may be different now
 signal keep(answers: Dictionary)      # what `take_up` wants back if the game goes and comes back. {}: nothing
+signal noted(text: String)            # for the log, without names or numbers
 signal asks_in_chat(code: String)    # on the asker: another question for people without the companion
 
 const RULES := "2"
@@ -43,6 +44,9 @@ const ONE_BY_ONE := 4.0               # the same after somebody turned on a mod:
 const AWAY := 300.0                   # so long the others are told that somebody is restarting
 
 var line                             # lobby_line.gd
+var outside := Callable()             # whether somebody is only in the lobby while the others play. See `_is_outside` in main.gd
+var coming_late := Callable()         # whether this player could go into a running match without turning anything off. See `_could_fit` there
+var only_here := []                   # names of the mods that this player keeps to themselves. The others never hear of them
 var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
 var loader := ""                     # version of DefiladeSE on this PC, "" if unknown
 var settings := {}                   # id -> 6 letters that change with a mod's settings on this PC. See `asking.gd`
@@ -221,7 +225,21 @@ func still(code: String) -> bool:
 
 ## Whether the pop-up should ask this player now.
 func asks_me() -> bool:
-	return question != "" and line.phase() == "open" and _people.has(line.owner()) and not _waits_for_unknown() and (mine() == null or no_was_for_more()) and is_calm() and can_agree()
+	return question != "" and (line.phase() == "open" or is_coming_late()) and _people.has(line.owner()) and not _waits_for_unknown() and (mine() == null or no_was_for_more()) and is_calm() and can_agree()
+
+
+## Whether this player came while the match runs and is asked before they go in. Nobody else is asked during a match.
+func is_coming_late() -> bool:
+	return coming_late.is_valid() and coming_late.call() == true
+
+
+## Whether this player opened the lobby and everything in the question is on here with the same files, and they
+## haven't said no to anything in this lobby.
+func only_mine() -> bool:
+	if question == "" or line.owner() != line.me() or _mine.any(func(a): return not a.said):
+		return false
+	var here := _mods.map(func(m): return _key(m))
+	return _known[question].mods.keys().all(func(k): return k in here)
 
 
 ## Whether this player said no when there were more mods than now. That no still counts, but it may
@@ -436,7 +454,7 @@ static func _version(text: String) -> Array:
 func people() -> Array:
 	var out := []
 	for id in _owner_first():
-		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "more": _more(id), "why": _why_unreadable(id)})
+		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "words": _people[id].get("words", ""), "asked": was_asked(id) != "", "more": _more(id), "why": _why_unreadable(id)})
 	return out
 
 
@@ -521,8 +539,10 @@ func _find_all() -> Array:
 	return out.values()
 
 
-## `said`: "yes", "no", or "" to take it back. `code`: the question it was an answer to.
-func heard_in_chat(id: int, said: String, code: String) -> void:
+## `words`: what they wrote, for this player to see. `said`: "yes", "no", or "" to take it back. `code`: the question it was an answer to.
+func heard_in_chat(id: int, said: String, code: String, words := "") -> void:
+	if _people.has(id):
+		_people[id].words = plain(words, 24)
 	if said == "":
 		_chat.erase(id)
 	elif said in ["yes", "no"] and _known.has(code) and _people.has(id):
@@ -573,6 +593,7 @@ func _take_over() -> void:
 			_remember(_chat.get_or_add(id, []), false, code, {})
 		elif "%d=y" % id in list:
 			_remember(_chat.get_or_add(id, []), true, code, {})
+			noted.emit("A yes from chat was taken over from the player who asked before.")
 		if ["y", "n", "a"].any(func(what: String) -> bool: return "%d=%s" % [id, what] in list):
 			_asked_there[id] = code
 
@@ -653,6 +674,8 @@ func _look_at_people() -> void:
 	var there := {}
 	for p in line.people():
 		var id := int(p.id)
+		if outside.is_valid() and outside.call(id):
+			continue                 # they are asked once the lobby is open again
 		there[id] = true
 		if not _people.has(id):
 			_people[id] = {"since": _now, "has": false, "raw": null, "mods": null, "loader": [], "set": ""}
@@ -853,6 +876,10 @@ func answer_of(id: int) -> Variant:
 		return _said(_mine)
 	match _way(id):
 		"popup":
+			# Whoever leaves can be without any text a moment before they are gone from the lobby. Until the next look
+			# that takes nothing back, or everybody's mods would go off for a frame.
+			if line.mark_of(id, HAS) == "":
+				return _said(_people[id].get("said", []))
 			return _read_answer(id, line.mark_of(id, SAID))
 		"chat":
 			if _asker == line.me():

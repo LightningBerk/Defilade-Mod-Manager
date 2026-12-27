@@ -39,6 +39,10 @@ gdscript/warnings/unreachable_code=2
 const TIME_LIMIT: Duration = Duration::from_secs(60);
 const MAX_FILES: usize = 500;
 const MAX_SIZE: u64 = 4 * 1024 * 1024;
+/// What is named in one script, by us and by Godot. One slip can repeat in every line.
+const MOST_CALLS: usize = 200;
+/// No function has a longer name.
+const LONGEST_NAME: usize = 60;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Mistake {
@@ -421,9 +425,17 @@ fn check_calls(
             }
         }
     }
+    // Good mods ask first, for the sake of other versions of DefiladeSE.
+    let asked = script.text.split("has_method(\"").skip(1);
+    let asked: BTreeSet<&str> = asked.filter_map(|t| Some(t.split_once("\")")?.0)).collect();
+    let looks_first = script.text.contains("file_exists");
+    let mut named = 0;
     let lines = script.text.lines().zip(code.lines());
     for (i, (text, code)) in lines.enumerate() {
         let mut from = 0;
+        // How far `text` has been followed. A line can be as long as the file, so never from
+        // its beginning again.
+        let (mut text, mut followed) = (text.chars(), 0);
         while let Some(at) = code[from..].find('.').map(|n| n + from) {
             from = at + 1;
             let before = &code[..at];
@@ -437,31 +449,41 @@ fn check_calls(
             if !own || !names.contains(&before[start..]) || !after.starts_with('(') {
                 continue;
             }
+            if named >= MOST_CALLS {
+                let text = "There may be more like these in this script.";
+                return add(&script.file, Some(i + 1), text.into(), false);
+            }
             if !functions.is_empty()
                 && !functions.contains(function)
                 && !OBJECT.contains(&function)
-                // Good mods ask first, for the sake of other versions of DefiladeSE.
-                && !script.text.contains(&format!("has_method(\"{function}\")"))
+                && !asked.contains(function)
             {
+                let function: String = function.chars().take(LONGEST_NAME).collect();
                 let mut text =
                     format!("DefiladeSE has no {function}(). The game skips it without a word.");
-                let near = functions.iter().map(|f| (distance(f, function), f)).min();
+                let near = functions.iter().map(|f| (distance(f, &function), f)).min();
                 if let Some((_, f)) = near.filter(|(d, _)| *d <= 3) {
                     text.push_str(&format!(" Did you mean {f}()?"));
                 }
                 add(&script.file, Some(i + 1), text, true);
+                named += 1;
             }
             // The blanked line has the same characters, but not always the same bytes.
-            let skip = code[..from + function.len() + 1].chars().count();
-            let rest: String = text.chars().skip(skip).collect();
-            if let Some(file) = loaded_file(function, &rest) {
+            let to = from + function.len() + 1;
+            let skip = code[followed..to].chars().count();
+            followed = to;
+            if skip > 0 {
+                text.nth(skip - 1);
+            }
+            if let Some(file) = loaded_file(function, text.as_str()) {
                 if !holds(dir, file) {
+                    named += 1;
                     add(
                         &script.file,
                         Some(i + 1),
                         format!("It loads {file}, which isn't in the mod."),
                         // It may look first whether the file is there.
-                        !script.text.contains("file_exists"),
+                        !looks_first,
                     );
                 }
             }
@@ -590,21 +612,24 @@ fn ask_godot(godot: &Path, scripts: &[(String, Script)]) -> Result<(Vec<Mistake>
     let mut found = Vec::new();
     for ((id, script), results) in scripts.iter().zip(&answer.results) {
         let last = script.text.lines().count().max(1);
+        // Godot sometimes says the same thing in two ways.
+        let mut seen = BTreeSet::new();
         for (line, text) in results {
+            if seen.len() >= MOST_CALLS {
+                break;
+            }
             let Some((text, sure)) = understand(text, &names[id.as_str()]) else {
                 continue;
             };
-            let mistake = Mistake {
-                id: id.clone(),
-                file: script.file.clone(),
-                line: Some((*line).clamp(1, last)),
-                text: without_user_name(&text),
-                sure,
-            };
-            // Godot sometimes says the same thing in two ways.
-            let same = |m: &Mistake| (&m.id, &m.file, m.line) == (id, &mistake.file, mistake.line);
-            if !found.iter().any(same) {
-                found.push(mistake);
+            let line = (*line).clamp(1, last);
+            if seen.insert(line) {
+                found.push(Mistake {
+                    id: id.clone(),
+                    file: script.file.clone(),
+                    line: Some(line),
+                    text: without_user_name(&text),
+                    sure,
+                });
             }
         }
     }
@@ -744,6 +769,34 @@ func _mod_init(api) -> void:
         assert!(c.mistakes[0].text.contains("Did you mean log_info()?"));
         assert!(c.mistakes[1].text.contains("lib/b.gd"));
         assert_eq!((c.scripts, c.with_godot), (2, false));
+    }
+
+    #[test]
+    fn a_long_line_takes_no_longer_than_many_short_ones() {
+        let long = |call: &str| {
+            let text = format!(
+                "func _mod_init(api):\n\t{}",
+                format!("{call};").repeat(1 << 16)
+            );
+            let begun = Instant::now();
+            let c = check_mod(
+                &[("mod.json", r#"{"id":"mine"}"#), ("main.gd", &text)],
+                None,
+            );
+            // About a second without optimization. It was minutes.
+            assert!(begun.elapsed() < Duration::from_secs(30), "{call}");
+            c.mistakes
+        };
+        let found = long("api.nope()");
+        assert_eq!(found.len(), MOST_CALLS + 1);
+        assert!(found[MOST_CALLS].text.contains("more"));
+        // Nothing wrong with these, so nothing ends the search early.
+        assert!(long("api.load_script(\"main.gd\")").is_empty());
+        // A name can be as long as the file.
+        let name = "x".repeat(1 << 20);
+        let text = format!("func _mod_init(api):\n\tapi.{name}()");
+        let files = [("mod.json", r#"{"id":"mine"}"#), ("main.gd", &text)];
+        assert!(check_mod(&files, None).mistakes[0].text.len() < 200);
     }
 
     #[test]

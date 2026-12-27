@@ -223,7 +223,57 @@ func test_silence_and_reminder() -> void:
 	same(said, [], "silence is no answer")
 	same(ours().size(), 4, "one reminder, then quiet")
 	line(BOB, "ok")
-	same(said.size(), 1, "still counts late")
+	same(said, [], "so late it may be about something else")
+	wait(5)
+	check("just [Y] or [N]" in lines[-1][1], "asks back: %s" % [lines[-1]])
+	line(BOB, "ok")
+	same(said.size(), 1, "then it counts")
+
+
+# The first evening with a real player: they talked and never noticed the question. "mods" asks for the list, and
+# what people say to each other all the time isn't an answer.
+func test_talk_isnt_an_answer() -> void:
+	for word in ["ok", "k", "sure", "fine", "okay", "ок", "好"]:
+		fresh()
+		ask()
+		line(BOB, "mods")
+		same(said, [], "asking for the list")
+		wait(6)
+		check(lines.any(func(l: Array) -> bool: return l[0] == names[OWNER] and "Tough Tanks" in l[1]), "they get it")
+		line(BOB, word)
+		same(said, [], "%s alone" % word)
+		wait(20)
+		check("[Y]" in lines[-1][1] and "[N]" in lines[-1][1], "asks back: %s" % [lines[-1]])
+		line(BOB, "y")
+		same(said, [["Bob", "yes", "one"]], "Y counts")
+		same(chat.words(BOB), "y", "and the host sees what it was")
+	fresh()
+	ask()
+	wait(chat.FRESH)
+	line(BOB, "yes")
+	same(said, [], "a plain yes long after the question")
+	wait(5)
+	line(BOB, "yes")
+	same(said, [["Bob", "yes", "one"]], "after asking back")
+
+
+# Strangers come in, answer and are removed, before and while somebody else is there.
+func test_answers_of_strangers() -> void:
+	var notes := []
+	chat.noted.connect(func(text: String) -> void: notes.append(text))
+	ask([ANN])
+	line(ANN, "y")
+	here([ANN, BOB])
+	wait(2)
+	line(ANN, "y")
+	here([BOB])
+	wait(60)
+	line(BOB, "mods")
+	wait(20)
+	same(said, [["Ann", "yes", "one"]], "theirs stays theirs")
+	same(chat._people[BOB].said, "", "and nobody else gets it")
+	same(notes.filter(func(t: String) -> bool: return "counted as yes" in t).size(), 1, "the log tells where a yes came from")
+	check(not notes.any(func(t: String) -> bool: return "Ann" in t or "Bob" in t or str(ANN) in t or str(BOB) in t), "without names or numbers: %s" % [notes])
 
 
 func test_ok_meant_for_somebody_else() -> void:
@@ -273,7 +323,7 @@ func test_too_soon() -> void:
 		wait(0.25)
 	line(BOB, "y")
 	same(said, [], "typed before the new question could be read")
-	wait(2)
+	wait(3)
 	line(BOB, "y")
 	same(said, [["Bob", "yes", "two"]], "then it counts")
 
@@ -695,7 +745,7 @@ func test_long_evening() -> void:
 							check(s[0] == names[id] and (s[1] == means or (s[1] == "" and means == "no" and not asked)), "%s wrote '%s' and it counted as %s" % [names[id], text, s])
 						if asked and means == "no":
 							check(chat._people[id].said == "no", "a no was lost: " + text)
-						if asked and not other and means == "yes" and text in ["y", "Y"] and chat._now - chat._people[id].asked_at > 1.0:
+						if asked and not other and means == "yes" and text in ["y", "Y"] and chat._now - chat._people[id].asked_at > chat.TOO_SOON:
 							check(chat._people[id].said == "yes", "a clear yes was lost: " + text)
 			wait([0.25, 0.5, 2.0][randi() % 3])
 			if chat._code == "" and randi() % 8 == 0:
@@ -735,7 +785,7 @@ func test_a_mode_is_explained() -> void:
 	here([BOB])
 	chat.question("one", [eye])
 	wait(20)
-	check("Mods: Gods Eye View." in ours()[0], "its own name: " + ours()[0])
+	check("Mods to agree on: Gods Eye View." in ours()[0], "its own name: " + ours()[0])
 	same(told.call(0), 1, "said with the first question")
 	check("[Y] or [N]" in ours()[-1], "the question comes last: " + ours()[-1])
 	var before := lines.size()

@@ -2,8 +2,14 @@
 
 Only versions that players could download are listed, newest first. The manager shows this file under **Options**, **What's new**. A version starts with `## 1.2.3`, with `(2026-12-31)` after it once it is out, and each change is one line.
 
-## 0.6.1
+## 0.6.2
 
+- Scenarios for The Scenario Box install like any mod, and are marked as an addon for it. Open one to see how many scenarios it adds. The manager says when The Scenario Box is missing or older than the version they were made with.
+- For people who make mods: a new tab, **Game data**, reads the numbers behind Defilade from your own game, such as units, guns, explosions, artillery and prices. Search them, look at curves, see what an update changed, and save it all as a web page or as tables. AI programs can ask for the same numbers. It's off until you turn it on in the tab.
+
+## 0.6.1 (2026-12-27)
+
+- Ready for Defilade v0.1.275, which can get a solo battle ready while you are still choosing it. Mods and settings you change in that moment count too.
 - Turn on a mod while Defilade is running, without a restart: at the main menu, or in a lobby before the match starts. The mods it needs come with it. In a battle, the manager offers to load it once the battle is over. Most mods then count from your next battle.
 - Take a mod out of the running game the same way. It puts back some of what a mod forgets to undo, and tells you if it finds something that is left.
 - Mods you turn on during a game take their usual place in the load order if they change the same thing as others. If one of them can't be moved while Defilade runs, the manager says so and suggests a restart.
@@ -26,8 +32,6 @@ Only versions that players could download are listed, newest first. The manager 
 - Type a number to move a mod in the load order, instead of dragging it past every other mod.
 - A mod that clashes says with which mod and over what when you open it. If neither mod has a setting for it, you can turn one of them off right there.
 - Mods that you put into the game's folder yourself, and that the manager can't read, are now named even if Defilade may still load them. You can turn them off from there.
-- The manager copes better with unusually written mods.
-- The check for what a mod can do now also asks when a mod runs code that it keeps in a picture or a packed file.
 - Starting out is clearer: until you have a mod, the window shows the four steps to playing with mods and ticks them off. It also helps you find Defilade's folder.
 - **Get update** and **Get DefiladeSE** open the page at its downloads, and the manager says what to do there. **Find it** searches Nexus Mods for a mod that is missing.
 - A picture shows while Defilade starts, and tells you if Steam is updating the game or if it didn't open. You can turn it off in Options.
@@ -42,16 +46,18 @@ Only versions that players could download are listed, newest first. The manager 
 - Get told when Nexus Mods staff remove a mod you have, or when its virus scan flags the file you installed.
 - Your mods are checked again after each game. If they were changed while you played, the report says so, and you can put them back with one click.
 - That report also tells you when new program files turned up next to Defilade, or when something was set to start by itself with your computer.
-- The manager looks after the list of warnings you accepted while you play, and tells you if something else changed it.
-- A mod that only searches a text for backslashes is no longer said to use files outside the game's folders.
+- The warnings you accepted stay as you left them while you play.
+- Fewer false warnings about files outside the game's folders.
 - Stop a frozen game from the manager. After a crash or a stop, see which mods are new since your last good game, and play without them.
 - See which of your mods use something that an update of Defilade removed or changed.
 - Some mods could crash Defilade while it closed, because they left models behind. The manager now clears those away first.
-- With DefiladeSE 1.3.0, choose in Options whether solo battles run in one or two processes, and see which of your mods keep them in one. The report on your last game then also covers mistakes that mods made in the battle's own process.
-- The report on your last game says when a solo battle couldn't run in two processes, which Defilade itself doesn't tell you.
+- With DefiladeSE 1.3.0 or newer, choose in Options whether solo battles run in one or two processes, and see which of your mods keep them in one. The report on your last game then also covers mistakes that mods made in the battle's own process.
+- That report also says when a solo battle couldn't run in two processes, and finds crashes in very long logs.
 - Going back to vanilla after a game with mods is more reliable, also when you shut down your computer or uninstall the manager on Windows while you play.
 - When Defilade starts or runs without your mods, the manager says so and why.
 - If your saves can't be copied, for example because the disk is full, you can choose to start Defilade without a copy.
+- **Put back saves** is more reliable, and keeps what it replaced or took out for longer.
+- Defilade's replays and clips are no longer copied with your saves, which saves room and time. Putting back saves leaves them alone.
 - When the disk is full or another program uses a file, the manager says so in plain words. Switching presets or updating DefiladeSE then goes back to how it was, instead of stopping halfway.
 - If Defilade's folder is gone, for example because its drive isn't connected, the manager says where it was instead of starting from zero.
 - Ready for The Scenario Box, our scenario mod that isn't out yet: with it, a **Scenarios** tab shows your scenarios, the mods each one needs, and the open lobbies the game saw last.
@@ -61,10 +67,10 @@ Only versions that players could download are listed, newest first. The manager 
 - Developer mode can write notes for an AI assistant into your mod's folder, with a guide to how Defilade is built. You can also copy the guide and paste it into a chat.
 - Developer mode can pack your mod into a zip for Nexus Mods, and tells you what to look at before you upload it.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
-- Checking for updates and showing very large mods is more reliable, and so is developer mode's check for mistakes in scripts. It no longer lists parts of your own mod as possible mistakes.
-- Ready for Defilade v0.1.275: that version can get a solo battle ready while you are still choosing it, so a mod or setting you changed in that moment could be missing in the battle. The manager now makes sure that it counts.
-- Defilade now uses F10 for its lighting, so the manager no longer offers that key when two mods clash over one. If you moved a mod to F10 before, it tells you.
-- DefiladeSE 1.3.1 and 1.3.2 can be added without a question about their program file.
+- Checking for updates and showing very large or unusual mods is more reliable, and so is developer mode's check for mistakes in scripts. It no longer lists parts of your own mod as possible mistakes.
+- Defilade now uses F10, Home, Page Up and Page Down itself, so the manager no longer offers them when two mods clash over a key. If a mod is on one of them, it tells you.
+- DefiladeSE 1.3.0, 1.3.1 and 1.3.2 can be added without a question about their program file.
+- Your options stay as they are when another program, such as a virus scanner, holds on to their file for a moment.
 
 ## 0.6.0 (2026-12-22)
 

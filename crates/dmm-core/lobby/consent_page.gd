@@ -280,6 +280,8 @@ func _tell_news() -> void:
 	var text := PackedStringArray()
 	if starting:
 		text.append("The match is starting.")
+	if consent.is_coming_late():
+		text.append("The match is running with these mods. If you go in without a yes, they go off for everybody.")
 	if consent.question != "":
 		var new: Dictionary = consent.news(_shown) if consent.mine() == null or consent.no_was_for_more() else {}
 		if not new.is_empty():
@@ -485,6 +487,11 @@ static func _apart(name: String) -> String:
 	return "\u2068%s\u2069" % name
 
 
+# Somebody else's words, which can run from right to left.
+func _quoted(words: String) -> String:
+	return "\"\u2068%s\u2069\"" % words
+
+
 func _update_chip() -> void:
 	var rows: Array = consent.rows()
 	var people: Array = consent.people()
@@ -566,7 +573,7 @@ func _fill() -> void:
 		names[p.id] = "You" if p.me else _apart(p.name)
 	var rows: Array = consent.rows()
 	var more := people.filter(func(p): return p.more > 0)
-	var shows := JSON.stringify([rows, names, more.map(func(p): return [p.id, p.more]), consent.somebody_without(), blocked, consent.other_order(), consent.newer_loader(), rows.map(consent.other_settings), consent.kept_off(), consent.runs_on(), consent.can_choose_host(), consent.i_lead(), consent.off_here])
+	var shows := JSON.stringify([rows, names, more.map(func(p): return [p.id, p.more]), consent.somebody_without(), blocked, consent.other_order(), consent.newer_loader(), rows.map(consent.other_settings), consent.kept_off(), consent.runs_on(), consent.can_choose_host(), consent.i_lead(), consent.off_here, consent.only_here])
 	if shows != _listed:
 		_listed = shows
 		_fill_list(rows, names, blocked, more)
@@ -619,7 +626,9 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> v
 		_list.add_child(_wrapped("Your DefiladeSE is version %s, and somebody here has %s. Some of these mods may do less in your game, so the match can turn out differently for you. The mod manager shows where to get the new one." % [consent.loader, consent.newer_loader()], 13, WARN))
 	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
 	_section("Decide for themselves", "These mods look at the connection themselves. They hold back in a match as they always do, whatever you answer.", alone, names)
-	_section("Off in this match", "", off, names)
+	_section("Not part of this", "These mods are told that the match is online. Most hold back then, but that is up to each mod.", off, names)
+	if not consent.only_here.is_empty():
+		_list.add_child(_wrapped("Only on your PC, and only you see this: %s." % ", ".join(PackedStringArray(consent.only_here.map(func(n): return consent.plain(n, 60)))), 13, SOFT))
 	for p in more:
 		_list.add_child(_wrapped("%s %s %s that the list has no room for. Your answer doesn't change %s." % [names[p.id], "have" if p.me else "has",
 			"1 more mod" if p.more == 1 else "%d more mods" % p.more, "it" if p.more == 1 else "them"], 13, SOFT))
@@ -711,7 +720,7 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	elif consent.lacks(row):
 		out.add_child(_wrapped(_who_lacks(row, consent.lacking(row), names), 13, WARN))
 	elif row.kind in ["", "everyone"] and row.asks in [1, 2] and consent.somebody_without():
-		out.add_child(_wrapped("Somebody here plays without the mod manager, so it can't be on.", 13, WARN))
+		out.add_child(_wrapped("Somebody here plays without the mod manager, so nobody can agree to it.", 13, WARN))
 	elif row.kind in ["", "everyone"] and not consent.other_settings(row).is_empty():
 		out.add_child(_wrapped("%s other settings for it than you, so it may not do the same for everyone. You find yours with %s." % [_who_has(consent.other_settings(row), names, false), OS.get_keycode_string(menu_key)], 13, WARN))
 	return out
@@ -785,11 +794,16 @@ func _line(p: Dictionary) -> Dictionary:
 	elif p.said == true:
 		text = "agreed"
 		colour = GOOD
+		if p.way == "chat" and p.words != "":     # so that the host notices if it was about something else
+			text = "agreed in chat by writing %s" % _quoted(p.words)
 	elif p.said == false:
 		# Nobody has to explain themselves here, so it doesn't stand out.
 		text = "would rather play without them"
+		if p.way == "chat" and p.words != "":
+			text += ", and wrote %s in chat" % _quoted(p.words)
 	elif p.way == "chat":
-		text = "is asked in chat, because they play without the mod manager" if _chat_shown \
+		text = ("was asked in chat and hasn't answered yet" if p.asked \
+				else "is asked in chat, because they play without the mod manager") if _chat_shown \
 			else "can't be asked now: they play without the mod manager, and this kind of battle has no chat in the lobby"
 	return {"text": text, "colour": colour, "me": false}
 
@@ -804,7 +818,7 @@ func _person(line: Dictionary) -> Control:
 	out.add_child(name)
 	var text: String = line.text
 	if line.who.size() > 1:
-		for pair in [["hasn't", "haven't"], ["is asked", "are asked"], ["plays", "play"], ["has ", "have "]]:
+		for pair in [["hasn't", "haven't"], ["is asked", "are asked"], ["was asked in chat and hasn't", "were asked in chat and haven't"], ["plays", "play"], ["has ", "have "]]:
 			if text.begins_with(pair[0]):
 				text = pair[1] + text.trim_prefix(pair[0])
 		text += " (%s)" % ", ".join(line.who)

@@ -13,7 +13,7 @@ cargo build -q --manifest-path "$here/../../Cargo.toml" -p dmm-core --features l
 put=${CARGO_TARGET_DIR:-$here/../../target}/debug/examples/lobby_mods
 cp -r "$here/project" "$dir/project"
 # A release build runs scripts that the editor's Godot refuses, and says nothing.
-for script in "$here"/../../crates/dmm-core/lobby/*.gd; do
+for script in "$here"/../../crates/dmm-core/lobby/*.gd "$here"/../../crates/dmm-core/lobby/modded/*.gd; do
   HOME="$dir/home" "$1" --headless --check-only --script "$(realpath "$script")" >"$dir/check.log" 2>&1 || { cat "$dir/check.log"; exit 1; }
 done
 HOME="$dir/home" "$1" --headless --path "$dir/project" --export-pack Linux "$dir/game.pck" >"$dir/export.log" 2>&1 || cat "$dir/export.log"

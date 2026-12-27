@@ -87,6 +87,10 @@ var _mods := {}
 # The same from the manager, for everything that is in `mods`. `scripts` tells which files it is
 # about, and `left` that the mod was taken out but left something behind.
 var _listed := {}
+# id -> true: mods that the player is building and keeps to themselves, only set in the manager. The others get no
+# word of them, and they hear the truth.
+var _private := {}
+var _resting := {}                  # mods that are turned off in the manager: id -> {name, version, print}
 # id -> {run, scripts, about, word, is_old, is_past}: what was found out about each mod when it was loaded.
 var _looked := {}
 # The same, with the parts of mods that are asked about now. See parts.gd.
@@ -105,9 +109,11 @@ var _broken := ""
 var _asking: Node
 # Its "Get missing mods".
 var _catchup: Node
+var _modded: Node                    # Modded Multiplayer, its own menu and list of lobbies (modded/hub.gd)
 # In the battle's process: what its window said last.
 var _word := {}
 var _word_file := ""
+var _battle_file := ""                # in the battle: the one it reads
 var _next_word := 0
 var _lost_words := 0
 
@@ -133,6 +139,8 @@ var _was_good := false
 # How many were in the lobby then, who, and which mods. Only what was on then may be on later in the same match.
 var _room := 0
 var _around := {}                    # who was there when it was last found good
+var _inside := {}                    # who was in the lobby when the match was started, and in "lobby" which one that is
+var _fit := {}                       # on the PC that runs the match: who came late, said yes and has all that runs, so that they can go in
 var _first = null
 var _frozen := []
 var _paused := ""
@@ -173,6 +181,8 @@ func _mod_init(api) -> void:
 		_se.connect("mods_changed", _look_at_list)
 	_agree = config.get("agree") == true
 	_listed = config["mods"]
+	_private = _ids(config.get("private"))
+	_resting = config["resting"] if config.get("resting") is Dictionary else {}
 	_list_time = FileAccess.get_modified_time(_api.resolve_path(CONFIG))
 	_broken = _missing()
 	if _broken == "" and not _redirect():
@@ -190,11 +200,18 @@ func _mod_init(api) -> void:
 		_catchup.setup(_api, _asking)
 		add_child(_catchup)
 	if _asking != null:
+		_asking.consent.outside = _is_outside
+		_asking.consent.coming_late = _could_fit
 		_parts = _api.load_script("parts.gd").new()
 		_parts.setup(_api, _asking.line, _asking.consent)
 		_part_sign = _api.load_script("part_sign.gd").new()
 		add_child(_part_sign)
 		_tell_mods()
+		if DisplayServer.get_name() != "headless":
+			_modded = _api.load_script("modded_hub.gd").new()
+			_modded.setup(_api, self)
+			add_child(_modded)
+			_modded.set_mods(_asking.consent.my_mods(), _asking.consent.loader)
 	_write_state()
 
 func _exit_tree() -> void:
@@ -207,6 +224,12 @@ func _mod_unload() -> void:
 	if _se.has_signal("mods_changed") and _se.is_connected("mods_changed", _look_at_list):
 		_se.disconnect("mods_changed", _look_at_list)
 	# While the game closes, we are out of the tree already, and what is below us goes with us.
+	# It keeps nothing. The next one finds the lobby by its label.
+	if _modded != null and is_inside_tree():
+		_modded.let_go()
+		remove_child(_modded)
+		_modded.queue_free()
+	_modded = null
 	if _asking != null and is_inside_tree():
 		var off = _se.config.get("disabled_mods") if _se.get("config") is Dictionary else null
 		if off is Array and KEEP in off:
@@ -229,7 +252,7 @@ func _hand_on() -> void:
 	remove_child(_catchup)
 	remove_child(_asking)
 	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "told": _told, "waiting_since": _waiting_since, "was_good": _was_good, "word_file": _word_file, "mods": _mods, "asked": _asked, "held": _held,
-		"agreed": _agreed, "agreed_in": _agreed_in, "was_open": _was_open, "room": _room, "around": _around, "first": _first, "paused": _paused, "here": _here, "old_bad": _old_bad, "began": _began})
+		"agreed": _agreed, "agreed_in": _agreed_in, "was_open": _was_open, "room": _room, "around": _around, "inside": _inside, "first": _first, "paused": _paused, "here": _here, "old_bad": _old_bad, "began": _began})
 	_word_file = ""
 	# If nobody comes, they go too, and the others in the lobby see it.
 	get_tree().create_timer(1.0).timeout.connect(_asking.nobody_came.bind(_catchup))
@@ -264,6 +287,7 @@ func _take_over(wanted: bool) -> bool:
 	# been off, only because somebody has left since then.
 	_room = handed["room"]
 	_around = handed["around"]
+	_inside = handed.get("inside", {})
 	_first = handed["first"]
 	_paused = handed["paused"]
 	_here = handed["here"]
@@ -430,15 +454,174 @@ func _shape() -> String:
 		"guest":
 			return "guest %d" % _own_number()
 		"window", "joined":
+			# Whoever took their yes back and isn't in the match is outside again before their no is counted.
+			var gone := _fit.keys().filter(func(id): return not _still_fits(id))
+			for id in gone:
+				_fit.erase(id)
+			if not gone.is_empty():
+				_asking.consent.look()
 			# Whoever has a connection but isn't among those who were asked counts as somebody new.
 			# The connection of somebody whose game crashed can outlast their place in the lobby.
-			var asked: int = maxi(_asking.line.people().size(), _room)
+			var asked: int = maxi(_people().size(), _room)
 			var extra: bool = _value(NET, "role") == HOST and _players().size() >= asked
 			return "%s %d %s %s %s" % [where, _asking.line.lobby(), _asking.consent.state(), _newcomers().size(), extra]
 		"battle":
 			# The window is one of the players here.
-			return "battle %s" % (_players().size() <= int(_word.get("people", 0)))
+			return "battle %s" % (_players().size() <= int(_word.get("people", 0)) and _all_known())
 	return where
+
+# In the battle's process: whether everybody whose Steam number is known here is among those who were asked.
+func _all_known() -> bool:
+	var who = _word.get("who")
+	if not who is Array:
+		return true
+	var clients: Dictionary = _value(NET, "session").get("clients")
+	for id in clients:
+		var number = clients[id].get("steam_id", 0) if clients[id] is Dictionary else 0
+		if number is int and number != 0 and not short_of(number, _battle_file) in who:
+			return false
+	return true
+
+# A player in the file for the battle, without the number itself.
+static func short_of(number: int, file: String) -> String:
+	return ("%d %s" % [number, file.get_file()]).sha256_text().left(16)
+
+# Who has a connection to the match that this PC runs, by Steam number. Null if that can't be told for everybody.
+func _linked() -> Variant:
+	var out := {}
+	var split = _value(MP_SPLIT, "i")
+	var there = null
+	var key := "steam_id"
+	if _runs_elsewhere():
+		there = split.get("_links") if _alive(split) else null
+		key = "sid"
+	elif _value(NET, "role") == HOST:
+		there = _value(NET, "session").get("clients")
+	elif _value(NET, "role") == OFF:
+		return out                   # the map is being built, and nobody can get in yet
+	if not there is Dictionary:
+		return null
+	for id in there:
+		var number = there[id].get(key) if there[id] is Dictionary else null
+		if not number is int or number == 0:
+			return null
+		out[number] = true
+	return out
+
+# Whether this one came into the lobby while the match runs and isn't in the match. They don't play, so nobody needs
+# their yes, and their coming mustn't turn off what the others agreed to. As soon as they get a connection to the
+# match they count like everybody else. Only the PC that runs it sees that. The others go by its word, and
+# without such a word everybody in the lobby counts.
+func _is_outside(id: int) -> bool:
+	if not _has_begun() or id == _asking.line.me():
+		return false
+	var host: int = _asking.line.host()
+	match _where():
+		"window":
+			if _inside.get("lobby") != _asking.line.lobby() or _inside.has(id) or _still_fits(id):
+				return false
+			var linked = _linked()
+			return linked != null and not linked.has(id)
+		"joined":
+			return id != host and _asking.line.mark_of(host, OUTCOME).begins_with("good") and ((_was_good and not _around.has(id)) or "#%d" % id in _host_list())
+		"":
+			return _is_late() and "#%d" % id in _host_list()
+	return false
+
+# Whether this player came into the lobby while its match runs with mods on, and isn't in the match.
+func _is_late() -> bool:
+	if not _has_begun() or _asking.line.phase() == "starting" or _asking.line.host() == _asking.line.me() or _where() != "":
+		return false
+	var was_there: bool = _inside.get("lobby") == _asking.line.lobby() and _inside.has(_asking.line.me())
+	return _asking.line.mark_of(_asking.line.host(), OUTCOME).begins_with("good") and (not was_there or "#%d" % _asking.line.me() in _host_list())
+
+func _mods_of_host() -> Variant:
+	for other in _asking.consent.others():
+		if other["number"] == _asking.line.host():
+			return other["mods"]
+	return null
+
+static func _is_same(a, b) -> bool:
+	return a is Dictionary and b is Dictionary and ["print", "kind"].all(func(k): return a.get(k) == b.get(k))
+
+# Whether everything that runs in the match could go on with this player in it. Then they are asked before they go in.
+func _could_fit() -> bool:
+	return _is_late() and _lacks_nothing()
+
+func _lacks_nothing() -> bool:
+	var there = _mods_of_host()
+	if there == null:
+		return false
+	var off := _host_list()
+	var inside: Array = _asking.consent.others()
+	for id in there:
+		var m: Dictionary = there[id]
+		if asks(m) and m.get("kind") in ["", "everyone"] and not id in off and not _is_same(_mods.get(id), m) \
+				and inside.all(func(o): return o["mods"] is Dictionary and _is_same(o["mods"].get(id), m)):
+			return false
+	return true
+
+## For the room, while this player could go into the match that runs. "": nothing to say. "wait": not known yet,
+## "ask": they haven't answered, "no", "lacks": mods are missing here, "yes": nothing changes when they go in.
+func coming_in() -> String:
+	if _broken != "" or not _is_late():
+		return ""
+	if _asking.consent.question == "":
+		return ""
+	if _mods_of_host() == null:
+		return "wait"
+	if not _lacks_nothing():
+		return "lacks"
+	var said = _asking.consent.mine()
+	return "ask" if said == null else "yes" if said else "no"
+
+# Who came late and answered the same question as those who play, with the same mods. They count from then on,
+# before they go in, so that nothing goes off for a moment when they do.
+func _look_for_fit() -> void:
+	var consent = _asking.consent
+	var fit := {}
+	if _was_good and _state == "good" and consent.question != "":
+		for p in _asking.line.people():
+			var id := int(p["id"])
+			if not _inside.has(id) and id != _asking.line.me() and _fits(id):
+				fit[id] = _marks_of(id)
+	if fit != _fit:
+		_fit = fit
+		consent.look()
+
+func _marks_of(id: int) -> Array:
+	var consent = _asking.consent
+	return [consent.HAS, consent.SAID, consent.MODS].map(func(key): return _asking.line.mark_of(id, key))
+
+# Asked while the answers are being read, so a yes that was just taken back must not count for a moment longer.
+func _still_fits(id: int) -> bool:
+	if not _fit.has(id):
+		return false
+	var now := _marks_of(id)
+	# Somebody who leaves has no texts any more, a moment before they are gone from the lobby. That takes nothing back.
+	return now == _fit[id] or now == ["", "", ""]
+
+func _fits(id: int) -> bool:
+	var consent = _asking.consent
+	if _asking.line.mark_of(id, consent.HAS) != consent.RULES or _asking.line.mark_of(id, consent.SAID) != "y." + consent.question:
+		return false
+	var list = consent.unpack(_asking.line.mark_of(id, consent.MODS))
+	if not list is Array:
+		return false
+	var theirs := {}
+	for m in list:
+		theirs[m.id] = m
+		if asks(m) and (not _is_same(_asked.get(m.id), m) or m.get("asks") != asks_for_all(m.id, _asked[m.id], [])):
+			return false
+	for mod in _asked:
+		var runs: bool = _on.has(mod) or _left_out.get(mod) == ELSEWHERE
+		if runs and _asked[mod].get("kind") in ["", "everyone"] and not theirs.has(mod):
+			return false
+	return true
+
+# Everybody in the lobby without those.
+func _people() -> Array:
+	return _asking.line.people().filter(func(p): return not _is_outside(int(p["id"])))
 
 func _own_number() -> int:
 	var session = _value(NET, "session")
@@ -471,7 +654,11 @@ func _look(now: int) -> void:
 			_forget()
 			_old_bad = {}
 			if _asking != null and _asking.line.lobby() != 0:
+				if _asking.line.phase() == "open":
+					_inside = {"lobby": _asking.line.lobby()}
 				for p in _asking.line.people():
+					if _asking.line.phase() == "open":
+						_inside[int(p["id"])] = true
 					if _asking.line.mark_of(p["id"], OUTCOME) == "bad":
 						_old_bad[p["id"]] = true
 			_settle("off", "")
@@ -499,10 +686,19 @@ func _look_at_list() -> void:
 			_list_time = time
 			_agree = config.get("agree") == true
 			_listed = config["mods"]
+			if not _has_begun():
+				_private = _ids(config.get("private"))
+				_resting = config["resting"] if config.get("resting") is Dictionary else {}
 	_look_at_mods()
 
 # What counts is what DefiladeSE really runs. Its F9 menu can switch a mod on or off at any time,
 # and a mod can fail to load. If that changes anything, everybody has to agree again.
+static func _ids(list) -> Dictionary:
+	var out := {}
+	for id in list if list is Array else []:
+		out[str(id)] = true
+	return out
+
 func _look_at_mods() -> void:
 	_remember_agreed()
 	# The manager is putting them in order. They are all back in a moment, and nobody has to agree again.
@@ -511,15 +707,28 @@ func _look_at_mods() -> void:
 		var until = live.instance.get("sorting_until")
 		if until is int and Time.get_ticks_msec() < until and until < Time.get_ticks_msec() + 11000:
 			return
-	var now := _running()
+	var now := _running().duplicate()
+	var only_here := []
+	for id in now.keys():
+		if _private.has(id):
+			only_here.append(str(now[id].get("name", id)))
+			now.erase(id)
+	if _asking != null:
+		_asking.consent.only_here = only_here
 	if not _has_begun():
 		_held = {}
 	else:
 		# Nobody can be asked now. What came in since hears the truth until the match is over,
 		# and what everybody agreed to goes on.
 		var new := {}
+		# Whoever comes late goes by what runs there already. The others can't be asked about anything else.
+		var there = _mods_of_host() if _is_late() else null
 		for id in now.keys():
-			if not _mods.has(id) or _mods[id].get("print") != now[id].get("print"):
+			if there != null:
+				if asks(now[id]) and not _is_same(there.get(id), now[id]):
+					new[id] = now[id]
+					now.erase(id)
+			elif not _mods.has(id) or _mods[id].get("print") != now[id].get("print"):
 				new[id] = now[id]
 				now.erase(id)
 		_hold(new)
@@ -675,6 +884,8 @@ func _tell_mods() -> void:
 	_asked = _parts.with(_mods, _asked) if _parts != null else _mods
 	if _asking != null:
 		_asking.set_mods(_asked.keys().map(func(id): return _asked[id].merged({"id": id, "asks": asks_for_all(id, _asked[id], [])}, true)))
+	if _modded != null:
+		_modded.set_mods(_asking.consent.my_mods(), _asking.consent.loader)
 
 # The player can want a part of a mod or not at any time, and another PC can become the host.
 func _look_at_parts() -> void:
@@ -695,6 +906,7 @@ func _forget() -> void:
 	_was_good = false
 	_room = 0
 	_around = {}
+	_fit = {}
 	_first = null
 	_frozen = []
 	_paused = ""
@@ -763,6 +975,8 @@ func _in_lobby(now: int) -> void:
 		_match = "lobby"
 		_waiting_since = now
 		_began = now
+	if leads:
+		_look_for_fit()
 	if not _refused:
 		var shape := _shape()
 		var others: Array = consent.others()
@@ -775,7 +989,7 @@ func _in_lobby(now: int) -> void:
 				if not _was_good:
 					_first = verdict["on"].duplicate()
 				_was_good = true
-				_room = maxi(_room, _asking.line.people().size())
+				_room = maxi(_room, _people().size())
 				# Only those the answers were about.
 				_around[_asking.line.me()] = true
 				for other in others:
@@ -804,7 +1018,10 @@ func _in_lobby(now: int) -> void:
 				# For the rest of this match, so that mods don't come and go in a battle.
 				_refused = true
 				_settle("bad", verdict["why"])
-	_say_outcome(_state + (JSON.stringify(_frozen) if _state == "good" and not _frozen.is_empty() else ""))
+	var more := _frozen.duplicate()
+	if leads:
+		more.append_array(_asking.line.people().filter(func(p): return _is_outside(int(p["id"]))).map(func(p): return "#%d" % p["id"]))
+	_say_outcome(_state + (JSON.stringify(more) if _state == "good" and not more.is_empty() else ""))
 	if leads and _runs_elsewhere():
 		_hand_over(now)
 
@@ -814,7 +1031,7 @@ func _verdict(shape: String, others: Array, leads: bool) -> Dictionary:
 		return {"said": "bad", "why": NO_HOST}
 	var new := _newcomers()
 	# `consent.gd` looks four times a second, so what it says can be from before somebody came in.
-	if _asking.line.people().any(func(p): return p["id"] != _asking.line.me() and not others.any(func(o): return o["number"] == p["id"])):
+	if _people().any(func(p): return p["id"] != _asking.line.me() and not others.any(func(o): return o["number"] == p["id"])):
 		return {"said": "wait", "why": "%s came in and wasn't asked." % (", ".join(new) if not new.is_empty() else "Somebody")}
 	if shape.ends_with("true"):
 		return {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
@@ -827,9 +1044,9 @@ func _verdict(shape: String, others: Array, leads: bool) -> Dictionary:
 		# Only people who agreed are left, perhaps just this one.
 		var still_there := {}
 		for id in _first:
-			if _mods.has(id):
-				still_there[id] = str(_mods[id].get("print"))
-		verdict = {"said": "good", "why": "", "on": still_there, "off": {}, "at_host": still_there.keys().filter(func(id): return kind_for_all(id, _mods[id], others) == "host")}
+			if _asked.has(id):
+				still_there[id] = str(_asked[id].get("print"))
+		verdict = {"said": "good", "why": "", "on": still_there, "off": {}, "at_host": still_there.keys().filter(func(id): return kind_for_all(id, _asked[id], others) == "host")}
 	elif consent.mine() == null and not _was_good and not consent.can_agree():
 		return {"said": "bad", "why": "Not everybody's mods could be shown, so nobody could be asked."}
 	elif consent.mine() == null:
@@ -856,7 +1073,7 @@ func _says_bad(id: int) -> bool:
 func _newcomers() -> Array:
 	if not _was_good:
 		return []
-	return _asking.line.people().filter(func(p): return not _around.has(int(p["id"]))).map(func(p): return _asking.consent.plain(p["name"], 32))
+	return _people().filter(func(p): return not _around.has(int(p["id"]))).map(func(p): return _asking.consent.plain(p["name"], 32))
 
 # Somebody who leaves can make a mod possible that wasn't until then. In the middle of a battle it
 # stays off, and it has to do so for everybody, also for somebody who comes back and knows only
@@ -868,15 +1085,16 @@ func _stay_off(verdict: Dictionary, leads: bool) -> void:
 		if not _first.has(id):
 			off[id] = true
 	if leads:
-		_frozen = _mods.keys().filter(func(id): return not _first.has(id) and asks(_mods[id]))
+		_frozen = _asked.keys().filter(func(id): return not _first.has(id) and asks(_asked[id]))
 	else:
-		for id in _frozen_at_host():
+		for id in _host_list():
 			off[id] = true
 	for id in off:
 		if verdict["on"].erase(id):
 			verdict["off"][id] = "it was off when the match began"
 
-func _frozen_at_host() -> Array:
+# What stands behind the host's "good": ids of mods, and "#" with the number of a player who is only in the lobby.
+func _host_list() -> Array:
 	var json := JSON.new()
 	var text: String = _asking.line.mark_of(_asking.line.host(), OUTCOME).trim_prefix("good")
 	return json.data if text.length() < 8000 and text.begins_with("[") and json.parse(text) == OK and json.data is Array else []
@@ -927,11 +1145,12 @@ func _hand_over(now: int) -> void:
 	var file := word_file(str(split.get("nonce"))) if _alive(split) else ""
 	if file == "":
 		return
-	var word := {"format": FORMAT, "state": _state, "why": _why, "people": maxi(_asking.line.people().size(), _room), "on": _on.duplicate()}
+	var word := {"format": FORMAT, "state": _state, "why": _why, "people": maxi(_people().size(), _room), "on": _on.duplicate(),
+		"who": _around.keys().map(func(id): return short_of(id, file))}
 	if _state == "good":
 		for id in _left_out:
 			if _left_out[id] == ELSEWHERE:
-				word["on"][id] = str(_mods[id].get("print"))
+				word["on"][id] = str(_asked[id].get("print"))
 	if file != _word_file:
 		_drop_word()
 	elif word == _word and now < _next_word:
@@ -973,6 +1192,7 @@ func _as_battle() -> void:
 		_settle("wait", "Waiting for this battle's window.")
 		return
 	_word = word
+	_battle_file = file
 	if word.get("state") != "good":
 		_settle("bad" if word.get("state") == "bad" else "wait", str(word.get("why", "")).left(300))
 		return
@@ -1130,7 +1350,7 @@ func _settle(state: String, why: String, on := {}, off := {}) -> void:
 			text = "Everyone agreed, but none of the mods can run in this match."
 		for id in off:
 			if off[id] not in [ELSEWHERE, AT_HOST]:
-				text += " %s stays off: %s." % [_name_of(id), off[id]]
+				text += " %s isn't part of that: %s." % [_name_of(id), off[id]]
 		_paused = ""
 	_tell(text)
 

@@ -480,8 +480,12 @@ fn ask(
     let said = match wait(&answer, number, patience, closed) {
         Ok(said) => said,
         Err(silence) => {
-            // Nobody may load it later, when it is off again.
+            // Nobody may do it later, when the player has heard that it wasn't done.
+            asked["do"] = json!("");
             asked["id"] = json!("");
+            for list in ["out", "back"] {
+                asked.as_object_mut().map(|a| a.remove(list));
+            }
             let _ = send(&request, &asked);
             let name = &m.name;
             let doing = if done == "loaded" { "load" } else { "take out" };
@@ -966,8 +970,12 @@ mod tests {
         assert_eq!(asked()["release"], json!(["a", "b"]));
         // The next one is asked for before the game has looked.
         let short = Duration::from_millis(10);
-        ask(&dir, "unload", &all[2], &json!({}), short, &|| false).unwrap_err();
+        let more = json!({"out": ["c"], "back": ["a"]});
+        ask(&dir, "unload", &all[2], &more, short, &|| false).unwrap_err();
         assert_eq!(asked()["release"], json!(["a", "b"]));
+        // A game that stood still and looks now doesn't take it out after all.
+        assert_eq!(asked()["do"], "");
+        assert!(asked()["out"].is_null() && asked()["back"].is_null());
         let heard = json!({"number": asked()["number"], "problem": ""});
         write_json(&dir.join(ANSWER), &heard, "x").unwrap();
         release(&dir, &all[2]);

@@ -522,7 +522,7 @@ For a mod that sets up a battle and lets things happen in it. All **[code]**, an
 - The radar is `ui/rts_radar.gd`, the panels are `ui/hud.gd`, `ui/squad_bar.gd` and `ui/unit_roster.gd`, and fog of war is
   `ui/fog_of_war.gd`.
 - Keys the game uses: F3, F4, F8 and F11, and F10 since v0.1.275. F9 is DefiladeSE's menu and F12 is Steam's. Players can change the
-  game's keys. **[seen]**
+  game's keys. **[seen]** Home, Page Up and Page Down look into the storeys of a building. **[code]**
 
 ## Text and speech
 

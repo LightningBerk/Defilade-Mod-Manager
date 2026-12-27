@@ -62,7 +62,7 @@ For a test build of the newest code, open the latest successful run on the [Acti
 
 Close the game before you change mods. The game reads them when it starts, and DefiladeSE can overwrite changes made while it is running.
 
-There is one exception: a mod that is off can be loaded while Defilade runs. Go to its main menu, or stay in a lobby whose match hasn't started, turn the mod on in the list, or open it and press **Load now**. Mods it needs are loaded with it. If you are in a battle, choose **Load when possible** and the manager does it once you're back at the main menu. It has to stay open for that. If you close Defilade first, the mod is on for the next start. Your other mods keep running, and this one stays on for the next time too. Most mods then count from your next battle. The game has to be started with **Play**. Nobody has tried this with the real game yet.
+There is one exception: a mod that is off can be loaded while Defilade runs. Go to its main menu, or stay in a lobby whose match hasn't started, turn the mod on in the list, or open it and press **Load now**. Mods it needs are loaded with it. If you are in a battle, choose **Load when possible** and the manager does it once you're back at the main menu. It has to stay open for that. If you close Defilade first, the mod is on for the next start. Your other mods keep running, and this one stays on for the next time too. Most mods then count from your next battle. The game has to be started with **Play**. In the real game, 12 popular mods were turned on, taken out and updated this way, one at a time. With all 12 loaded together, the game crashed once as a battle began, and the cause isn't known. It hasn't been tried in a match with others yet.
 
 You can also add new mods while it runs, and newer versions of the ones you have. They are checked as always, and you're asked about anything that reaches beyond the game. For that, the manager's window has to stay open from **Play** on. To take a mod out of the running game, turn it off in the list, or open it and press **Take out**, also at the main menu or in a lobby before the match starts. Most of what mods change belongs to a battle and is gone by then. The manager looks for the rest and names what it finds, but it can't see everything. If it finds something, restart Defilade before you play with others. If you add a newer version of a mod that is running, the manager asks and then swaps it: out of the game, replaced, and loaded again. A mod that is on but couldn't start is named with the reason, and **Try again** starts it without a restart. If an update of Defilade or DefiladeSE takes away something that loading needs, the manager says so and you restart the game instead.
 
@@ -70,7 +70,7 @@ If a mod brings pictures, sounds or models that replace the game's, those change
 
 Where mods change the same thing, the load order can decide which one counts. So if a mod loaded this way belongs before such a mod, the manager starts the ones concerned again, in their usual order. Your battles, and other players who have the same mods in the same order, then get the same result. If mods still run in another order, the list says so, and **Put in order** does the same.
 
-Some mods can't be started again while Defilade runs, such as those that replace files of the game, or that leave something behind. The manager then suggests a restart before you play with others, and it's up to you. It only knows about clashes it can find in the mods' scripts. In the real game this was tried with small test mods, not yet with popular mods or in a match with others.
+Some mods can't be started again while Defilade runs, such as those that replace files of the game, or that leave something behind. The manager then suggests a restart before you play with others, and it's up to you. It only knows about clashes it can find in the mods' scripts. In the real game, putting mods in order was tried with small test mods, not yet with popular mods or in a match with others.
 
 Mods are scripts that run with the same access to your computer as the game. Only install ones you trust, and see [what the check tells you](#what-a-mod-can-do).
 
@@ -173,7 +173,9 @@ A list holds only names, versions and Nexus page numbers. It can't install anyth
 
 ### Scenarios and open lobbies
 
-With our mod The Scenario Box installed, the **Scenarios** tab shows two lists. That mod works without the manager too.
+Scenarios made with our mod The Scenario Box can be shared as mods. Add such a `.zip` like any other and turn it on. The list marks it as **Scenario Box addon**, and its details say how many scenarios it brings, and whether The Scenario Box is missing or older than the version they were made with.
+
+With The Scenario Box installed, the **Scenarios** tab shows two lists. That mod works without the manager too.
 
 - **Scenarios:** the ones you made, the ones you added, and those that came with the mod, each with the mods it needs. **Play** turns on what is off, after the usual warnings, and starts Defilade with that scenario chosen. You start the battle there.
 - **Open lobbies:** what players had open when your game last looked, how many are in, and which mods each one needs. The manager can't look by itself, because Steam shows lobbies only to the game. So the list says how old it is. While Defilade is at its main menu, **Look again** makes the game look once.
@@ -188,7 +190,7 @@ Mods load from the top of the list down. Drag a mod, or open it and use **Earlie
 
 Open a mod to see the same settings as in the F9 menu. The manager reads them from the mod's scripts without running them, so a few can only be changed in the game.
 
-You can also change them while you play, if you started the game with **Play**. The change goes to the running game as if you had made it in the F9 menu. Some mods only look at a setting when the next battle or the game starts. Nobody has tried this with the real game yet. If you started Defilade from Steam, close it first.
+You can also change them while you play, if you started the game with **Play**. The change goes to the running game as if you had made it in the F9 menu. Some mods only look at a setting when the next battle or the game starts. If you started Defilade from Steam, close it first.
 
 ### Mod pages
 
@@ -264,7 +266,7 @@ It shows when your campaign and battles were last saved and how far back you wou
 
 Files the manager doesn't know, such as those of a newer Defilade or of a mod, are copied too. They have their own box that names them, and are left alone unless you tick it.
 
-The last 20 different copies are kept, usually about 5 MB in all without saved battles. A saved battle takes about 20 MB, and one that hasn't changed is stored once for all copies. Battles can take up to 500 MB together, and files the manager doesn't know up to 100 MB. When that is full, the ones saved last are kept. The manager tells you when it leaves out a battle, and putting back a copy never removes or replaces a battle that was left out of it. Every stored file is checked before it is used. Recordings and logs aren't copied. If the copy can't be made, for example because the disk is full, the manager says why and asks whether to start without one. A file it doesn't know and can't read doesn't stop the game. The manager names it, and leaves it alone when you put back saves.
+The last 20 different copies are kept, usually about 5 MB in all without saved battles. A saved battle takes about 20 MB, and one that hasn't changed is stored once for all copies. Battles can take up to 500 MB together, and files the manager doesn't know up to 100 MB. When that is full, the ones saved last are kept. What putting back a copy replaced or took out comes on top, and stays as long as the copy made at that moment. The manager tells you when it leaves out a battle, and putting back a copy never removes or replaces a battle that was left out of it. Every stored file is checked before it is used. Recordings and logs aren't copied. If the copy can't be made, for example because the disk is full, the manager says why and asks whether to start without one. A file it doesn't know and can't read doesn't stop the game. The manager names it, and leaves it alone when you put back saves.
 
 This protects against mistakes, not against a mod that means harm. Such a mod could delete the copies too.
 

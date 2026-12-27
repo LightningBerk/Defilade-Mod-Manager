@@ -10,11 +10,17 @@ root=$here/../..
 cargo build -q --manifest-path "$root/Cargo.toml" --features lobby-mods
 cargo build -q --manifest-path "$root/Cargo.toml" -p dmm-core --features lobby-mods --example lobby_mods
 dir=$(mktemp -d)
+[ -z "${4:-}" ] || mkdir -p "$4"
 [ -n "${KEEP:-}" ] && echo "$dir" || trap 'rm -rf "$dir"' EXIT
 cp -r "$here/../lobby/project" "$dir/project"
 cp -r "$here"/project/* "$dir/project"
 HOME="$dir/home" "$1" --headless --path "$dir/project" --import >"$dir/export.log" 2>&1 || true
 HOME="$dir/home" "$1" --headless --path "$dir/project" --export-pack Linux "$dir/game.pck" >>"$dir/export.log" 2>&1 || { cat "$dir/export.log"; exit 1; }
+# The same with the menu and the lobbies of dev/modded.
+cp -r "$here/../modded/project" "$dir/modded"
+cp "$here"/project/hands.gd "$here"/project/export_presets.cfg "$here"/project/project.godot "$here"/modded/main.gd "$dir/modded"
+HOME="$dir/home" "$1" --headless --path "$dir/modded" --import >>"$dir/export.log" 2>&1 || true
+HOME="$dir/home" "$1" --headless --path "$dir/modded" --export-pack Linux "$dir/modded.pck" >>"$dir/export.log" 2>&1 || { cat "$dir/export.log"; exit 1; }
 bin=${CARGO_TARGET_DIR:-$root/target}/debug
 export DMM_TRY="$dir" DMM_TEMPLATE="$2" DMM_EXTENDER="$3" DMM_PICTURES="${4:-}" DMM_APP="$bin/defilade-mod-manager" DMM_PUT="$bin/examples/lobby_mods" DMM_MODS="$here/../lobby/mods"
 # Each way sees only its own programs, because the manager looks for any running Defilade.

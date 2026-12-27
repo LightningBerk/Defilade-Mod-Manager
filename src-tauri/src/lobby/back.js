@@ -23,7 +23,9 @@ addEventListener("DOMContentLoaded", () => {
 
   let where = { open: false, alone: false, own: false, back: null };
   let busy = false;
+  let going = false; // Asked for, and nothing seen of it yet. They can be there before the first look.
   const BACK = ["You're back in the lobby.", "You're back. The match has already begun."];
+  const IN = "You're in the lobby.";
   // What is still to do once a game that closes slowly is gone.
   let onward = { steps: [], until: 0 };
 
@@ -39,7 +41,10 @@ addEventListener("DOMContentLoaded", () => {
     held.clear();
   };
   let copy = true; // Of the saves, before the start.
-  const back = () => invoke("lobby_return", { copy });
+  const back = async () => {
+    await invoke("lobby_return", { copy });
+    going = true;
+  };
 
   // Each step can fail by itself. The bar then says where the player stands.
   const go = async (steps, done = "") => {
@@ -101,25 +106,27 @@ addEventListener("DOMContentLoaded", () => {
     const list = plain(b.preset);
     const missing = (b.mods ?? []).filter((m) => !copyOf(m));
     const get = missing.length > 0 && [missing.length === 1 ? "Get the missing mod" : `Get the ${missing.length} missing mods`, seeMods];
-    const again = [b.open ? "Go back to the lobby" : "Start Defilade", () => start(b.mods)];
+    // Chosen from the list of modded lobbies, and never been in it.
+    const to = b.first ? "Go to the lobby" : "Go back to the lobby";
+    const again = [b.open ? to : "Start Defilade", () => start(b.mods)];
     const never = ["Forget it", forget];
     // Only while the lobby's preset is still in use.
     const own = b.was && inUse() === b.preset && [`Back to ${plain(b.was)}`, putBack];
     const updated = b.updated ? " Steam has updated Defilade since, so the others need the new version too." : "";
     const without = missing.length ? `, without ${named(missing.map((m) => m.name))}` : "";
-    const starts = b.open ? "Going back starts Defilade" : "Defilade starts";
+    const starts = b.open ? `Going ${b.first ? "there" : "back"} starts Defilade` : "Defilade starts";
     const mods = b.mods ? ` ${starts} with the mods of ${list}${without}.` : ` The preset for it is gone. ${starts} with the mods that are on now.`;
     const how = b.open ? `${b.own ? " Somebody else leads the lobby now, and you come back as a player." : ""}${mods}`
       : ` Nobody else was in it, so it has closed, and you can open a new one.${mods}`;
     switch (b.step) {
-      case "closing": return ["Defilade is still closing. If it doesn't, press Stop game. The way back to the lobby is kept."];
-      case "left": return [`You left the lobby to change mods.${how}${updated}`, ...(get ? [get] : []), again, own || never];
+      case "closing": return [`Defilade is still closing. If it doesn't, press Stop game. The way ${b.first ? "" : "back "}to the lobby is kept.`];
+      case "left": return [`${b.first ? "Defilade is closed, to change mods for the lobby you chose." : "You left the lobby to change mods."}${how}${updated}`, ...(get ? [get] : []), again, own || never];
       case "again": return [`Defilade closed again before you were in the lobby.${how}${updated}`, again, ...(get ? [get] : []), own || never];
-      case "coming": return ["Going back to the lobby. This can take a minute."];
+      case "coming": return [`Going ${b.first ? "" : "back "}to the lobby. This can take a minute.`];
       case "slow": return ["Steam hasn't started Defilade yet. It may be updating it, or asking you something in its own window.", ["Ask Steam again", retry]];
       case "missed": return [`Defilade is running, but you aren't in the lobby. ${b.why || "It may be full, closed or already playing."}${updated}`, ["Try again", retry], never];
-      case "vanilla": return b.open ? ["Defilade is running without mods, because it was started from Steam. Close it, then you can go back to the lobby from here.", never] : null;
-      case "elsewhere": return view.running && b.open ? ["Defilade is running, but you aren't back in the lobby.", ["Go there now", retry], never] : null;
+      case "vanilla": return b.open ? ["Defilade is running without mods, because it was started from Steam. Close it, then you can go to the lobby from here.", never] : null;
+      case "elsewhere": return view.running && b.open ? [`Defilade is running, but you aren't ${b.first ? "" : "back "}in the lobby.`, ["Go there now", retry], never] : null;
       case "after": {
         if (!own && !b.open) return null;
         return [b.open ? "Defilade closed while you were in the lobby." : `Your mods are still those of ${list}.`,
@@ -185,21 +192,23 @@ addEventListener("DOMContentLoaded", () => {
     if (first && !blocked) $("missing-next").classList.remove("primary");
     // It switches to the preset as well.
     if (act.classList.contains("primary")) for (const id of ["missing-use", "missing-on"]) $(id).classList.remove("primary");
-    const come = where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
+    const come = where.chosen ? "It may be full or playing by then." : where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
     if (gone) {
       const back = where.back.open;
-      act.textContent = back ? "Go back to the lobby" : "Start Defilade";
-      about.textContent = `Defilade starts with exactly the mods of ${plain(getting.preset)}${left ? " that you have" : ""}${back ? " and joins the lobby again, if it is still open and has a place." : ". The lobby has closed, because nobody else was in it."}`;
+      act.textContent = !back ? "Start Defilade" : where.back.first ? "Go to the lobby" : "Go back to the lobby";
+      about.textContent = `Defilade starts with exactly the mods of ${plain(getting.preset)}${left ? " that you have" : ""}${back ? ` and joins the lobby${where.back.first ? "" : " again"}, if it is still open and has a place.` : ". The lobby has closed, because nobody else was in it."}`;
       act.onclick = () => start(where.back.mods);
     } else if (toClose) {
       act.textContent = `Close Defilade to add ${left + other === 1 ? "it" : "them"}`;
-      about.textContent = where.alone ? alone("You are alone in the lobby, so it closes too. Open a new one afterwards.")
+      about.textContent = where.chosen ? "You can go to the lobby from here afterwards."
+        : where.alone ? alone("You are alone in the lobby, so it closes too. Open a new one afterwards.")
         : `You leave the lobby for that, and can go back to it from here. ${come}`;
       act.onclick = close;
     } else {
       act.textContent = where.alone ? "Restart Defilade" : "Restart into the lobby";
+      const takes = where.chosen ? "Defilade starts again and takes you into the lobby" : "A restart takes you out of the lobby and back in";
       about.textContent = where.alone ? alone("You are alone in the lobby, so a restart closes it. Open a new one afterwards.")
-        : `A restart takes you out of the lobby and back in, with exactly the mods on the list${left ? " that you have" : ""}${getting.unnamed ? ", so without those it doesn't name" : ""}.${otherOn().length ? ` ${named(otherOn().map((i) => i.name))} would still be the wrong one.` : ""} ${come}`;
+        : `${takes}, with exactly the mods on the list${left ? " that you have" : ""}${getting.unnamed ? ", so without those it doesn't name" : ""}.${otherOn().length ? ` ${named(otherOn().map((i) => i.name))} would still be the wrong one.` : ""} ${come}`;
       act.onclick = () => start(null, [leave]);
     }
   }
@@ -233,7 +242,8 @@ addEventListener("DOMContentLoaded", () => {
     if (now !== turn || !next) return;
     // The window doesn't look by itself while the game is closed.
     if (next.running !== view.running && !busy) refresh().catch(() => {});
-    const came = next.back?.step === "arrived" && where.back && where.back.step !== "arrived";
+    const came = next.back?.step === "arrived" && (going || (where.back && where.back.step !== "arrived"));
+    if (next.back) going = false;
     where = next;
     // The game knows which files others have, and the list only their versions.
     const others = new Set(where.open ? where.other_files : []);
@@ -241,9 +251,9 @@ addEventListener("DOMContentLoaded", () => {
       getting.otherFiles = others;
       if ($("missing").open) redrawMissing(); // This looks again.
     }
-    if (came && next.back.open) say(BACK[Number(Boolean(where.begun))]);
+    if (came && next.back.open) say(next.back.first && !where.begun ? IN : BACK[Number(Boolean(where.begun))]);
     // Old news once the game has closed again.
-    else if (next.back?.step !== "arrived" && BACK.includes($("message-text").textContent)) say("");
+    else if (next.back?.step !== "arrived" && [...BACK, IN].includes($("message-text").textContent)) say("");
     drawBar();
     drawRow();
     if (next.back?.step === "left" && onward.until && !busy) {
@@ -257,6 +267,7 @@ addEventListener("DOMContentLoaded", () => {
   // "Get missing mods" in the game does here what pasting its list would do. Nothing is downloaded
   // or loaded by that. If something else is open here, it waits until that is done.
   let asked = 0;
+  let failed = 0;
   let taking = false;
   async function take() {
     const other = document.querySelector("dialog[open]:not(#missing)");
@@ -275,14 +286,23 @@ addEventListener("DOMContentLoaded", () => {
         await refresh();
         getForGame(kept, read.mods, read.lost + read.unnamed);
         await invoke("lobby_opened", { number });
+        failed = 0;
       }
     } catch (e) {
+      // It can be a moment in which something else changes the presets. The player waits for this list.
+      if (++failed < 4) asked = 0;
+      else failed = 0;
       if (!$("missing").open) say(String(e), true);
     } finally {
       taking = false;
     }
   }
   setInterval(take, 1000);
+  // Whoever has just pressed "Get them first" for a lobby in the list comes over at once.
+  addEventListener("focus", async () => {
+    if (view.running && !where.open) await look();
+    take();
+  });
 
   setInterval(noticeSwitch, 300); // Before they can switch once more.
   // At once with what is known, or two buttons would light up until the answer is there.

@@ -45,8 +45,9 @@ const PERSON: u64 = 0x0110_0001;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
     lobby: u64,
-    /// Steam wants somebody who is in it.
-    person: u64,
+    /// Steam wants somebody who is in it. Nobody for a lobby that the player has only chosen from
+    /// the list: nobody outside of a lobby is told who is in it.
+    person: Option<u64>,
     seat: String,
     /// How many are in it, the player included. 0 if the game didn't say.
     pub people: u64,
@@ -80,14 +81,33 @@ fn folder(game: &Game) -> Option<PathBuf> {
 /// The lobby the running game is in.
 pub fn here(game: &Game) -> Option<Place> {
     let said = read_json(&folder(game)?.join(HERE)).ok()?;
+    let person = number(&said["with"], PERSON).or_else(|| number(&said["owner"], PERSON));
     Some(Place {
         lobby: number(&said["lobby"], LOBBY)?,
-        person: number(&said["with"], PERSON).or_else(|| number(&said["owner"], PERSON))?,
+        person: Some(person?),
         seat: seat(&said["seat"]),
         people: said["people"].as_f64().map_or(0, |n| n as u64),
         own: said["own"] == json!(true),
         begun: said["match"] != json!(false),
         away: one_line(said["away"].as_str().unwrap_or_default(), 32),
+    })
+}
+
+/// The lobby that the player has chosen in the list of modded lobbies and wants to get the mods for
+/// before joining. Nothing once they are in a lobby or a match.
+pub fn aim(game: &Game) -> Option<Place> {
+    let said = read_json(&folder(game)?.join(HERE)).ok()?;
+    if said["lobby"] != json!("") || said["match"] != json!(false) {
+        return None;
+    }
+    Some(Place {
+        lobby: number(&said["aim"], LOBBY)?,
+        person: None,
+        seat: String::new(),
+        people: 0,
+        own: false,
+        begun: false,
+        away: String::new(),
     })
 }
 
@@ -133,6 +153,7 @@ pub fn opened(game: &Game, number: u64) {
 pub struct Back {
     /// As text, like in the helper's files.
     lobby: String,
+    /// Empty if the player hadn't joined it yet. Then the helper joins it, not Steam.
     person: String,
     seat: String,
     /// The preset made from the host's list.
@@ -224,7 +245,7 @@ impl Back {
     pub fn new(place: &Place, preset: &str, build: Option<String>, now: u64) -> Back {
         Back {
             lobby: place.lobby.to_string(),
-            person: place.person.to_string(),
+            person: place.person.map_or(String::new(), |p| p.to_string()),
             seat: place.seat.clone(),
             preset: preset.into(),
             alone: place.people == 1,
@@ -288,16 +309,27 @@ impl Back {
         write_json(file, &json!(self), "Could not note down the lobby")
     }
 
-    fn place(&self) -> Option<(u64, u64)> {
+    fn place(&self) -> Option<(u64, Option<u64>)> {
         let lobby = number(&json!(self.lobby), LOBBY)?;
-        Some((lobby, number(&json!(self.person), PERSON)?))
+        if self.first_time() {
+            return Some((lobby, None));
+        }
+        Some((lobby, Some(number(&json!(self.person), PERSON)?)))
+    }
+
+    /// The player chose the lobby from the list and has never been in it.
+    pub fn first_time(&self) -> bool {
+        self.person.is_empty()
     }
 
     /// Steam starts the game with this, and the game then joins the lobby by itself. If the game
     /// runs already, it hears of it like of an accepted invitation.
     pub fn link(&self) -> Result<String> {
         let (lobby, person) = self.place().ok_or("There is no lobby to go back to")?;
-        Ok(format!("steam://joinlobby/{APP_ID}/{lobby}/{person}"))
+        Ok(match person {
+            Some(person) => format!("steam://joinlobby/{APP_ID}/{lobby}/{person}"),
+            None => format!("steam://rungameid/{APP_ID}"),
+        })
     }
 
     /// Where the player stands now. `None` once there is nothing left to say.
@@ -381,7 +413,7 @@ impl Back {
         // They may have been in it before, with a game that has closed since.
         (self.arrived, self.still) = (false, false);
         if let Some(dir) = folder(game) {
-            let wish = json!({"number": self.sent, "lobby": self.lobby, "seat": self.seat});
+            let wish = json!({"number": self.sent, "lobby": self.lobby, "seat": self.seat, "join": self.first_time()});
             let _ = write_json(&dir.join(BACK), &wish, "");
         }
     }
@@ -426,7 +458,8 @@ impl Back {
 /// Asks the game to close itself, and returns once everything is as before Play. `keep` gets the
 /// lobby as soon as the game has agreed.
 pub fn leave(game: &Game, keep: impl FnOnce(&Place) -> Result<()>) -> Result<()> {
-    let place = here(game).ok_or("Defilade isn't in a lobby any more")?;
+    let place = here(game).or_else(|| aim(game));
+    let place = place.ok_or("Defilade isn't in a lobby any more")?;
     if place.begun {
         return Err("The match has begun, so Defilade stays open.".into());
     }
@@ -450,7 +483,9 @@ fn ask(game: &Game, patience: Duration) -> Result<()> {
     let dir = folder(game).ok_or(what)?;
     let request = dir.join(LEAVE);
     let last = read_json(&request).unwrap_or_default();
-    let number = last["number"].as_f64().unwrap_or(0.0) as u64 + 1;
+    // Mods can write to the file, so it can hold anything.
+    let number = last["number"].as_f64();
+    let number = number.filter(|n| *n < (1u64 << 53) as f64).unwrap_or(0.0) as u64 + 1;
     write_json(&request, &json!({"number": number}), what)?;
     let answer = || {
         let said = read_json(&dir.join(LEFT)).unwrap_or_default();
@@ -514,6 +549,42 @@ mod tests {
     }
 
     #[test]
+    fn a_lobby_can_be_chosen_before_joining() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        lobby::prepare(&g).unwrap();
+        let dir = folder(&g).unwrap();
+        let say = |lobby: &str, begun: bool, aim: &str| {
+            let said = json!({"lobby": lobby, "owner": "", "match": begun, "aim": aim});
+            fs::write(dir.join(HERE), said.to_string()).unwrap();
+            aim_and_here(&g)
+        };
+        fn aim_and_here(g: &Game) -> (bool, bool) {
+            (aim(g).is_some(), here(g).is_some())
+        }
+        let lobby = NUMBER.to_string();
+        assert_eq!(say("", false, ""), (false, false));
+        assert_eq!(say("", true, &lobby), (false, false));
+        assert!(!say("109775241234567891", false, &lobby).0);
+        assert_eq!(say("", false, "1/../../run/1"), (false, false));
+        assert_eq!(say("", false, &lobby), (true, false));
+
+        let mut b = Back::new(&aim(&g).unwrap(), "Snow night", None, 1000);
+        assert!(b.first_time() && b.open());
+        // The game is started as always, and the helper joins.
+        assert_eq!(b.link().unwrap(), "steam://rungameid/5246700");
+        let file = t.path().join("lobby-back.json");
+        b.write(&file).unwrap();
+        assert_eq!(Back::read(&file).as_ref(), Some(&b));
+        b.send(&g, 1200);
+        let wish = read_json(&dir.join(BACK)).unwrap();
+        assert_eq!(wish["join"], true);
+        assert_eq!(wish["lobby"], json!(lobby));
+        let there = seen(true, true, Some(NUMBER));
+        assert_eq!(b.look(&there, 1210), Some(Step::Arrived));
+    }
+
+    #[test]
     fn the_game_can_say_no_or_nothing() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
@@ -527,6 +598,10 @@ mod tests {
         assert_eq!(ask(&g, soon).unwrap_err(), "Not now.");
         fs::write(dir.join(LEFT), r#"{"number": 3.0, "problem": ""}"#).unwrap();
         ask(&g, soon).unwrap();
+        // Mods can write there too, also what no number has room for.
+        fs::write(dir.join(LEAVE), r#"{"number": 1e300}"#).unwrap();
+        ask(&g, soon).unwrap_err();
+        assert_eq!(read_json(&dir.join(LEAVE)).unwrap()["number"], 1);
     }
 
     #[test]
@@ -559,7 +634,7 @@ mod tests {
     fn place(lobby: u64) -> Place {
         Place {
             lobby,
-            person: 76561198000000001,
+            person: Some(76561198000000001),
             seat: "w2".into(),
             people: 3,
             own: false,

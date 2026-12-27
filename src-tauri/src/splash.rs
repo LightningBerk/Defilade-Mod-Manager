@@ -2,6 +2,7 @@
 //! focus, and the game can always go over it. Nothing waits for it, and if it can't be made,
 //! the game starts all the same.
 
+use crate::once;
 use dmm_core::game::Game;
 use dmm_core::starting::{has_window, Start, Watch};
 use dmm_core::{report, session};
@@ -229,11 +230,10 @@ pub fn splash_close(app: AppHandle) {
 #[tauri::command(async)]
 pub fn splash_report(app: AppHandle) -> Result<(), String> {
     let main = app.get_webview_window("main");
-    let main = main.ok_or("The manager is closed")?;
-    let shown = main
-        .unminimize()
-        .and_then(|()| main.set_focus())
-        .and_then(|()| app.emit_to("main", "show-report", ()));
+    main.ok_or("The manager is closed")?;
+    // Closing it while the game was starting only hid it.
+    once::come_up(&app);
+    let shown = app.emit_to("main", "show-report", ());
     hide(&app);
     shown.map_err(|e| e.to_string())
 }

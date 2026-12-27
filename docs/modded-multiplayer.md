@@ -1,0 +1,56 @@
+# Modded Multiplayer
+
+**In development and in no release** (`lobby-mods`). A menu of its own beside MULTIPLAYER in Defilade's main menu: a list of lobbies that says which mods each one runs, and a lobby page for the game's normal modes. It isn't The Scenario Box's list of lobbies. Tried outside the game only (December 2026).
+
+## The idea
+
+A modded lobby **is an ordinary lobby of the game with another label**. Seats, settings, map, passwords, START and joining stay the game's own functions. We draw our own pages over them, set some values more directly than the game's page does, and add the list of mods. So:
+
+- A player without the manager who is invited gets the game's own page and can play.
+- Everybody in a match has the same settings, because only values are used that the game takes anyway.
+- The normal list doesn't show our lobbies, ours doesn't show normal ones, and a normal lobby is never changed.
+- None of the game's checks is replaced or gone around.
+
+## Where what is
+
+The code is in `crates/dmm-core/lobby/modded/`. In the game's mods folder the files lie beside the rest of `dmm_lobby` as `modded_<name>.gd` (`PARTS` in `lobby.rs`).
+
+| File | What |
+|---|---|
+| `hub.gd` | Holds the parts together, puts the button into the menu, opens and closes the window |
+| `line.gd` | The game's lobby: open, join, leave, people, chat, START |
+| `window.gd`, `look.gd` | The frame around every page, and what pages are made of |
+| `browser*.gd` | The list: asking Steam, sorting and filtering, the page |
+| `told.gd`, `mods_view.gd` | What a lobby says about its mods, and how that list looks |
+| `create.gd`, `rules.gd`, `settings.gd`, `setups.gd` | Opening a lobby, the match settings, saved set-ups |
+| `maps.gd`, `maps_book.gd` | The map |
+| `room.gd`, `seats.gd` | The lobby page |
+| `compare.gd`, `join_page.gd` | This player's mods against a lobby's |
+| `match.gd` | Into the match and back |
+
+Only `line.gd`, `browser_search.gd`, `rules.gd`, `settings.gd`, `maps.gd`, `maps_book.gd`, `seats.gd` and `match.gd` touch the game. Each lists the names it needs in `NEEDS`; if an update removed one, that part is off and says so.
+
+## What a lobby says
+
+Only its owner can write these. All of it can come from a stranger, so it is cleaned and limited before it is shown, and nothing is ever loaded, downloaded or opened because of it.
+
+| Key | |
+|---|---|
+| `game` | `dmm_modded` |
+| `mm` | `1`, the version of these keys |
+| `mm_title` | The lobby's name, at most 40 letters |
+| `mm_mods`, `mm_n`, `mm_se` | The owner's mods, how many, and the version of DefiladeSE (`told.gd`) |
+
+Mods that a player keeps to themselves are never in it, so no text may say that it names all mods. It doesn't say where the host is either. Joining is no yes to anything: the question about mods comes in the lobby (`lobby-consent.md`).
+
+## Pages and panels
+
+A page is a Control with `setup(hub)`, `opened(arg)`, `closed()`, `refresh()`, `title()`, `foot()` and `back()`. A panel has the first four. `refresh` comes at most once a frame and may not take away focus or text. `foot` gives the buttons: `{"text", "press", "main", "off"}`, where `off` says why it can't be pressed. A page whose main button matters more than the first thing in it can have `wants_foot() -> true`, and the focus begins there. News at the foot goes when a page opens, so say it after `go`.
+
+## Trying it
+
+`dev/modded/run.sh <Godot>` plays all tries on a made-up game with a made-up Steam: each page, the whole way from the menu to a rematch, two copies, a friend without the manager, only the keyboard, broken lobbies. Behind it a part of a try's name runs only that, and `pictures <folder> [page]` draws every page in two sizes. Look at those after a change to a page. GitHub's checks don't run it, so run it before each pull request.
+
+`dev/first/run.sh` begins some of its ways in the list, with the manager's real window. `dev/lobby/run.sh` has the question about mods with the real DefiladeSE.
+
+The made-up game only has the game's names, written anew. That a name still does what we think can only be seen in the real game.

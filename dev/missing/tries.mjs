@@ -35,6 +35,8 @@ const begins = {
   "the way back follows a preset with another name": "lobbylacks",
   "two copies of a mod are one line": "twice",
   "a list doesn't turn on a mod with warnings unasked": "risky",
+  "a lobby from the list, with mods that need a restart": "lobbychosen",
+  "a lobby from the list, with a mod for a closed game": "lobbychosen",
   "an update asks about the mods that have to come back with it": "lobbyrisky",
 };
 
@@ -341,6 +343,30 @@ const tries = {
     await t.page.waitForTimeout(100);
     t.is((await t.calls("find_on_nexus")).length, 1);
   },
+  "a lobby from the list, with mods that need a restart": async (t) => {
+    await t.paste(listOf("Lobby Snow night", SIGHT, ["night", "Night Battles", "0.4.0", 7]));
+    await t.use();
+    await t.click("#missing-on");
+    await t.has("#missing-back", "Restart into the lobby");
+    await t.has("div:has(> #missing-back)", "starts again and takes you into the lobby");
+    await t.hasNot("div:has(> #missing-back)", "back in");
+    await t.hasNot("div:has(> #missing-back)", "Your seat");
+    await t.picture("chosen-restart");
+    await t.click("#missing-back");
+    await t.has("#message", "You're in the lobby", 9000);
+  },
+  "a lobby from the list, with a mod for a closed game": async (t) => {
+    await t.page.evaluate(() => { window.inDownloads = []; });
+    await t.paste(listOf("Lobby Snow night", ["night", "Night Battles", "9.9", 7]));
+    await t.use();
+    await t.picture("chosen-other-version");
+    await t.page.evaluate(() => { closeGame(); return invoke("lobby_leave", { preset: getting.preset }).then(refresh); });
+    await t.page.keyboard.press("Escape");
+    await t.has("#lobby-back", "for the lobby you chose", 9000);
+    await t.has("#lobby-back", "Go to the lobby");
+    await t.hasNot("#lobby-back", "Go back");
+    await t.picture("chosen-closed");
+  },
   "after a restart nothing needs a restart": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, ["night", "Night Battles", "0.4.0", 7]));
     await t.use();
@@ -628,6 +654,32 @@ const tries = {
     await t.use();
     await t.has("#missing-list", "You have 1.2.0 and 1.1.0");
     t.is(await t.page.$$eval("#missing-list li", (all) => all.length), 1);
+  },
+  "a long line with many separators doesn't stop the window": async (t) => {
+    await t.paste(`1. a${" | b".repeat(10000)}`);
+    await t.has("#message", "isn't a mod list");
+  },
+  "a mod that changed while it waited stays off": async (t) => {
+    await t.page.evaluate(() => { const { root, entry, name } = view.mods.find((m) => m.id === "night"); queue.push({ root, entry, name, on: true, closed: true }); });
+    await t.page.evaluate(() => {
+      const look = commands.check_files;
+      findings.night = [{ kind: "programs", asks: true, title: "It can start programs", files: [] }];
+      // The real look through all files takes a while, too.
+      commands.check_files = async () => { await new Promise((done) => setTimeout(done, 700)); return look(); };
+      closeGame();
+      dispatchEvent(new Event("focus"));
+    });
+    await t.has("#message", "Night Battles changed after you said yes, so it stays off");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.entry === "night").enabled), false);
+  },
+  "a mod page that takes long still shows what is new": async (t) => {
+    await t.page.click("#tab-pages");
+    await t.page.waitForFunction(() => pages.page?.live);
+    await t.page.evaluate(() => {
+      const page = commands.mod_page;
+      commands.mod_page = async (a) => { await new Promise((done) => setTimeout(done, 1300)); return { ...(await page(a)), title: "Something new" }; };
+    });
+    await t.page.waitForFunction(() => pages.page.title === "Something new");
   },
   "a second download of the same name counts": async (t) => {
     const winter = ["winter", "Winter Camouflage", "1.0.2", 6];

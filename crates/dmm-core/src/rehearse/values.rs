@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Where something came from, one bit each.
-pub type From = u8;
+pub type From = u16;
 pub const FILES: From = 1;
 pub const NET: From = 2;
 pub const CLIPBOARD: From = 4;
@@ -15,6 +15,19 @@ pub const SCREEN: From = 8;
 pub const PERSON: From = 16;
 /// A file of the mod's own that nobody here can read, such as a picture.
 pub const SEALED: From = 32;
+/// Everything that tells where something is from. The others tell how sure we are of it.
+pub const ORIGIN: From = 63;
+/// Made out of something we know by a function we don't, so it can be anything the mod wants.
+pub const LOST: From = 64;
+/// In an order that we don't know.
+pub const MIXED: From = 128;
+/// Only stands for what a function or an answer may be given, so it says nothing about the mod.
+pub const MADE_UP: From = 256;
+
+/// Stands for the choices that were one too many. Those that could be scripts are in `DROPPED`.
+pub const TOO_MANY: From = 512;
+/// What another call of the same function gave, because there was no time for this one.
+pub const SKIPPED: From = 1024;
 
 /// How many different values are kept for one variable.
 const MAX_CHOICES: usize = 12;
@@ -266,10 +279,30 @@ fn plain_twin(a: &Val, b: &Val) -> bool {
 thread_local! {
     /// How much was compared to join values, which counts as work too.
     static WORK: Cell<u64> = const { Cell::new(0) };
+    /// Texts for which there was no room among the choices, if they could be scripts.
+    static DROPPED: RefCell<Vec<Name>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn work() -> u64 {
     WORK.take()
+}
+
+const MAX_DROPPED: usize = 500;
+
+pub fn drop_text(v: &Val) {
+    let V::Text(text) = &v.v else { return };
+    DROPPED.with_borrow_mut(|all| {
+        if all.len() < MAX_DROPPED && (text.contains('\n') || text.contains("func")) {
+            all.push(text.clone());
+        }
+    });
+}
+
+/// The texts from `DROPPED`, and whether that is all of them.
+pub fn dropped() -> (Vec<Name>, bool) {
+    let all = DROPPED.take();
+    let whole = all.len() < MAX_DROPPED;
+    (all, whole)
 }
 
 /// One value that could be any of these.
@@ -291,14 +324,25 @@ pub fn join(all: impl IntoIterator<Item = Val>) -> Val {
         if out.iter().any(|o| o.twin(&v)) {
             continue;
         }
+        // Two that nobody knows are one, and only made up if both are.
+        let unknown = |o: &&mut Val| {
+            matches!((&o.v, &v.v), (V::Unknown, V::Unknown)) && (o.from ^ v.from) & ORIGIN == 0
+        };
+        if let Some(o) = out.iter_mut().find(unknown) {
+            o.from = (o.from | v.from) & !MADE_UP | (o.from & v.from & MADE_UP);
+            continue;
+        }
         match out.len() < MAX_CHOICES {
             true => out.push(v),
-            false => dropped = Some(dropped.unwrap_or(0) | v.from),
+            false => {
+                dropped = Some(dropped.unwrap_or(0) | v.from | TOO_MANY);
+                drop_text(&v);
+            }
         }
     }
     if let Some(from) = dropped {
         let last = out.len() - 1;
-        out[last] = Val::unknown(from | out[last].from);
+        out[last] = Val::unknown((from | out[last].from) & !MADE_UP);
     }
     match out.len() {
         0 => Val::null(),

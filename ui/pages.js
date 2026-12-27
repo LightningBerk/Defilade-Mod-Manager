@@ -44,6 +44,7 @@ function drawTabs() {
 }
 
 let pageLoads = 0;
+let pageShown = 0; // The last of them that has its answer.
 
 // Reads everything again. `quiet` keeps what is being typed.
 async function loadPages() {
@@ -80,6 +81,7 @@ async function loadPage(turn = ++pageLoads) {
     }
   }
   if (turn !== pageLoads) return; // Another page was opened since.
+  pageShown = turn;
   pages.page = page;
   drawPages(problem);
 }
@@ -378,7 +380,8 @@ for (const name of Object.keys(TABS)) $(`tab-${name}`).onclick = () => showTab(n
 $("tabs").onkeydown = arrows;
 $("pages-find").oninput = () => drawPages();
 
-// Only while someone can see it, and only while the game can have something new to say.
+// Only while someone can see it, and only while the game can have something new to say. Not before
+// the last answer is here: one that takes longer than this would be dropped for the next, for ever.
 setInterval(() => {
-  if (openTab === "pages" && pages.page?.live && isListening() && document.visibilityState === "visible" && !occupied()) loadPage();
+  if (pageShown === pageLoads && openTab === "pages" && pages.page?.live && isListening() && document.visibilityState === "visible" && !occupied()) loadPage();
 }, LOOK_AGAIN_MS);

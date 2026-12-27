@@ -420,8 +420,12 @@ impl Presets {
 
     /// Turns mods on and off, orders them and sets their settings to match a preset.
     fn go_to(&mut self, preset: &Preset, game: &Game) -> Result<()> {
-        preset.apply(game)?;
-        self.use_settings(preset.settings.as_ref(), game)
+        // First, because this can fail without having changed anything on the disk.
+        self.use_settings(preset.settings.as_ref(), game)?;
+        if self.pending.is_some() {
+            settings::can_save(game)?;
+        }
+        preset.apply(game)
     }
 
     fn find(&self, name: &str) -> Result<usize> {
@@ -1537,6 +1541,37 @@ mod tests {
     }
 
     #[test]
+    fn trouble_with_the_settings_moves_no_mods() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let config = g.loader_config.clone().unwrap();
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, "{}").unwrap();
+        let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
+        p.add("Hard", true, &g).unwrap();
+        mods::set_enabled(&g, 0, "a", true, false).unwrap();
+        p.save(&g).unwrap();
+        p.switch("Default", &g).unwrap();
+        assert_eq!(state(&g), "a+ b+");
+
+        // It can't be read.
+        fs::write(&config, "{").unwrap();
+        assert!(p.clone().switch("Hard", &g).is_err());
+        assert_eq!(state(&g), "a+ b+");
+        // It can't be written.
+        fs::write(&config, "{}").unwrap();
+        let block = crate::files::tests::block(&config.with_extension("json.tmp"));
+        assert!(p.clone().switch("Hard", &g).is_err());
+        assert_eq!(state(&g), "a+ b+");
+        block.iter().for_each(|b| fs::remove_dir(b).unwrap());
+        p.switch("Hard", &g).unwrap();
+        assert_eq!(state(&g), "a- b+");
+    }
+
+    #[test]
     fn a_failed_save_does_not_cost_the_shared_settings() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
@@ -1575,9 +1610,9 @@ mod tests {
 
         // The settings can't be saved, so the presets stay as they were.
         let before = fs::read(&file).unwrap();
-        crate::files::tests::block(&config.with_extension("json.tmp"));
         let mut p = read();
         p.switch("Hard", &g).unwrap();
+        crate::files::tests::block(&config.with_extension("json.tmp"));
         assert!(p.write(&file, &g).is_err());
         assert_eq!((size(), fs::read(&file).unwrap()), (2.into(), before));
     }

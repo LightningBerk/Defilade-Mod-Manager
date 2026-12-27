@@ -60,6 +60,8 @@ var _by_key := false
 var _keys: Array = []
 # The lobby to go back to: {number, lobby, seat}, and since when.
 var _back := {}
+# The lobby chosen in the list of modded lobbies, before joining: {id, other_files}. See `aim`.
+var _aim := {}
 var _back_since := 0
 var _in_since := 0
 var _back_told := 0
@@ -99,6 +101,9 @@ func _process(_delta: float) -> void:
 	var here := _here()
 	if here.lobby != "" and not here.match:
 		here.other_files = _other_files()
+	elif not here.match and not _aim.is_empty():
+		here.aim = str(_aim.id)
+		here.other_files = _aim.other_files
 	if is_open() and (here.match or here.lobby == ""):
 		close()
 	_look_done(now)
@@ -119,13 +124,36 @@ func _process(_delta: float) -> void:
 		# As the game's own Quit button does.
 		get_tree().create_timer(NOTICE).timeout.connect(get_tree().quit)
 
+# ---- Before joining ----
+
+## The player looks at the mods of this lobby and hasn't joined it (modded/join_page.gd). The manager
+## then loads mods for it as if they were in it, and leads a restart there. `other_files`: ids of mods
+## that are here in the same version and with other files. 0: no lobby any more.
+func aim(id: int, other_files := []) -> void:
+	_aim = {} if id == 0 else {"id": id, "other_files": other_files.map(func(one): return _plain(str(one), LONGEST_ID))}
+	_next = 0
+
+## Hands these mods to the manager, as "Get missing mods" does inside a lobby. "" once they are in the
+## clipboard as well, or why they aren't.
+func ask_for(mods: Array, title: String, more := 0) -> String:
+	var good := clean(mods)
+	var said := copy(good, title, more)
+	_hand_over([good, title, more])
+	return said
+
+## Whether the manager shows the last list that it was handed.
+func is_taken() -> bool:
+	if not _opened and _sent != 0 and int(_read(_api.resolve_path(OPENED)).get("number", 0)) == _sent:
+		_opened = true
+	return _opened
+
 # ---- Coming back after a restart ----
 
 func _look_back(here: Dictionary, now: int) -> void:
 	var wish := _read(_api.resolve_path(BACK))
 	var number := int(wish.get("number", 0))
 	if number != 0 and number != int(_back.get("number", 0)) and str(wish.get("lobby", "")).is_valid_int():
-		_back = {"number": number, "lobby": str(wish.lobby), "seat": str(wish.get("seat", ""))}
+		_back = {"number": number, "lobby": str(wish.lobby), "seat": str(wish.get("seat", "")), "join": wish.get("join") == true, "first": wish.get("join") == true}
 		_back_since = now
 		_in_since = 0
 		_close_miss()
@@ -141,6 +169,12 @@ func _look_back(here: Dictionary, now: int) -> void:
 	if here.lobby != "" or here.match or _in_since != 0:
 		# Another lobby or a battle, or they were in and have left again.
 		_close_miss()
+		# They chose something else, and mustn't be taken to the old one when they leave it.
+		if here.lobby != "" and _in_since == 0:
+			_in_since = now
+		return
+	if _back.join:
+		_join_first(now)
 		return
 	if _back_told == _back.number:
 		return
@@ -148,6 +182,17 @@ func _look_back(here: Dictionary, now: int) -> void:
 	if why != "" and _write(CAME, JSON.stringify({"number": _back.number, "problem": why})):
 		_back_told = _back.number
 		_show_miss(why)
+
+# Steam starts the game with a lobby to go to only for somebody who was in it. A lobby that was
+# only chosen in the list is joined from here, as if the player had chosen it once more.
+func _join_first(now: int) -> void:
+	var lobbies = _lobbies()
+	var ready: bool = lobbies != null and lobbies.has_method("join") and (not lobbies.has_method("on") or lobbies.on() == true)
+	if ready or now - _back_since > JOIN_MS:
+		_back.join = false
+	if ready:
+		_back_since = now
+		lobbies.join(int(_back.lobby))
 
 # "" as long as there may still be an answer.
 func _why_not(now: int) -> String:
@@ -188,7 +233,7 @@ func _show_miss(why: String) -> void:
 	_close_miss()
 	_miss = Control.new()
 	var box := _frame(_miss)
-	box.add_child(_label("You aren't back in the lobby", 24))
+	box.add_child(_label("You aren't in the lobby yet" if _back.get("first", false) else "You aren't back in the lobby", 24))
 	var say := _label(why, 16)
 	say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(say)
@@ -394,8 +439,7 @@ func _hand_over(host: Array) -> void:
 		_write(WANTED, JSON.stringify({"number": _sent, "text": list_text(host[0], host[1], host[2])}))
 
 func _look_opened() -> void:
-	if is_open() and not _opened and int(_read(_api.resolve_path(OPENED)).get("number", 0)) == _sent:
-		_opened = true
+	if is_open() and not _opened and is_taken():
 		_show_rows()
 
 # So that the question comes back by itself, which is what the player is here for.

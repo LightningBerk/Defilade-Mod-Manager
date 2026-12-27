@@ -13,7 +13,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   says that an answer doesn't change them.
   Nobody is asked either while the match is set to run on the PC of somebody without the companion, because then nothing can be
   on. The pop-up and its small button say so, and how to change it. Earlier answers hold again after that.
-- **A yes** is a press on Agree in the pop-up, or a yes in chat. Nothing else is: closing the pop-up, pressing Ready,
+- **A yes** is a press on Agree in the pop-up, or a yes in chat, and whoever opened the lobby has said yes to a question that is only about
+  mods that are on at their own PC. They can take it back with the small button. Nothing else is: closing the pop-up, pressing Ready,
   taking a seat, having agreed yesterday or having the manager isn't one.
 - **A no** leaves the mods off. Everybody can still play, and the pop-up has a calm line for it, no reproach.
 - **No answer** is never a yes. There is no time limit, the host can start whenever they like, and then the mods stay off.
@@ -55,7 +56,11 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   and somebody can put a mod into the folder by hand. "Reload Mods" there asks nobody again.
 - A mod that is switched on during a match isn't part of what everybody agreed to. It hears the truth until the match is over,
   and the others' mods go on. One that is switched off is off at once.
-- During a match nobody is asked. Whoever comes in then has no answer, so nothing is agreed while they are there.
+- During a match nobody who plays is asked. Whoever comes into the lobby then doesn't count until they go into the match, see
+  "In the match". If they have the companion and every mod that needs all players, the pop-up asks them before they go in, and
+  only them. It is the question that the others agreed to, so mods that only they have stay off at them until the lobby is
+  open again. With a yes nothing goes off when they go in, not for a moment. They can go in without an answer or with a no.
+  Then nothing is agreed while they are there, as with anybody else who has no answer.
 - Whoever stands at the game's password door isn't in the lobby yet: not counted, not asked, not shown a list.
 - Someone with a changed companion can lie. This helps honest people agree. It is no protection against cheating.
 
@@ -76,6 +81,7 @@ player mods stay off.
 | `dmm_se` | The version of DefiladeSE there, like `1.3.0`. Whoever has an older one than somebody else is told, and can agree all the same |
 | `dmm_set` | For each mod that everyone needs and that waits for an answer: 6 letters of its `print` and 6 that change with its settings under F9. Never the settings. The pop-up says who has others. It only advises, and answers stay valid |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
+| `dmm_in` | Only in lobbies of Modded Multiplayer: `1` while a battle or its end is on that PC's screen, so that the room can say who isn't back yet |
 | `dmm_back` | `1` from the moment the manager closes the game to bring in other mods. Whoever leaves with it is shown as "restarting" for 5 minutes. It changes nothing about who is asked or what counts |
 | `dmm_use` | On the PC that runs the match: the part of a mod in use now, `scenario_box/gods_eye`, or empty |
 
@@ -102,7 +108,12 @@ player mods stay off.
 - For a front that is defended, the game's lobby page has no chat. Then nothing is written, and the pop-up says why somebody
   can't be asked. If that can't be told, the chat is taken to be there.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
-  chat box on their own PC, but only if they come from the asker.
+  chat box on their own PC, but only if they come from the asker. The asker goes on seeing them: when they were hidden there
+  too, it looked to the host as if nobody had been asked (first evening with a real player, 27 December 2026).
+- A "Y" or a line that names the mods counts whenever it comes. A plain "yes" counts within 45 seconds of a line of ours, and
+  "ok", "sure" and the like only after we have asked back, because people also say that to each other.
+- The pop-up shows the asker what somebody wrote as their answer. DefiladeSE's log says when the question was in the chat and what kind
+  of line each yes was, without names, numbers or the words themselves.
 
 What is known about each mod comes from the manager, in `lobby.json`: at Play for everything in `mods`, and again whenever the
 manager's window looks and something there has changed. `scripts` in it says which files it is about. `main.gd` compares that
@@ -110,6 +121,12 @@ with the scripts at the moment DefiladeSE loaded the mod. Without a match, the m
 a fingerprint of its own, until the manager has looked. So a file that changes under a running mod means nothing until the mod is loaded again.
 Only at the lobby's owner the mod then is `reload` and stays off at everybody, also if its folder is gone: the battle's own process
 would load other files than the others have agreed to, or none.
+
+**Mods a player keeps to themselves** (asked for by the user in December 2026, for mods they are building): under Options, "Mods I'm
+building, only for me". `lobby.json` has their ids in `private`. They aren't in `dmm_mods`, nobody is asked about them, and they hear that the
+match is online, as always. Only that player's own pop-up names them. A mod can't say this about itself: there is no word for it in `mod.json`, or
+any mod could keep quiet. Before this ever ships, somebody has to decide whether players may do it at all, because the others then don't
+know everything that runs. The question in chat says "Mods to agree on", so it doesn't claim to name them all.
 
 `dmm_mods` is JSON: `[[id, name, version, print, kind, asks, page, hint], ...]`. `print`: the first 12 letters of
 the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never`, `reload` (its owner has to choose Reload Mods first) or `""` (nobody said: shown as "Not tested online", treated like
@@ -184,12 +201,14 @@ The pop-up shows a button "Get missing mods" when `missing()` isn't empty and so
 `asking.get_missing` (signal, with that list). Afterwards `main.gd` calls `set_mods` again. The pop-up steps aside while
 another window of ours is open: `asking.aside(true)`, and `false` to come back.
 
+A lobby can also be only chosen, from the main menu. `aim(id, other_files)` names it, `ask_for(mods, title, more)` hands its list to the manager, and `here.json` has it as `aim`. After a restart for such a lobby, the manager starts the game without one and the helper joins it through the game's own way (`join` in `back.json`), because nobody outside of a lobby knows a number of somebody in it. Tried in a stand-in only (December 2026).
+
 ## In the match
 
 `main.gd` decides once a match from the lobby runs.
 
 - "Host" here is the player on whose PC the match runs. That needn't be the lobby's owner, who opened the lobby and
-  presses START: with "Runs on" in the lobby the owner can choose another player's PC, and on AUTO the game takes one that is clearly
+  presses START. Since v0.1.275 (read, not tried) that is always the owner's, unless "Runs on" is there again. With it the owner can choose another player's PC, and on AUTO the game takes one that is clearly
   faster. `lobby_line.gd` tells them apart: `owner()`, `host()` for this match, `next_host()` for the next. The pop-up
   says so if that PC has no companion or lacks a mod for the host.
 - The host's window decides, and the others follow `dmm_match`. A joined player's own answers have to be complete as well.
@@ -204,7 +223,12 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 - The file names each mod with its fingerprint. The battle's process loads the mods from the disk again, and one whose files have
   changed since the window loaded it hears the truth there.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
-- If somebody comes in, mods go off at once and the players read who it was. If they haven't gone again after 20 seconds, that holds for
+- **Only in the lobby isn't in the match.** An open lobby can be entered by anybody while its match runs. As long as they aren't in the match,
+  they aren't asked, and their coming changes nothing for those who play. As soon as they have a connection to the match, they count
+  like everybody. The PC that runs the match sees who has one (`_is_outside` in `main.gd`) and names the others behind its `good`, as `"#<Steam number>"`.
+  The joined players go by that. Whoever was in the lobby at START always counts, and so does everybody if the connections can't be read.
+  The battle's own process compares as well: the file has short fingerprints (`who`) of those who were asked.
+- If somebody gets into the match, mods go off at once and the players read who it was. If they haven't gone again after 20 seconds, that holds for
   the rest of the match. The time in which a window stood still, as when it loads a map, isn't counted in these seconds.
   A window that hung from one match into the next begins anew, and its `bad` from before doesn't count for the first 20 seconds.
 - If people leave, the match goes on with the same mods, also for the last one. A mod that only becomes possible because somebody

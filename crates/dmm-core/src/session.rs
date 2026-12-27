@@ -39,6 +39,8 @@ pub enum News {
     Accepted(Trusted),
     /// The player added or updated this mod.
     Added(altered::Added),
+    /// The player turned mods on or off, or changed them in another way, before the game was there.
+    Changed,
 }
 
 /// Holds the id of the process that will put things back, and `SEEN` once the game was there.
@@ -437,7 +439,7 @@ pub fn guard(
     let later = Later::take(early);
     let accepted = accepted.map(|file| Accepted::new(file, late));
     let accepted = RefCell::new(accepted);
-    let played = newest::lineup(&game, &mods::list(&game));
+    let played = RefCell::new(newest::lineup(&game, &mods::list(&game)));
     match late {
         true => mark_as(&game, &seen_by_us())?,
         false => mark(&game)?,
@@ -456,6 +458,12 @@ pub fn guard(
                     }
                 }
                 News::Added(added) => altered.borrow_mut().add(&game, added),
+                // Later than that, a mod could have done it.
+                News::Changed if late || first.get().is_some() => {}
+                News::Changed => {
+                    *altered.borrow_mut() = altered::Mods::take(&game);
+                    *played.borrow_mut() = newest::lineup(&game, &mods::list(&game));
+                }
             }
         }
     };
@@ -567,7 +575,7 @@ pub fn guard(
             started,
             build,
             exits: watcher.into_inner().exits(game.build),
-            played,
+            played: played.into_inner(),
             stopped,
             changed,
             beside,

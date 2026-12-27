@@ -174,10 +174,16 @@ pub(crate) const HELPERS: &[&str] = &[
     crate::lobby::FOLDER,
 ];
 
+/// In bytes. A folder's name can have 255 on most systems, and `mods_removed` puts the time in front.
+const MAX_ID: usize = 200;
+
 /// Whether a mod can have this id. The ones of DefiladeSE and our helpers are taken.
 pub(crate) fn is_usable(id: &str) -> bool {
     let mut taken = HELPERS.iter().chain([&EXTENDER_FOLDER]);
-    is_plain_name(id) && is_safe_name(id) && !taken.any(|t| id.eq_ignore_ascii_case(t))
+    id.len() <= MAX_ID
+        && is_plain_name(id)
+        && is_safe_name(id)
+        && !taken.any(|t| id.eq_ignore_ascii_case(t))
 }
 
 impl Contents {
@@ -636,6 +642,25 @@ pub(crate) mod tests {
             .contains(DLL));
         assert_eq!(status(&g), Status::Missing);
         assert_eq!(fs::read(t.path().join(DLL)).unwrap(), b"game");
+    }
+
+    #[test]
+    fn whatever_is_installed_can_be_removed_and_put_back() {
+        let t = tempfile::tempdir().unwrap();
+        let (g, z) = (game(t.path()), t.path().join("a.zip"));
+        // The longest name a folder can have leaves no room for the time in mods_removed.
+        for (length, fits) in [(MAX_ID, true), (MAX_ID + 1, false), (250, false)] {
+            let id = "x".repeat(length);
+            make_zip(&z, &[("a/mod.json", &format!(r#"{{"id":"{id}"}}"#))]);
+            assert_eq!(from_zip(&g, &z).is_ok(), fits, "{length}");
+            if fits {
+                from_zip(&g, &z).unwrap();
+                mods::remove(&g, 0, &id, false).unwrap();
+                let place = removed::list(&g).remove(0).place;
+                removed::put_back(&g, &place, &Trusted::default()).unwrap();
+                assert_eq!(mods::list(&g)[0].id, id);
+            }
+        }
     }
 
     #[test]

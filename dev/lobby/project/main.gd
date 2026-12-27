@@ -50,6 +50,14 @@ func _ready() -> void:
 	print("%s: %s" % [who, "All good." if failed == 0 else "%d failed." % failed])
 	get_tree().quit(mini(failed, 1))
 
+func _late() -> void:
+	var part: Node = load("res://late.gd").new()
+	part.main = self
+	add_child(part)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--me="):
+			await part.play(int(arg.trim_prefix("--me=")))
+
 func _random() -> void:
 	var players = load("res://random.gd").new()
 	players.main = self
@@ -228,7 +236,8 @@ func _consent():
 
 # As the pop-up does it, once so many are in the lobby.
 func _agree(people: int) -> bool:
-	return await _until(func(): return _consent().people().size() == people and _consent().asks_me() and _consent().answer(true, _consent().question), 20.0)
+	# The owner isn't asked about mods that are all their own.
+	return await _until(func(): return _consent().people().size() == people and (_consent().mine() == true or _consent().asks_me() and _consent().answer(true, _consent().question)), 20.0)
 
 # With so many people, one's own yes still counts and nobody asks for it.
 func _still(people: int, state: String) -> bool:
