@@ -11,6 +11,7 @@ extends VBoxContainer
 
 const PAGE := "https://www.nexusmods.com/defilade/mods/%d"
 const FIRST := 30                    # so many rows are built at once. The rest comes with a press
+const NARROW := 420.0                 # below this a row has two lines, or no name would fit
 const ORDER := ["missing", "other", "off", "same", "free"]
 const TODO := ["missing", "other", "off"]
 const STATES := {
@@ -24,6 +25,7 @@ var _compared := {}
 var _shown := ""                     # what is on the screen, to notice that nothing changed
 var _open := ""                      # the id of the mod whose details are shown
 var _all := false
+var _narrow := false
 var _rows := {}                      # id -> its button
 
 
@@ -31,6 +33,14 @@ func setup(with) -> void:
 	hub = with
 	add_theme_constant_override("separation", 6)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	resized.connect(_fit)
+
+
+func _fit() -> void:
+	if (size.x < NARROW) != _narrow:
+		_narrow = not _narrow
+		if _shown != "":
+			_build.call_deferred()
 
 
 ## Again whenever something may be different. The same as before costs nothing and keeps the focus.
@@ -126,22 +136,21 @@ func _build() -> void:
 func _add_row(row: Dictionary) -> void:
 	var look = hub.look
 	var m: Dictionary = row.mod
-	var button: Button = look.list_row(44)
+	var button: Button = look.list_row(50 if _narrow else 44)
 	var line = look.row(10)
 	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	line.offset_left = 14
 	line.offset_right = -14
-	var name: Label = look.label(m.name, 16)
-	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.add_child(name)
-	if m.version != "":
-		# Versions can be long, too, and the name matters more.
-		line.add_child(look.label(m.version.left(12), 13, look.FAINT))
 	var word: String = STATES[row.state] if STATES.has(row.state) else hub.told.kind_words(m)
 	if row.state == "other" and row.have.get("version", "") == m.version:
 		word = "Yours has other files"
-	line.add_child(look.label(word, 14, look.WARN if row.state in TODO else look.SOFT))
+	var tone: Color = look.WARN if row.state in TODO else look.SOFT
+	if _narrow:
+		var two = look.two_lines(m.name, "  ·  ".join(PackedStringArray([word, m.version.left(12)].filter(func(t): return t != ""))), tone)
+		two.get_child(0).add_theme_font_size_override("font_size", look.px(16))
+		line.add_child(two)
+	else:
+		_fill_wide(line, m, word, tone)
 	button.add_child(line)
 	button.toggle_mode = true
 	button.button_pressed = _open == m.id
@@ -150,6 +159,18 @@ func _add_row(row: Dictionary) -> void:
 	_rows[m.id] = button
 	if _open == m.id:
 		add_child(_details(row))
+
+
+func _fill_wide(line: Control, m: Dictionary, word: String, tone: Color) -> void:
+	var look = hub.look
+	var name: Label = look.label(m.name, 16)
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(name)
+	if m.version != "":
+		# Versions can be long, too, and the name matters more.
+		line.add_child(look.label(m.version.left(12), 13, look.FAINT))
+	line.add_child(look.label(word, 14, tone))
 
 
 func _details(row: Dictionary) -> Control:
@@ -164,7 +185,7 @@ func _details(row: Dictionary) -> Control:
 		copy.pressed.connect(_copy.bind(m.page))
 		box.add_child(copy)
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_left", 14 if _narrow else 28)
 	margin.add_theme_constant_override("margin_bottom", 8)
 	margin.add_child(box)
 	return margin
@@ -174,7 +195,7 @@ func _details(row: Dictionary) -> Control:
 static func facts(row: Dictionary, kind: String) -> Array:
 	var m: Dictionary = row.mod
 	var have: Dictionary = row.get("have") if row.get("have") is Dictionary else {}
-	var out := [kind + "."]
+	var out := [kind + "."] if STATES.has(row.state) else []   # the row itself says it otherwise
 	match row.state:
 		"missing":
 			out.append("You don't have this mod. You can join all the same, but it may stay off then.")

@@ -12,7 +12,8 @@ const FORMAT := "mm"
 const MODS := "mm_mods"
 const COUNT := "mm_n"
 const LOADER := "mm_se"
-const KEYS := [FORMAT, MODS, COUNT, LOADER]
+const BY := "mm_by"
+const KEYS := [FORMAT, MODS, COUNT, LOADER, BY]
 
 const MOST_BYTES := 7000             # Steam takes 8,192 for one value
 const MOST_READ := 8192
@@ -36,8 +37,8 @@ func _init(consent: GDScript) -> void:
 
 ## What the lobby's owner writes, key -> text. `mods` are those that run here, in load order, without the
 ## ones that the player keeps to themselves: nobody is told of those, not even that there are any.
-func marks(mods: Array, loader := "") -> Dictionary:
-	return {FORMAT: VERSION, MODS: pack(mods), COUNT: str(mini(mods.size(), MOST_COUNT)), LOADER: rules.plain(loader, 16)}
+func marks(mods: Array, loader := "", by := 0) -> Dictionary:
+	return {FORMAT: VERSION, MODS: pack(mods), COUNT: str(mini(mods.size(), MOST_COUNT)), LOADER: rules.plain(loader, 16), BY: str(by)}
 
 
 ## If the list gets too long, names are cut, then versions go, then the names of mods that joining
@@ -90,6 +91,7 @@ static func _size(entries: Array) -> int:
 ##   bad     how many entries made no sense and were left out
 ##   count   how many mods in all
 ##   loader  the version of DefiladeSE there
+##   by      the Steam number of the player whose mods these are, 0 if it isn't said
 func read(get_text: Callable) -> Dictionary:
 	var reading := Reading.new(self, _texts(get_text))
 	while not reading.step():
@@ -104,7 +106,7 @@ static func _texts(get_text: Callable) -> Array:
 # A lobby that is being read, one mod at a time.
 class Reading:
 	var texts: Array
-	var found := {"ok": false, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": ""}
+	var found := {"ok": false, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0}
 	var _told
 	var _list := []
 	var _at := -1
@@ -135,6 +137,7 @@ class Reading:
 			return
 		found.count = clampi(int(texts[2]), 0, MOST_COUNT) if texts[2].length() < 6 and texts[2].is_valid_int() else 0
 		found.loader = _told.rules.plain(texts[3], 16)
+		found.by = int(texts[4]) if texts[4].length() < 20 and texts[4].is_valid_int() and not texts[4].begins_with("-") else 0
 		if int(version) > int(VERSION):
 			found.newer = true
 			return
@@ -181,7 +184,7 @@ func _name(text: String, id: String) -> String:
 
 ## What somebody else put together, with everything in it that `read` gives.
 func whole(found: Dictionary) -> Dictionary:
-	var out: Dictionary = {"ok": true, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": ""}.merged(found, true)
+	var out: Dictionary = {"ok": true, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0}.merged(found, true)
 	if not out.mods is Array:
 		out.mods = []
 	out.count = maxi(out.count, out.mods.size() + out.more + out.bad)
@@ -226,6 +229,13 @@ func gaps(found: Dictionary) -> String:
 		return "This lobby doesn't say which mods it has."
 	var missing: int = found.count - found.mods.size()
 	return "" if missing <= 0 else "1 more mod isn't named here." if missing == 1 else "%d more mods aren't named here." % missing
+
+
+## For the room, where the owner is known: Steam can make somebody the owner who doesn't have the manager. Nobody
+## else may write into the lobby then, so the list stays the one of whoever had it before. "" if it's the owner's.
+func stale(found: Dictionary, owner_number: int) -> String:
+	return "This list is from the last host. The new one doesn't have Defilade Mod Management, so their mods aren't known." \
+		if found.ok and found.by != 0 and owner_number != 0 and found.by != owner_number else ""
 
 
 # --- For the browser --------------------------------------------------------------------------
@@ -300,7 +310,7 @@ class Teller:
 
 	## Again whenever they change. Without the mods that the player keeps to themselves.
 	func set_mods(mods: Array, loader := "") -> void:
-		var now: Dictionary = _told.marks(mods, loader)
+		var now: Dictionary = _told.marks(mods, loader, int(_marks.get(BY, "0")))
 		if now != _marks:
 			_marks = now
 			_since = -1.0
@@ -322,6 +332,7 @@ class Teller:
 		if lobby != _in:
 			_written = {}
 		_in = lobby
+		_marks[BY] = str(line.me())
 		for key in _marks:
 			if line.data(key) != _marks[key] and now - _written.get(key, -AGAIN) >= AGAIN:
 				_written[key] = now
