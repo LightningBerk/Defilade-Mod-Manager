@@ -10,6 +10,7 @@ extends Node
 
 const NEEDS := {
 	"core/net_lobby.gd": ["lobby", "link", "state", "host_id", "owner_id", "members", "listing", "ready_to_join", "joinable_now", "reopen", "name_of", "status"],
+	"core/steam_link.gd": ["member_data", "set_member_data"],
 	"core/net.gd": ["role", "session", "stage", "last_reason", "last_status", "steam_client_of"],
 	"core/net_game.gd": ["in_match"],
 	"core/mp_split.gd": ["i", "active", "child_pid", "owner_joining"],
@@ -20,6 +21,7 @@ const CLIENT := 2
 const LIVE := 4                      # `stage` there: in the match
 const STUCK := 4.0                   # seconds with the menu up until a match that is gone counts as over
 const MOST := 160                    # letters of what the game gives as a reason
+const AWAY := "dmm_in"               # beside our player in the lobby: "1" as long as a battle or its end is on this PC's screen
 const MODS_THEN := {                 # by what `coming_in` in main.gd says
 	"ask": "Answer the question about its mods first, or they go off for everybody when you join.",
 	"no": "You said no to its mods. They go off for everybody if you join.",
@@ -45,6 +47,7 @@ var _own_page := false
 var _stuck_since := -1.0
 var _due := false                    # the room has to come back, as soon as there is a menu to put it over
 var _looked := false
+var _away := false                   # what the others read about us
 var _untidy := false                 # out of a lobby of ours, and not looked yet at what that left behind
 
 
@@ -55,6 +58,10 @@ func setup(hub) -> void:
 
 
 func let_go() -> void:
+	var lb = _lobby()
+	if _away and broken == "" and lb != null and _hub.line.number() != 0:
+		lb.link.set_member_data(lb.lobby, AWAY, "")
+	_away = false
 	if _untidy and broken == "":
 		_tidy(_menu())
 	set_process(false)
@@ -64,6 +71,15 @@ func let_go() -> void:
 ## way), "can_go_in", or "in". `text` is what is waited for, `since` how many seconds.
 func state() -> Dictionary:
 	return {"step": _step, "text": _text, "warn": _warn, "since": _clock - _since}
+
+
+## Numbers of those who still have the last match on their screen, although the lobby is open again. Only for whoever has
+## the manager: the others can't tell us, so nothing is known about them.
+func not_back() -> Array:
+	var lb = _lobby()
+	if broken != "" or lb == null or _hub.line.number() == 0 or str(lb.state) != "open":
+		return []
+	return lb.members.keys().filter(func(id): return int(id) != int(lb.link.my_id) and str(lb.link.member_data(lb.lobby, int(id), AWAY)) == "1")
 
 
 ## JOIN THE MATCH, for whoever left it, came late or didn't get in.
@@ -110,6 +126,7 @@ func _process(seconds: float) -> void:
 		_stuck_since = -1.0
 		_own_page = false
 		_due = false
+		_away = false                # in a new lobby nothing stands beside us yet
 	var menu = _menu()
 	if number == 0:
 		if _untidy:
@@ -118,6 +135,9 @@ func _process(seconds: float) -> void:
 		_say("open", "")
 		return
 	_find_step(lb, menu)
+	if _away != (menu == null):
+		_away = menu == null
+		lb.link.set_member_data(lb.lobby, AWAY, "1" if _away else "")
 	if menu == null:
 		if _was_menu:
 			_hub.step_aside()
