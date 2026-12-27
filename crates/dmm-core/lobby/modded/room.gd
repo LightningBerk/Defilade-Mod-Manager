@@ -5,6 +5,7 @@ extends VBoxContainer
 # panels for match, map and mods. It decides nothing about a match. Everything goes through line.gd,
 # seats.gd and settings.gd, and what others wrote goes into plain labels, cut.
 
+const EDGE := 2
 const MARK_LATE := 6.0               # seconds
 const WITHOUT := "They see Defilade's own lobby page and can play along. Mods that everybody needs stay off while they are here."
 const TABS := [["settings", "Match"], ["maps", "Map"], ["mods_view", "Mods"]]
@@ -189,7 +190,14 @@ func _build() -> void:
 	_list = _look.column(10)
 	_list.size_flags_horizontal = SIZE_EXPAND_FILL
 	_list.minimum_size_changed.connect(_fit)
-	_people.add_child(_list)
+	# What scrolls is cut off at its edge, which would take the outer lines of the frames along.
+	var edge := MarginContainer.new()
+	edge.size_flags_horizontal = SIZE_EXPAND_FILL
+	edge.mouse_filter = MOUSE_FILTER_IGNORE
+	for side in ["left", "top", "right", "bottom"]:
+		edge.add_theme_constant_override("margin_" + side, EDGE)
+	edge.add_child(_list)
+	_people.add_child(edge)
 	_sides = GridContainer.new()
 	_sides.add_theme_constant_override("h_separation", 12)
 	_sides.add_theme_constant_override("v_separation", 10)
@@ -275,7 +283,7 @@ func _build_chat(into: Control) -> void:
 ## The seats take the room they need, but never so much that the chat has none.
 func _fit() -> void:
 	var rest := _chat_card.get_combined_minimum_size().y + 10.0 + (_tools.get_combined_minimum_size().y + 10.0 if _tools.visible else 0.0)
-	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(_left.size.y - rest, 100.0))
+	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y + 2 * EDGE, maxf(_left.size.y - rest, 100.0))
 
 
 func _show_tab(name: String) -> void:

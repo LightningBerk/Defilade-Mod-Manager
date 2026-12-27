@@ -338,7 +338,7 @@ func take_seat(seat: String) -> void:
 
 func name_of(id: int) -> String:
 	var called: String = members.get(id, {}).get("name", "")
-	return called if called != "" else "somebody"
+	return called if called != "" else "a player"
 
 
 func is_ready(id: int) -> bool:
