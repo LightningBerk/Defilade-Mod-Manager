@@ -16,6 +16,7 @@ var me: Node
 var game: Node
 var hub                                      # ours
 var robots := []
+var companion := Companion.new()             # what the hub asks of the companion's main.gd
 var failed := 0
 var done := 0
 
@@ -25,11 +26,14 @@ func _ready() -> void:
 		args[arg.get_slice("=", 0).trim_prefix("--")] = arg.get_slice("=", 1)
 	get_tree().auto_accept_quit = true
 	process_mode = PROCESS_MODE_ALWAYS
+	if not args.has("stay") and DisplayServer.get_name() != "headless":
+		RenderingServer.render_loop_enabled = false      # nobody looks, and drawing is most of the work; `shot` draws
+		Engine.max_fps = 60
 	api = API.new()
 	api.folder = args.scripts
 	if args.has("size") and DisplayServer.get_name() != "headless":
 		get_window().size = Vector2i(int(args.size.get_slice("x", 0)), int(args.size.get_slice("x", 1)))
-	begin(args.shared, int(args.get("who", "1")), args.get("name", "You"))
+	begin(args.shared, int(args.get("who", "1")), args.get("name", "Robin"))
 	await get_tree().process_frame
 	match args.get("do", "page"):
 		"page": await _page()
@@ -58,14 +62,31 @@ func begin(shared: String, who: int, called: String) -> void:
 	if script == null:
 		return
 	hub = script.new()
-	hub.setup(api)
+	hub.setup(api, companion)
 	if hub is Node:
 		add_child(hub)
+
+
+class Companion:
+	var _listed := {}
+	var _resting := {}
+	var _private := {}
+	var _catchup = null
+	var _asking = null
 
 
 func set_mods(list: Array) -> void:
 	if hub != null and hub.has_method("set_mods"):
 		hub.set_mods(list, "1.3.2")
+
+
+## Nobody may write on a normal lobby or leave anything behind. What a try compares before and after.
+func normal() -> Dictionary:
+	var out := {}
+	for one in [me.link, me.lobby]:
+		for line in one.get_signal_list():
+			out["%s %s" % [one.name, line.name]] = one.get_signal_connection_list(line.name).size()
+	return out
 
 
 func _page() -> void:
@@ -145,6 +166,33 @@ func button(text: String) -> BaseButton:
 	return near
 
 
+## With Esc until the menu with our button is in front. How often it took, or -1.
+func to_menu() -> int:
+	for n in 7:
+		if hub.window.page == "" and button("Modded multiplayer") != null:
+			return n
+		await key(KEY_ESCAPE)
+		await wait(0.1)
+	return -1
+
+
+## The buttons in our strong colour: what somebody new takes for the way on.
+func stands_out() -> Array:
+	return usable().filter(func(one) -> bool:
+		if not one is Button or one.disabled:
+			return false
+		var box = one.get_theme_stylebox("normal")
+		return box is StyleBoxFlat and box.bg_color.a > 0.9 and box.bg_color.v > 0.5)
+
+
+## A second copy of the made-up game in a program of its own, on the same made-up Steam.
+func second_copy(what: String, who: int, called: String) -> int:
+	OS.set_environment("HOME", OS.get_user_data_dir().path_join("copy%d" % who))
+	OS.set_environment("XDG_DATA_HOME", OS.get_user_data_dir().path_join("copy%d" % who))
+	return OS.create_process(OS.get_executable_path(), ["--path", ProjectSettings.globalize_path("res://"), "--rendering-driver", "opengl3", "--audio-driver", "Dummy",
+		"--log-file", args.shared.path_join("%s.log" % what), "--", "--scripts=" + args.scripts, "--shared=" + args.shared, "--do=" + what, "--who=%d" % who, "--name=" + called])
+
+
 ## Presses it as a mouse would: where it is on the screen, so that something lying over it is noticed.
 func press(text: String) -> bool:
 	var it := button(text)
@@ -207,8 +255,12 @@ func words() -> String:
 func shot(called: String) -> void:
 	if not args.has("shot") or DisplayServer.get_name() == "headless":
 		return
-	await get_tree().process_frame
+	var drew := RenderingServer.render_loop_enabled
+	RenderingServer.render_loop_enabled = true
+	for n in 3:
+		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+	RenderingServer.render_loop_enabled = drew
 	get_viewport().get_texture().get_image().save_png(args.shot.path_join(called + ".png"))
 
 
