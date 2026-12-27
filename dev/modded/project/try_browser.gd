@@ -2,7 +2,7 @@ extends RefCounted
 # Tries the list of modded lobbies (lobby/modded/browser*.gd) with a Steam that answers when the try says so, which the
 # shared one doesn't. Whatever needs more than the list is tried elsewhere.
 
-const ALL := 52
+const ALL := 54
 
 var done := 0
 var _t: Node
@@ -418,6 +418,15 @@ func _page() -> void:
 
 	_check("mods that can't be named are only counted", page._mods_word({"mods": [], "more": 200, "count": 200}) == "200 mods")
 
+	var half: Dictionary = _lobby("Half a list", "Glitch")
+	var entries: Array = JSON.parse_string(half.mm_mods)
+	half.mm_mods = JSON.stringify(entries + ["x"])
+	half.mm_n = "2"
+	link.lobbies = {31: half, 32: _lobby("No list", "Glitch", {"mm_mods": "[\"x\"]", "mm_n": "1"})}
+	await _again()
+	_check("an entry that makes no sense counts as a mod without a name", page._row_of(31).mods.size() == 1 and page._row_of(31).more == 1)
+	page._choose(32)
+	_check("a list with nothing but such entries isn't told as none", page._side_box.get_children().any(func(c): return c is Label and "can't be read" in c.text))
 	# As many as there can be, with texts meant to hurt.
 	link.lobbies = {}
 	for i in 140:

@@ -600,7 +600,7 @@ func _side_mods(r: Dictionary, same_lobby: bool) -> void:
 		_side_box.add_child(_look.paragraph("This lobby was made with a newer version of Defilade Mod Management, so its list can't be read." if r.newer
 			else "The list of mods can't be read.", 4, 14, _look.WARN))
 		return
-	if r.mods.is_empty() and r.more == 0 and (r.count > 0 or int(r.found.get("bad", 0)) > 0):
+	if r.mods.is_empty() and int(r.found.get("bad", 0)) > 0:
 		_side_box.add_child(_look.paragraph("The host lists mods, but the list can't be read.", 4, 14, _look.WARN))
 		return
 	if r.mods.is_empty() and r.more == 0:
