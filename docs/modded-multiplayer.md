@@ -46,3 +46,11 @@ Mods that a player keeps to themselves are never in it, so no text may say that 
 ## Pages and panels
 
 A page is a Control with `setup(hub)`, `opened(arg)`, `closed()`, `refresh()`, `title()`, `foot()` and `back()`. A panel has the first four. `refresh` comes at most once a frame and may not take away focus or text. `foot` gives the buttons: `{"text", "press", "main", "off"}`, where `off` says why it can't be pressed. A page whose main button matters more than the first thing in it can have `wants_foot() -> true`, and the focus begins there. News at the foot goes when a page opens, so say it after `go`.
+
+## Trying it
+
+`dev/modded/run.sh <Godot>` plays all tries on a made-up game with a made-up Steam: each page, the whole way from the menu to a rematch, two copies, a friend without the manager, only the keyboard, broken lobbies. Behind it a part of a try's name runs only that, and `pictures <folder> [page]` draws every page in two sizes. Look at those after a change to a page. GitHub's checks don't run it, so run it before each pull request.
+
+`dev/first/run.sh` begins some of its ways in the list, with the manager's real window. `dev/lobby/run.sh` has the question about mods with the real DefiladeSE.
+
+The made-up game only has the game's names, written anew. That a name still does what we think can only be seen in the real game.
