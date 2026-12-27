@@ -93,7 +93,7 @@ function ask(text, yes, other = "") {
 
 const keyOf = (mod) => ({ root: mod.root, entry: mod.entry, active_folder: mod.active_folder });
 const sameKey = (a, b) => a.root === b.root && a.entry === b.entry && a.active_folder === b.active_folder;
-const nameOf = (id) => view.mods.find((m) => m.id === id)?.name ?? id;
+const nameOf = (id) => view.mods.find((m) => m.id === id)?.name ?? (id === BOX ? "The Scenario Box" : id);
 const loadable = () => view.mods.filter((m) => !m.problem);
 
 const placeOf = (mod) => `${mod.root}/${mod.entry}`;
@@ -815,6 +815,9 @@ async function install(picks, expected = () => false) {
   const added = view.mods.filter((m) => !m.problem && !m.enabled && !before.has(placeOf(m)));
   if (picks.some((p) => p.id === "DefiladeSE") && !$("message").classList.contains("error"))
     say(`${$("message-text").textContent}. It loads your mods, so it isn't in the list with them. Its version and switches are under Options.`);
+  const brings = added.filter((m) => m.addon);
+  if (brings.length && brings.length === added.length && !$("message").classList.contains("error"))
+    say(`${$("message-text").textContent}. ${addsScenarios(brings)}`);
   if (!added.length) return done;
   if (view.running) {
     if (!$("message").classList.contains("error"))
@@ -1489,7 +1492,7 @@ function drawDetails() {
   const unpublished = !mod.source && view.developer?.mods.includes(mod.id);
   if (!mod.problem && !unpublished) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
-  body.append(tagSection(mod), checkSection(mod));
+  body.append(addonSection(mod), tagSection(mod), checkSection(mod));
 
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");
@@ -1684,7 +1687,7 @@ function need(id, start) {
     return { text: `${start} ${other.name}, which is off.`, action: on };
   }
   const wanted = gone().find((g) => g.id === id);
-  const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : findOnNexus(id)), "Find it");
+  const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : findOnNexus(nameOf(id))), "Find it");
   return { text: `${start} ${wanted?.name ?? nameOf(id)}, which ${!other ? "isn't installed" : other.may_load ? "can't be read" : "won't load"}.`, action: page };
 }
 

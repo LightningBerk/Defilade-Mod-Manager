@@ -11,7 +11,7 @@ use crate::{
     keys, leftovers, live, names,
     nexus::Source,
     order::{self, Key},
-    pages, snapshots,
+    pages, scenarios, snapshots,
     text::{one_line, paragraphs},
     write_json, Result,
 };
@@ -239,6 +239,8 @@ pub struct Mod {
     pub source: Option<Source>,
     /// It has a page of its own for the manager to show.
     pub page: bool,
+    /// Set if it brings scenarios for The Scenario Box.
+    pub addon: Option<scenarios::Addon>,
 }
 
 /// The installed copy of a mod that counts: the one that is on, if there are several.
@@ -275,6 +277,7 @@ pub fn list(game: &Game) -> Vec<Mod> {
         m.missing
             .retain(|d| !d.eq_ignore_ascii_case(EXTENDER_FOLDER) && !active.contains(d));
     }
+    scenarios::compare_with_box(&mut found);
     order::sort(found)
 }
 
@@ -340,6 +343,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             may_load,
             source,
             page: pages::has(&path),
+            addon: scenarios::addon(&path),
             entry,
         });
     }

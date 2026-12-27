@@ -1,11 +1,11 @@
-// Tags beside the names of mods: how a mod is limited online and in solo battles. The program
+// Tags beside the names of mods: scenarios for The Scenario Box, and how a mod is limited online and in solo battles. The program
 // sends them, texts included. A dashed one means that nobody has said.
 
 let tags = new Map(); // By the mod's place in the list.
 let tipFor = ""; // Which tag's explanation is open.
 
 const tagsOf = (mod) => tags.get(placeOf(mod)) ?? [];
-const TAG_ICONS = { online: "globe", battle: "process" };
+const TAG_ICONS = { addon: "box", online: "globe", battle: "process" };
 const tagIcon = (tag) => icon(TAG_ICONS[tag.about] ?? "info");
 const tagClass = (tag) => `${tag.about in TAG_ICONS ? tag.about : ""} ${tag.sure ? "" : "unsure"}`;
 const tagId = (mod, tag) => `tag ${tag.about} ${placeOf(mod)}`;
@@ -44,8 +44,10 @@ function tagButtons(mod) {
 }
 
 function tagSection(mod) {
-  if (!tagsOf(mod).length) return "";
-  return el("section", "", el("h3", "", "How it runs"), ...tagsOf(mod).map((tag) => {
+  // What it adds has a section of its own (addonSection).
+  const about = tagsOf(mod).filter((t) => t.about !== "addon");
+  if (!about.length) return "";
+  return el("section", "", el("h3", "", "How it runs"), ...about.map((tag) => {
     const label = tag.label.toLowerCase();
     const others = view.mods.filter((m) => hasTag(m, label)).length;
     const same = others > 1 && button(`same ${tag.about}`, "link", () => {
