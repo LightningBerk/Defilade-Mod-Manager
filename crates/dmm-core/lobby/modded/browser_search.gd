@@ -154,7 +154,8 @@ func _row(link, id: int) -> Dictionary:
 	var mods := _mods(id, get)
 	seen.found = mods
 	if mods.get("ok", false):
-		seen.merge({"mods": mods.mods, "more": mods.get("more", 0), "count": mods.get("count", 0), "loader": mods.get("loader", "")})
+		# Entries that make no sense are left out there. They count as mods that aren't named, or a lobby would seem to need less than it does.
+		seen.merge({"mods": mods.mods, "more": maxi(mods.get("more", 0), mods.get("count", 0) - mods.mods.size()), "count": mods.get("count", 0), "loader": mods.get("loader", "")})
 	elif mods.has("count"):
 		seen.count = mods.count
 	return _rules.row(id, texts, seen)
