@@ -98,6 +98,7 @@ class Window {
   }
   async press(text, seconds = 20) {
     const found = await until(() => this.run(`const top = [...document.querySelectorAll("dialog[open]")].pop() ?? document;
+      if (document.body.inert) return null; // Busy for a moment, and it takes no clicks then.
       return [...top.querySelectorAll("button")].find((b) => b.checkVisibility() && !b.disabled && b.innerText.trim().startsWith(arguments[0])) ?? null`, text).catch(redrawn), seconds);
     if (!found) return false;
     if (await this.ask(`/element/${Object.values(found)[0]}/click`, {}).catch(redrawn) === false) return this.press(text, seconds);
@@ -534,7 +535,7 @@ const ways = {
     const bar = () => manager.run(`const bar = document.getElementById("lobby-back"); return bar.checkVisibility() ? bar.innerText : ""`);
     await enter(all);
     check("the way to the missing mod", await screen.press("GET MISSING MODS"));
-    await until(async () => (await manager.text()).includes("Heavy Rain"));
+    check("the manager shows the list", await until(async () => (await manager.text()).includes("Heavy Rain")), await why(all));
     await manager.drop([all.download("rain", 77)]);
     check("a restart is offered", await manager.press("Restart into the lobby", 15), await manager.text());
     const back = async () => (await manager.text("#message")).includes("You're back in the lobby.");
