@@ -85,6 +85,7 @@ var _many_wild := false
 var _shown := {}                     # piece -> what it showed last, so that only what changed is built
 var _phase := ""
 var _built := false
+var _fitting_soon := false
 
 var _why: Label
 var _shot: Control
@@ -102,7 +103,8 @@ var _body: VBoxContainer
 var _tip: Label
 var _sides: BoxContainer
 var _left: Control
-var _wide := 300.0
+var _wide := 300.0                   # of the picture on the left
+var _tile := 166.0                   # of a map to compare, three in a row
 
 
 # ---------------------------------------------------------------- what the room calls
@@ -227,10 +229,10 @@ static func _first_big(text: String) -> String:
 	return text.left(1).to_upper() + text.substr(1).to_lower()
 
 
-func _summary(s) -> String:
+func _summary(s, far := true) -> String:
 	if s.urban:
 		return String(s.summary()).replace(" · ", ", ")
-	var out := PackedStringArray([["Winter", "Autumn", "Desert"][clampi(s.biome, 0, 2)], _km(s)])
+	var out := PackedStringArray([["Winter", "Autumn", "Desert"][clampi(s.biome, 0, 2)]] + ([_km(s)] if far else []))
 	for one in [["cities", "city", "cities"], ["industrial", "industrial town", "industrial towns"], ["towns", "town", "towns"],
 			["rivers", "river", "rivers"]] + ([["lakes", "lake", "lakes"]] if s.autumn_v2 else []):
 		var n: int = s.get(one[0])
@@ -628,7 +630,13 @@ func _build() -> void:
 	_code = look.field("W2-1C4T-R1H1W1-F-4ZK2", 200)
 	_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_code.select_all_on_focus = true
-	_code.add_theme_stylebox_override("read_only", look.box(Color(1, 1, 1, 0.03), 14, 11))
+	_code.add_theme_stylebox_override("read_only", look.box(Color(1, 1, 1, 0.03), 9, 10))
+	for state in ["normal", "focus"]:
+		var style: StyleBox = _code.get_theme_stylebox(state).duplicate()
+		style.content_margin_left = 9
+		style.content_margin_right = 6
+		_code.add_theme_stylebox_override(state, style)
+	_code.add_theme_font_size_override("font_size", 14)
 	_code.add_theme_color_override("font_uneditable_color", look.INK)
 	_code.text_submitted.connect(func(_t): _use_typed())
 	_code.text_changed.connect(func(_t): _show_use())
@@ -666,9 +674,16 @@ func _fit() -> void:
 	var wide := size.x - 20.0 if _sides.vertical else clampf(size.x * 0.36, 230.0, 400.0)
 	_left.custom_minimum_size.x = wide
 	_wide = minf(wide, 400.0)
+	var beside := size.x - 20.0 - (0.0 if _sides.vertical else wide + 22.0)
+	_tile = clampf(floorf((beside - 18.0) / 3.0), 118.0, 230.0)
 	_shot.fit(_wide)
-	if _name.text != "" and is_instance_valid(_lb):
-		_show_left()
+	# Not at once: a window that is being pulled larger says so in every frame
+	if _name.text != "" and not _fitting_soon:
+		_fitting_soon = true
+		(func():
+			_fitting_soon = false
+			if is_visible_in_tree():
+				refresh()).call_deferred()
 
 
 func _button(text: String, press: Callable, tip: String) -> Button:
@@ -814,7 +829,7 @@ func _show_land() -> void:
 	var s = _want()
 	var kind := _kind()
 	var can := _can()
-	var ask: Array = [_tab, kind, can, _shut(), book.recipe(s.code()) if s != null else "", String(_lb.map_word()), _small_only()]
+	var ask: Array = [_tab, _tile, kind, can, _shut(), book.recipe(s.code()) if s != null else "", String(_lb.map_word()), _small_only()]
 	if kind == "skirmish":
 		ask += [game.rts_lobby.ground(_lb), game.rts_lobby.size(_lb)]
 	var extra := []
@@ -860,6 +875,7 @@ func _add_grounds(kind: String) -> void:
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 8)
 	flow.add_theme_constant_override("v_separation", 8)
+	var wide := clampf(_tile, 100.0, 134.0)
 	var list: Array = game.lobby_games.fronts_of(_lb) if kind == "front" else game.rts_lobby.grounds()
 	for g in list:
 		var on: bool = String(_lb.map_word()) == g if kind == "front" else game.rts_lobby.ground(_lb) == g
@@ -868,7 +884,7 @@ func _add_grounds(kind: String) -> void:
 		var made: bool = g == String(game.lobby_games.MAP_DOOR.WORD) if kind == "front" else g == game.sandbox_ground.Ground.GENERATED
 		var word := "Map generator" if made else _said(g if kind == "front" else String(game.sandbox_ground.NAME[g]))
 		var tile := _pick("", on, _choose_ground.bind(g))
-		tile.custom_minimum_size = Vector2(132, 92)
+		tile.custom_minimum_size = Vector2(wide, wide * 0.7)
 		tile.set_meta("key", "map:%s" % g)
 		tile.disabled = not on and not _can()
 		_tip_for(tile, "A new map every time, with the land you choose." if made else String(game.sandbox_ground.NOTE[g]) if kind == "skirmish" else word)
@@ -878,7 +894,7 @@ func _add_grounds(kind: String) -> void:
 		inside.add_theme_constant_override("separation", 2)
 		tile.add_child(inside)
 		var shot := Shot.new()
-		shot.fit(122, 60)
+		shot.fit(wide - 10, wide * 0.7 - 30)
 		inside.add_child(shot)
 		if made:
 			shot.draw_dice(hub.look.SOFT)
@@ -948,7 +964,7 @@ func _show_many() -> void:
 	if s == null:
 		return
 	var ready := _many.filter(func(m): return m.code != "").size()
-	if not _changed("body", [_tab, _can(), _there(), _many_from == book.recipe(s.code()), _many.map(func(m): return [m.code, m.settings.seed])]):
+	if not _changed("body", [_tab, _tile, _can(), _there(), _many_from == book.recipe(s.code()), _many.map(func(m): return [m.code, m.settings.seed])]):
 		return
 	var had := _focused(_body)
 	_empty(_body)
@@ -972,7 +988,7 @@ func _show_many() -> void:
 	_body.add_child(grid)
 	for n in _many.size():
 		var m: Dictionary = _many[n]
-		grid.add_child(_map_tile(m.code, "many:%d" % n, _summary(m.settings) if _many_wild else "", m))
+		grid.add_child(_map_tile(m.code, "many:%d" % n, _summary(m.settings, false) if _many_wild else "", m))
 	_focus(_body, had)
 
 
@@ -982,21 +998,21 @@ func _map_tile(code: String, key: String, line: String, makes = null, own_name :
 	var tile := _pick("", there, _take.bind(code))
 	tile.set_meta("key", key)
 	tile.disabled = code == "" or not _can()
-	tile.custom_minimum_size = Vector2(166, 200 if line != "" else 184)
+	tile.custom_minimum_size = Vector2(_tile, _tile + (48 if line != "" else 18))
 	var inside := VBoxContainer.new()
 	inside.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
 	inside.add_theme_constant_override("separation", 1)
 	inside.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(inside)
 	var shot := Shot.new()
-	shot.fit(154)
+	shot.fit(_tile - 12)
 	inside.add_child(shot)
 	var name = hub.look.label(own_name, 13, hub.look.INK)
-	var detail = hub.look.label(line, 11, hub.look.SOFT)
+	var detail = hub.look.paragraph(line, 2, 11, hub.look.SOFT)
 	for l in [name, detail]:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		l.custom_minimum_size.x = 154
+		l.custom_minimum_size.x = _tile - 12
 		inside.add_child(l)
 	detail.visible = line != ""
 	_tip_for(tile, "%s. %s" % [code, line if line != "" else "Press to take this map"] if code != "" else "")
@@ -1016,7 +1032,7 @@ func _map_tile(code: String, key: String, line: String, makes = null, own_name :
 # ---- saved and played
 
 func _show_kept() -> void:
-	if not _changed("body", [_tab, _can(), _kind(), _small_only(), _there(), book.kept, book.played]):
+	if not _changed("body", [_tab, _tile, _can(), _kind(), _small_only(), _there(), book.kept, book.played]):
 		return
 	var had := _focused(_body)
 	_empty(_body)
