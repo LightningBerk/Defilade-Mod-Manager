@@ -2,7 +2,7 @@ extends RefCounted
 # Tries the list of modded lobbies (lobby/modded/browser*.gd) with a Steam that answers when the try says so, which the
 # shared one doesn't. Whatever needs more than the list is tried elsewhere.
 
-const ALL := 44
+const ALL := 51
 
 var done := 0
 var _t: Node
@@ -248,6 +248,15 @@ func _key(code: Key) -> void:
 	await _wait(2)
 
 
+func _type(letter: String) -> void:
+	var e := InputEventKey.new()
+	e.keycode = OS.find_keycode_from_string(letter.to_upper())
+	e.unicode = letter.unicode_at(0)
+	e.pressed = true
+	root.push_input(e, true)
+	await _wait(3)
+
+
 func _middle(c: Control) -> Vector2:
 	return c.get_global_rect().get_center()
 
@@ -276,6 +285,7 @@ func _page() -> void:
 	link.slow = false
 	await _again()
 	_check("an empty list says what to do", "No modded lobbies" in page._empty.get_node("Head").text)
+	_check("and it has the focus", root.gui_get_focus_owner() == hub.window._foot.get_children().filter(func(b): return b is Button)[2])
 	_check("then hosting is the button that stands out", page.foot()[1].main and not page.foot()[2].main and page.foot()[2].off != "")
 	await _shot("2-none")
 
@@ -296,7 +306,25 @@ func _page() -> void:
 		print(_titles())
 	_check("lobbies that are open are shown, the best first", _titles() == ["Friday night, no rush", "Old Tom's lobby", "Winter war", "Everything at once, please bring patienc", "Damaged list", "Clan practice"])
 	_check("it says how many are hidden", "3 hidden" in page._count.text and page._all.visible)
-	_check("nothing is chosen by itself", page._chosen == 0)
+	_check("the best one is chosen, so that Join stands out", page._chosen == 11 and page.foot()[2].main and not page.foot()[1].main)
+	_check("but the focus stays where it is when lobbies come later", hub.window._foot.is_ancestor_of(root.gui_get_focus_owner()))
+	link.lobbies.erase(11)
+	await _again()
+	_check("when it goes, no other takes its place", page._chosen == 0 and not page.foot()[1].main)
+	link.lobbies[11] = _lobby("Friday night, no rush", "Marla", {"people": 3})
+	hub.window.close()
+	hub.window.go("browser")
+	await _wait(6)
+	_check("opened with lobbies there, the best one is chosen and has the focus", page._chosen == 11 and page._lines[11].has_focus())
+	await _type("v")
+	_check("whoever just types searches", page._field.has_focus() and page._field.text == "v" and _titles() == ["Everything at once, please bring patienc"])
+	await _key(KEY_ESCAPE)
+	_check("Esc empties the field first", page._field.text == "" and hub.window.page == "browser" and _titles().size() == 6)
+	await _key(KEY_ESCAPE)
+	_check("and then leaves the page", hub.window.page == "")
+	page._typing = 0.0
+	hub.window.go("browser")
+	await _wait(6)
 	await _shot("3-list")
 	await _click(_middle(page._lines[14]))
 	_check("a click chooses", page._chosen == 14 and page._lines[14].button_pressed and hub.window.page == "browser")

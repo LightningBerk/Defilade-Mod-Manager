@@ -30,6 +30,7 @@ var _rows: Array = []                # all lobbies
 var _shown: Array = []
 var _lines := {}                     # lobby -> its line in the list
 var _chosen := 0
+var _picked := false                 # a lobby was chosen, or the player searched, since the page was opened
 var _watched := 0                    # the lobby that the page before joining is about
 var _open := false
 var _ever := false                   # an answer has come since the page was opened
@@ -83,6 +84,7 @@ func opened(_arg = null) -> void:
 	_watched = 0
 	_search.stop()
 	_ever = false
+	_picked = false
 	_trouble = ""
 	_field.text = _rules.typed
 	_look_now()
@@ -123,7 +125,7 @@ func foot() -> Array:
 	var r := _row_of(_chosen)
 	return [
 		{"text": "Refresh", "press": _look_now, "main": false, "off": ""},
-		{"text": "Host a lobby", "press": func(): _hub.window.go("create"), "main": r.is_empty(), "off": ""},
+		{"text": "Host a lobby", "press": func(): _hub.window.go("create"), "main": _shown.is_empty(), "off": ""},
 		{"text": "Join", "press": _join, "main": not r.is_empty(), "off": _rules.barred(r) if not r.is_empty() else "Choose a lobby first."},
 	]
 
@@ -154,10 +156,25 @@ func _on_found(rows: Array) -> void:
 	if not _open:
 		_tell_watcher(rows)
 		return
+	var first := not _ever
 	_ever = true
 	_trouble = ""
 	_rows = rows
-	_fill()
+	# Nobody has aimed at a line yet when the page was only just opened, so the order from the last time doesn't count.
+	_fill(first)
+	_choose_best(first)
+
+
+# Whoever comes here to play should only have to press what stands out, and not open one more lobby where nobody is. So
+# the best lobby is chosen for them, once: if it goes away, no other takes its place, or Join would lead somewhere else
+# than it did a moment ago.
+func _choose_best(first: bool) -> void:
+	if _picked or _chosen != 0 or _shown.is_empty() or _rules.barred(_shown[0]) != "":
+		return
+	_choose(_shown[0].id)
+	# Later the player may be about to press something else.
+	if first and _lines.has(_chosen) and _field.text == "":
+		_lines[_chosen].grab_focus()
 
 
 func _on_failed(why: String) -> void:
@@ -214,6 +231,7 @@ func _join() -> void:
 
 func _on_typed(text: String) -> void:
 	_typing = 1.0
+	_picked = true
 	_rules.typed = text
 	_fill(true)
 
@@ -224,6 +242,7 @@ func _tick(name: String) -> void:
 
 
 func _changed_filters() -> void:
+	_picked = true
 	_keep()
 	_fill(true)
 
@@ -337,7 +356,7 @@ func _say_count() -> void:
 	elif _search.searching and not _ever:
 		text = "Looking for lobbies ..."
 	elif _trouble != "" and not _rows.is_empty():
-		text = _trouble
+		text = _trouble + " This list may be out of date."
 	elif not _rows.is_empty():
 		text = _many(_shown.size(), "lobby", "lobbies") + (", %d hidden by your filters" % hidden if hidden > 0 else "")
 		if _rows.size() >= _rules.MOST:
@@ -422,7 +441,7 @@ func _two(cells: Control, name_: String, grows: float) -> void:
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cell.size_flags_stretch_ratio = grows
 	cell.custom_minimum_size.x = _look.px(COLUMNS.get(name_, 0.0))
-	for part in [["Upper", 15, _look.INK, 560], ["Lower", 12, _look.FAINT, 450]]:
+	for part in [["Upper", 15, _look.INK, 560], ["Lower", 14, _look.FAINT, 450]]:
 		var l: Label = _look.label("", part[1], part[2], part[3])
 		l.name = part[0]
 		l.clip_text = true
@@ -478,7 +497,7 @@ func _fit_words(r: Dictionary) -> Array:
 
 # The names, because that is what people look for. A list that can't be read may still say how long it is.
 func _mods_word(r: Dictionary) -> String:
-	if not r.mods is Array:
+	if not r.mods is Array or (r.mods.is_empty() and r.more == 0):
 		return _many(r.count, "mod", "mods") if r.count > 0 else ""
 	var names: Array = r.mods.slice(0, NAMED).map(func(m): return m.name if m.name != "" else m.id)
 	var rest: int = r.mods.size() - names.size() + r.more
@@ -487,6 +506,7 @@ func _mods_word(r: Dictionary) -> String:
 
 
 func _choose(id: int) -> void:
+	_picked = true
 	if _chosen != id:
 		_chosen = id
 		for other in _lines:
@@ -578,6 +598,9 @@ func _side_mods(r: Dictionary, same_lobby: bool) -> void:
 		_side_box.add_child(_look.paragraph("This lobby was made with a newer version of Defilade Mod Management, so its list can't be read." if r.newer
 			else "The list of mods can't be read.", 4, 14, _look.WARN))
 		return
+	if r.mods.is_empty() and r.more == 0 and (r.count > 0 or int(r.found.get("bad", 0)) > 0):
+		_side_box.add_child(_look.paragraph("The host lists mods, but the list can't be read.", 4, 14, _look.WARN))
+		return
 	if r.mods.is_empty() and r.more == 0:
 		_side_box.add_child(_look.paragraph("None.", 1, 14, _look.FAINT))
 		return
@@ -597,6 +620,7 @@ func _build() -> void:
 	var all: VBoxContainer = _look.column(8)
 	all.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# The window cuts a page off at its edge, and with it half of the thin line around the panes.
+	all.offset_left = 2
 	all.offset_right = -2
 	all.offset_bottom = -2
 	add_child(all)
@@ -606,6 +630,11 @@ func _build() -> void:
 	_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_field.text_changed.connect(_on_typed)
 	_field.text_submitted.connect(func(_t): _focus_list())
+	# The field keeps Esc to itself otherwise. The first one empties it, the next one leaves the page.
+	_field.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			_field.accept_event()
+			_hub.window.back())
 	top.add_child(_field)
 	_games = _small("Game:  all")
 	_games.pressed.connect(_step_game)
@@ -776,10 +805,11 @@ func _fit() -> void:
 # --- Keys ----------------------------------------------------------------------------------------------
 
 func _focus_first() -> void:
-	if not _lines.is_empty():
+	if _lines.has(_chosen):
 		_focus_list()
-	else:
-		_field.grab_focus()
+	elif _shown.is_empty():
+		# Once the window has drawn its foot. What was there the last time may be gone, so nothing of it is chosen.
+		_hub.window.focus_main.call_deferred()
 
 
 func _focus_list() -> void:
@@ -799,5 +829,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_field.grab_focus()
 			_field.select_all()
 		_:
-			return
+			# Whoever just types means the search, also when a lobby has the focus.
+			if event.unicode <= 32 or event.is_command_or_control_pressed() or event.alt_pressed:
+				return
+			_field.edit()
+			_field.caret_column = _field.text.length()
+			_field.insert_text_at_caret(char(event.unicode))
+			_on_typed(_field.text)
 	get_viewport().set_input_as_handled()

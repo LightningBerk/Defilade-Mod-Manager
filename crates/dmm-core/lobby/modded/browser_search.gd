@@ -20,7 +20,7 @@ const NEEDS := {
 # Only for more to tell. The list works without them.
 const NICE := {"core/lobby_door.gd": ["listed_lock", "listed_out"], "core/steam_link.gd": ["answers_lost"]}
 const CHANGED := "This version of Defilade changed how lobbies are found, so there is no list until Modded Multiplayer is updated."
-const NO_ANSWER := "Steam didn't answer. The list may be out of date."
+const NO_ANSWER := "Steam didn't answer. Refresh to try again."
 const BUDGET_US := 2000              # reading takes at most so long in a frame
 const FIRST_US := 8000               # and so long while there is no list to look at yet
 
