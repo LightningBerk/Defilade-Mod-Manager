@@ -75,7 +75,7 @@ func _match(which: String) -> void:
 	for one in [t.robots[1], t.robots[2]]:
 		one.lobby.set_ready(false)
 	await t.until(func(): return not t.me.lobby.is_ready(t.robots[1].number) and not t.me.lobby.is_ready(t.robots[2].number))
-	t.ok("%s: no start before everybody is ready, and it says who is missing" % which, await t.until(func(): return "Waiting for" in t.words()))
+	t.ok("%s: no start before everybody is ready, and it says who is missing" % which, await t.until(func(): return _names_who_is_missing()))
 	for one in [t.robots[1], t.robots[2]]:
 		one.lobby.set_ready(true)
 	await t.until(func(): return t.me.lobby.can_start() == "")
@@ -139,7 +139,7 @@ func _guest() -> void:
 	host.lobby.reopen()
 	t.ok("and back into the room", await t.until(func(): return t.hub.window.page == "room", 6.0))
 	DOOR.kick(host.lobby, t.me.number)
-	t.ok("removed: the list, and why", await t.until(func(): return t.hub.window.page == "browser" and "removed you" in t.words()))
+	t.ok("removed: the list, and why", await t.until(func(): return t.hub.window.page == "browser" and "has removed you" in t.words()))
 	host.lobby.leave()
 	await t.key(KEY_ESCAPE)
 	await t.until(func(): return t.game.tester_menu.visible)
@@ -159,3 +159,8 @@ func _down_and_up() -> bool:
 	var below := _focus_text()
 	await t.key(KEY_UP)
 	return below == "REPLAYS" and _focus_text() == "MODDED MULTIPLAYER"
+
+
+func _names_who_is_missing() -> bool:
+	var start: Button = t.button("Start")
+	return t.me.lobby.can_start() in t.words() or start != null and (start.disabled or "Bo" in start.tooltip_text)

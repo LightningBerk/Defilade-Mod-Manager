@@ -51,7 +51,7 @@ func run(main: Node) -> void:
 	t.hub.line.open({"title": "x", "public": true, "password": "", "words": {}})
 	await t.until(func(): return not t.hub.line.busy())
 	await t.wait(0.1)
-	t.ok("Steam opens no lobby: it says so, and trying again is possible", "couldn't open" in t.words().to_lower() or "could not open" in t.words().to_lower(), t.words().right(200))
+	t.ok("Steam opens no lobby: it says so, and trying again is possible", t.me.lobby.status != "" and t.me.lobby.status in t.words(), t.words().right(200))
 	steam.faults = {}
 	t.hub.line.open({"title": "[b]x\u202e\n".repeat(30), "public": true, "password": "p", "words": {}})
 	t.ok("then it works", await t.until(func(): return t.hub.window.page == "room"))

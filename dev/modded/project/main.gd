@@ -26,6 +26,9 @@ func _ready() -> void:
 		args[arg.get_slice("=", 0).trim_prefix("--")] = arg.get_slice("=", 1)
 	get_tree().auto_accept_quit = true
 	process_mode = PROCESS_MODE_ALWAYS
+	if not args.has("stay") and DisplayServer.get_name() != "headless":
+		RenderingServer.render_loop_enabled = false      # nobody looks, and drawing is most of the work; `shot` draws
+		Engine.max_fps = 60
 	api = API.new()
 	api.folder = args.scripts
 	if args.has("size") and DisplayServer.get_name() != "headless":
@@ -223,8 +226,12 @@ func words() -> String:
 func shot(called: String) -> void:
 	if not args.has("shot") or DisplayServer.get_name() == "headless":
 		return
-	await get_tree().process_frame
+	var drew := RenderingServer.render_loop_enabled
+	RenderingServer.render_loop_enabled = true
+	for n in 3:
+		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+	RenderingServer.render_loop_enabled = drew
 	get_viewport().get_texture().get_image().save_png(args.shot.path_join(called + ".png"))
 
 
