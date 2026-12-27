@@ -12,7 +12,14 @@ extends VBoxContainer
 const PAGE := "https://www.nexusmods.com/defilade/mods/%d"
 const FIRST := 30                    # so many rows are built at once. The rest comes with a press
 const NARROW := 420.0                 # below this a row has two lines, or no name would fit
-const TODO := ["missing", "other", "off"]     # in this order
+const TODO := ["missing", "other", "off"]
+# What stands above the mods of each state, in this order.
+const TITLES := {
+	"missing": "To get", "other": "Other version", "off": "To turn on", "same": "You have these", "free": "Nothing to do for these",
+	"extra": "Only on your PC",
+}
+const NEEDED := "You would need these too"
+const NOT_NEEDED := "Others don't need these"
 const STATES := {
 	"missing": "You don't have it", "other": "Yours is different", "off": "Turned off here", "same": "You have it",
 	"extra": "",
@@ -61,38 +68,22 @@ func start_over() -> void:
 	_all = false
 
 
-## [{title, rows: [{mod, state, have}]}]: what a player has to do something about comes first. Without a
-## comparison, what everybody needs.
+## [{title, rows: [{mod, state, have}]}]: what a player has to do something about comes first, counted and called
+## as in compare.gd's `word`. Without a comparison, what everybody needs. Mods stay in their load order.
 static func groups(found: Dictionary, compared: Dictionary) -> Array:
-	var need: Array = []
-	var fine: Array = []
-	var rest: Array = []
-	var extra: Array = []
+	var sorted := {}
+	for title in TITLES.values() + [NEEDED, NOT_NEEDED]:
+		sorted[title] = []
 	if compared.get("rows") is Array:
 		for row in compared.rows:
-			if row.state in TODO:
-				need.append(row)
-			elif row.state == "extra":
-				extra.append(row)
-			elif row.state == "same":
-				fine.append(row)
-			else:
-				rest.append(row)
-		# Not sort_custom: that mixes up the load order of those with the same state.
-		var sorted := []
-		for state in TODO:
-			sorted.append_array(need.filter(func(row): return row.state == state))
-		need = sorted
+			sorted[TITLES.get(row.state, TITLES.free)].append(row)
 	else:
 		for m in found.get("mods", []):
-			(need if m.kind in ["everyone", ""] else rest).append({"mod": m, "state": "", "have": {}})
-	var titles := ["To sort out before you play", "You have these", "Nothing to do for these", "Only on your PC"] if compared.get("rows") is Array \
-		else ["You would need these too", "", "Others don't need these", ""]
+			sorted[NEEDED if m.kind in ["everyone", ""] else NOT_NEEDED].append({"mod": m, "state": "", "have": {}})
 	var out := []
-	for n in 4:
-		var rows: Array = [need, fine, rest, extra][n]
-		if not rows.is_empty():
-			out.append({"title": titles[n], "rows": rows})
+	for title in sorted:
+		if not sorted[title].is_empty():
+			out.append({"title": title, "rows": sorted[title]})
 	return out
 
 
