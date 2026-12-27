@@ -40,6 +40,7 @@ func setup(hub) -> void:
 	all.add_child(_say)
 	_next_step = look.paragraph("", 4, 15, look.ACCENT)
 	all.add_child(_next_step)
+	all.add_child(look.gap(2))
 	var scroll: ScrollContainer = look.scroll()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	all.add_child(scroll)
@@ -209,6 +210,13 @@ func _facts() -> String:
 	return "  ·  ".join(out)
 
 
+# Whether `mine` is a DefiladeSE from before `theirs`. Not if either can't be read.
+func _is_older(mine: String, theirs: Variant) -> bool:
+	var a: Array = _hub.consent_rules._version(mine)
+	var b: Array = _hub.consent_rules._version(str(theirs))
+	return not a.is_empty() and not b.is_empty() and a < b
+
+
 # What happens if they join as things are now. The two kinds of mods come to different ends.
 func _what_it_means() -> String:
 	if _is_gone:
@@ -233,6 +241,8 @@ func _what_it_means() -> String:
 		out.append("You have everything that this lobby needs." if _was_short or not _fit.have.is_empty() else "You need nothing for this lobby.")
 		if _fit.have.any(func(m): return m.asks in [1, 2]):
 			out.append("Inside, everyone is asked whether these mods may be on.")
+	if _fit.rows.any(func(r): return r.state in ["missing", "other", "off", "same"]) and _is_older(_hub.loader, _lobby.get("loader", "")):
+		out.append("Your DefiladeSE is version %s, and the host has %s. Some mods may do less in your game then. Defilade Mod Management shows where to get the new one." % [_hub.loader, _lobby.loader])
 	return " ".join(out)
 
 
