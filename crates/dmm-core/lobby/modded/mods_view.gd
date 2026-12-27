@@ -12,8 +12,7 @@ extends VBoxContainer
 const PAGE := "https://www.nexusmods.com/defilade/mods/%d"
 const FIRST := 30                    # so many rows are built at once. The rest comes with a press
 const NARROW := 420.0                 # below this a row has two lines, or no name would fit
-const ORDER := ["missing", "other", "off", "same", "free"]
-const TODO := ["missing", "other", "off"]
+const TODO := ["missing", "other", "off"]     # in this order
 const STATES := {
 	"missing": "You don't have it", "other": "Yours is different", "off": "Turned off here", "same": "You have it",
 	"extra": "",
@@ -79,7 +78,11 @@ static func groups(found: Dictionary, compared: Dictionary) -> Array:
 				fine.append(row)
 			else:
 				rest.append(row)
-		need.sort_custom(func(a, b): return ORDER.find(a.state) < ORDER.find(b.state))
+		# Not sort_custom: that mixes up the load order of those with the same state.
+		var sorted := []
+		for state in TODO:
+			sorted.append_array(need.filter(func(row): return row.state == state))
+		need = sorted
 	else:
 		for m in found.get("mods", []):
 			(need if m.kind in ["everyone", ""] else rest).append({"mod": m, "state": "", "have": {}})

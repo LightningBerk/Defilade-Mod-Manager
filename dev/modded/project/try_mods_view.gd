@@ -70,6 +70,9 @@ func run(t: Node) -> void:
 	t.ok("then all, and the keys go on from there", await t.click(more) and view._rows.size() == 200 and t.get_viewport().gui_get_focus_owner() == view._rows["m29"])
 	t.ok("still nothing sticks out", view.get_combined_minimum_size().x <= 500)
 
+	var sixty := range(60).map(func(n): return {"mod": many[n], "state": "missing", "have": {}})
+	t.ok("sixty missing ones stay in load order", view.groups({}, {"rows": sixty})[0].rows == sixty)
+
 	# Everything a stranger could write.
 	WORLD.hostile(t.me.steam)
 	var ids := []
