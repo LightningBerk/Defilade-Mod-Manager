@@ -48,7 +48,7 @@ func go(page: String, state: String) -> bool:
 			# The row as the list hands it on. Going there by way of the list belongs to the tries.
 			var id: int = WORLD.put(steam, "Friday night, no rush", WORLD.mods(with[state]), 2, more)
 			steam.requestLobbyData(id)
-			await main.wait(0.3)
+			await main.until(func(): return main.me.link.lobby_data(id, "mm_title") != "")
 			main.open_window("browser")
 			main.hub.window.go("join", main.row_of(id))
 		"room", "settings", "maps":

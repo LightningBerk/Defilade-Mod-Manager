@@ -133,7 +133,7 @@ func row_of(id: int) -> Dictionary:
 	var read := func(key: String) -> String: return me.link.lobby_data(id, key)
 	var about: Dictionary = hub.told.read(read) if hub.told != null and hub.told.has_method("read") else {}
 	return {"id": id, "title": read.call("mm_title"), "host": read.call("host"), "people": me.link.member_count(id), "places": int(read.call("places")), "state": read.call("state"),
-		"locked": read.call("lock") != "", "removed": false, "same_game": true, "build": read.call("build"), "mods": about.mods if about.get("ok") == true else null, "more": about.get("more", 0), "told": about}
+		"locked": read.call("lock") != "", "removed": false, "same_game": true, "build": read.call("build"), "mods": about.mods if about.get("ok") == true else null, "more": maxi(about.get("more", 0), about.get("count", 0) - about.get("mods", []).size()), "told": about}
 
 
 ## All buttons, fields and so on that somebody could use now.

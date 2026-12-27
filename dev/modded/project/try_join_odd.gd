@@ -30,5 +30,10 @@ func run(t: Node) -> void:
 		if page._view.global_position.y > most.end.y - 60:
 			wide.append("no room for the mods: %s" % str(row.get("title")).left(30))
 		t.hub.window.back()
+	var row: Dictionary = rows[0].duplicate()
+	row.merge({"mods": [], "more": 1}, true)
+	t.hub.window.go("join", row)
+	await t.wait(0.1)
+	t.ok("a list in which nothing makes sense is no promise", "can't be read" in t.words() and not "You need nothing" in t.words())
 	t.ok("each can be joined from the page", stuck.is_empty(), str(stuck))
 	t.ok("nothing sticks out", wide.is_empty(), str(wide))

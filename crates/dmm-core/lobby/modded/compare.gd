@@ -74,10 +74,13 @@ static func compare(theirs: Variant, mine: Dictionary, more := 0) -> Dictionary:
 	for id in mine:
 		if mine[id].runs_anyway and not mine[id].private and not there.has(id):
 			sorted.extra.append({"mod": mine[id], "state": "extra", "have": mine[id]})
+	# Mods are on there and not one of them can be named.
+	if theirs.is_empty() and more > 0:
+		return out
 	for state in sorted:
 		out.rows.append_array(sorted[state])
 		out["have" if state == "same" else state] = sorted[state].map(func(r): return r.mod)
-	out.state = "none" if theirs.is_empty() and more == 0 else "get" if not (out.missing.is_empty() and out.other.is_empty()) else "load" if not out.off.is_empty() else "same"
+	out.state = "none" if theirs.is_empty() else "get" if not (out.missing.is_empty() and out.other.is_empty()) else "load" if not out.off.is_empty() else "same"
 	out.word = _word(out)
 	out.speaks = out.state in ["get", "load"] or not out.extra.is_empty() or more > 0
 	return out
