@@ -622,10 +622,6 @@ func _build() -> void:
 	_build_line_looks()
 	var all: VBoxContainer = _look.column(8)
 	all.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# The window cuts a page off at its edge, and with it half of the thin line around the panes.
-	all.offset_left = 2
-	all.offset_right = -2
-	all.offset_bottom = -2
 	add_child(all)
 	var top: HBoxContainer = _look.row(10)
 	all.add_child(top)
