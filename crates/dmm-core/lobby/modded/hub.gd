@@ -240,6 +240,10 @@ func let_go() -> void:
 		var menu := _menu()
 		if menu != null and menu.get("_buttons") is Array:
 			menu.get("_buttons").erase(_button)
+			# Without a focus the arrow keys would do nothing.
+			var above = menu.get("_lobby_btn")
+			if menu.visible and is_instance_valid(above) and above is Button and above.is_visible_in_tree():
+				above.grab_focus()
 		if _button.get_parent() != null:
 			_button.get_parent().remove_child(_button)
 		_button.queue_free()
