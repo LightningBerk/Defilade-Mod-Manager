@@ -22,11 +22,15 @@ const MOST_COUNT := 9999
 const NAME := 60
 const SHORT_NAME := 24
 const FIELDS := 7
+const LARGE := "[\\[,:]\\s*+-?[0-9.]*(?:[0-9]{16}|[0-9.][eE])"
+const QUOTED := "\"(?:[^\"\\\\]++|\\\\.)*+\""
 const ADDRESS := "(?i)://|www\\.|discord\\.|\\bdot\\s?com\\b|[a-z0-9-]\\.(com|net|org|gg|io|ru|cn|me|tv|xyz|info|shop|store|top|site|online|link|app|dev|co|cc|to|ly|gl|be)(?![a-z0-9])"
 
 var rules                            # consent.gd: what a good mod and plain text are
 
 var _address := RegEx.create_from_string(ADDRESS)
+var _large := RegEx.create_from_string(LARGE)
+var _quoted := RegEx.create_from_string(QUOTED)
 
 
 func _init(consent: GDScript) -> void:
@@ -83,7 +87,8 @@ static func _size(entries: Array) -> int:
 
 # --- Reading ----------------------------------------------------------------------------------
 
-## All of a lobby at once. `get_text`: key -> text. The browser uses a Shelf instead, which takes its time.
+## What a lobby says about its mods. `get_text`: key -> text. The worst that fits into a lobby takes about 4 ms, so keep the
+## result while the texts stay the same.
 ##   ok      it says something about its mods in a way that we understand
 ##   newer   it was made with a newer version of this format. Its list isn't read then
 ##   mods    [{id, name, version, print, kind, asks, page, hint}], as consent.gd has them
@@ -93,73 +98,52 @@ static func _size(entries: Array) -> int:
 ##   loader  the version of DefiladeSE there
 ##   by      the Steam number of the player whose mods these are, 0 if it isn't said
 func read(get_text: Callable) -> Dictionary:
-	var reading := Reading.new(self, _texts(get_text))
-	while not reading.step():
-		pass
-	return reading.found
-
-
-static func _texts(get_text: Callable) -> Array:
-	return KEYS.map(func(key): return str(get_text.call(key)))
-
-
-# A lobby that is being read, one mod at a time.
-class Reading:
-	var texts: Array
 	var found := {"ok": false, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0}
-	var _told
-	var _list := []
-	var _at := -1
-	var _ids := {}
-
-	func _init(told, what: Array) -> void:
-		_told = told
-		texts = what
-
-	## True when there is nothing left to do.
-	func step() -> bool:
-		if _at < 0:
-			_at = 0
-			_begin()
-		elif _at < _list.size():
-			_take(_list[_at])
-			_at += 1
-		if _at < _list.size():
-			return false
-		_list = []
-		# It may say any number. It never counts fewer than it names.
-		found.count = maxi(found.count, found.mods.size() + found.more + found.bad)
-		return true
-
-	func _begin() -> void:
-		var version: String = texts[0].get_slice(".", 0)
-		if texts[0].length() > 16 or not version.is_valid_int() or int(version) < 1:
-			return
-		found.count = clampi(int(texts[2]), 0, MOST_COUNT) if texts[2].length() < 6 and texts[2].is_valid_int() else 0
-		found.loader = _told.rules.plain(texts[3], 16)
-		found.by = int(texts[4]) if texts[4].length() < 20 and texts[4].is_valid_int() and not texts[4].begins_with("-") else 0
-		if int(version) > int(VERSION):
-			found.newer = true
-			return
-		var json := JSON.new()
-		# Godot writes a line into the log for each letter 0, and a lobby could hold a thousand.
-		if texts[1].length() > MOST_READ or not texts[1].begins_with("[") or "\\u0000" in texts[1] or json.parse(texts[1]) != OK or not json.data is Array:
-			return
-		found.ok = true
-		_list = json.data
-		if not _list.is_empty() and _list.back() is float:
-			found.more = int(clampf(_list.pop_back(), 0, MOST_COUNT))
-		if _list.size() > MOST_MODS:
-			found.more = mini(found.more + _list.size() - MOST_MODS, MOST_COUNT)
-			_list.resize(MOST_MODS)
-
-	func _take(entry: Variant) -> void:
-		var m: Dictionary = _told.mod_from(entry)
-		if m.is_empty() or _ids.has(m.id):
+	var texts := {}
+	for key in KEYS:
+		texts[key] = str(get_text.call(key))
+	var version: String = texts[FORMAT].get_slice(".", 0)
+	if texts[FORMAT].length() > 16 or not version.is_valid_int() or int(version) < 1:
+		return found
+	found.count = clampi(_number(texts[COUNT], 5), 0, MOST_COUNT)
+	found.loader = rules.plain(texts[LOADER], 16)
+	found.by = maxi(_number(texts[BY], 19), 0)
+	if int(version) > int(VERSION):
+		found.newer = true
+		return found
+	var json := JSON.new()
+	if not _is_quiet(texts[MODS]) or json.parse(texts[MODS]) != OK or not json.data is Array:
+		return found
+	found.ok = true
+	var list: Array = json.data
+	if not list.is_empty() and list.back() is float:
+		found.more = int(clampf(list.pop_back(), 0, MOST_COUNT))
+	if list.size() > MOST_MODS:
+		found.more = mini(found.more + list.size() - MOST_MODS, MOST_COUNT)
+		list.resize(MOST_MODS)
+	var ids := {}
+	for entry in list:
+		var m := mod_from(entry)
+		if m.is_empty() or ids.has(m.id):
 			found.bad += 1
-			return
-		_ids[m.id] = true
+			continue
+		ids[m.id] = true
 		found.mods.append(m)
+	# It may say any number. It never counts fewer than it names.
+	found.count = maxi(found.count, found.mods.size() + found.more + found.bad)
+	return found
+
+
+static func _number(text: String, most: int) -> int:
+	return int(text) if text.length() <= most and text.is_valid_int() else 0
+
+
+# Godot writes a line into the log for each letter 0 and for each number that is far too large, and a lobby could hold a
+# thousand of them. Our own lists have neither.
+func _is_quiet(text: String) -> bool:
+	if text.length() > MOST_READ or not text.begins_with("[") or "\\u0000" in text:
+		return false
+	return _large.search(text) == null or _large.search(_quoted.sub(text, "0", true)) == null
 
 
 ## One mod of a list, or {} if it makes no sense. A newer version may put more behind it.
@@ -236,57 +220,6 @@ func gaps(found: Dictionary) -> String:
 func stale(found: Dictionary, owner_number: int) -> String:
 	return "This list is from the last host. The new one doesn't have Defilade Mod Management, so their mods aren't known." \
 		if found.ok and found.by != 0 and owner_number != 0 and found.by != owner_number else ""
-
-
-# --- For the browser --------------------------------------------------------------------------
-
-## Reads many lobbies a little at a time, so that no list from strangers can make the menu stutter,
-## and each only again when it says something else.
-##   for id in list: shelf.want(id, func(key): return link.lobby_data(id, key))
-##   shelf.keep(list)
-##   every frame: if shelf.tick(): draw again
-class Shelf:
-	var _told
-	var _done := {}                  # lobby -> Reading
-	var _waiting := {}
-
-	func _init(told) -> void:
-		_told = told
-
-	func want(lobby: int, get_text: Callable) -> void:
-		var texts: Array = _told._texts(get_text)
-		if _waiting.has(lobby) and _waiting[lobby].texts == texts:
-			return
-		_waiting.erase(lobby)
-		if not _done.has(lobby) or _done[lobby].texts != texts:
-			_waiting[lobby] = Reading.new(_told, texts)
-
-	## What isn't in the list any more is forgotten.
-	func keep(lobbies: Array) -> void:
-		for shelf in [_done, _waiting]:
-			for lobby in shelf.keys():
-				if not lobbies.has(lobby):
-					shelf.erase(lobby)
-
-	## True if another lobby has been read.
-	func tick(ms := 2.0) -> bool:
-		var until := Time.get_ticks_usec() + int(ms * 1000)
-		var news := false
-		while not _waiting.is_empty():
-			var lobby: int = _waiting.keys()[0]
-			while not _waiting[lobby].step():
-				if Time.get_ticks_usec() >= until:
-					return news
-			_done[lobby] = _waiting[lobby]
-			_waiting.erase(lobby)
-			news = true
-			if Time.get_ticks_usec() >= until:
-				break
-		return news
-
-	## What `read` gives, or {} while it hasn't been read yet. What it said before counts until then.
-	func of(lobby: int) -> Dictionary:
-		return _done[lobby].found if _done.has(lobby) else {}
 
 
 # --- For the lobby's owner --------------------------------------------------------------------
