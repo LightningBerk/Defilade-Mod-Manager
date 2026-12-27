@@ -138,8 +138,8 @@ func _process(_seconds: float) -> void:
 		_page.menu_key = menu_key()
 		_page.can_get = not get_missing.get_connections().is_empty()
 		_page.starting = line.lobby() != 0 and line.phase() == "starting"
-		_page.look(not _aside and line.lobby() != 0 and _has_time(now) and not _api.is_in_match())
-		if not consent.is_in_lobby() or line.phase() in ["ready", "playing"]:
+		_page.look(not _aside and line.lobby() != 0 and (_has_time(now) or consent.is_coming_late()) and not _api.is_in_match())
+		if not consent.is_in_lobby() or line.phase() in ["ready", "playing"] and not consent.is_coming_late():
 			_page.later_is_over()
 		# Whoever asks goes on seeing them: otherwise it looks as if nobody had been asked.
 		if not consent.i_am_asker():
