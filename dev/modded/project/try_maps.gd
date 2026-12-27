@@ -112,6 +112,9 @@ func _host() -> void:
 	var other = t.robots[0].lobby
 	await _open()
 	t.ok("this part runs", panel.off == "", panel.off)
+	# The lobby came without a map, so it gets one first
+	await t.wait(0.5)
+	await _still()
 	lb.set_map_word("SKIRMISH RTS")
 	lb.set_rts_data("sgen", "W2-00103101100-4ZK2")
 	await t.wait(0.2)

@@ -32,14 +32,14 @@ const LAND := [
 	{"key": "ground", "label": "Ground", "of": ["Realistic", "Classic"], "tip": "How the snow looks. It changes nothing in the battle."},
 	{"key": "time", "label": "Light", "of": ["Day", "Dusk"], "tip": "The time of day. The land stays the same."},
 	{"key": "cities", "label": "Cities", "of": 2, "tip": "Cities take a lot of room, so there are fewer towns beside them."},
-	{"key": "industrial", "label": "Industrial towns", "of": 2, "tip": "Halls, tanks and silos. They take as much room as a city."},
+	{"key": "industrial", "label": "Industry", "of": 2, "tip": "Towns with halls, tanks and silos. They take as much room as a city."},
 	{"key": "towns", "label": "Towns", "of": 8, "tip": "Small towns with a few streets."},
 	{"key": "rivers", "label": "Rivers", "of": ["None", "One", "Two"], "tip": "Vehicles only cross at bridges."},
 	{"key": "lakes", "label": "Lakes", "of": ["None", "One", "Two"], "tip": "Nobody gets through a lake."},
 	{"key": "high", "label": "Hills", "of": ["None", "Some", "Many"], "tip": "High ground with steep sides and a few ways up."},
 	{"key": "woods", "label": "Woods", "of": ["Few", "Some", "Many"], "tip": "Woods hide men and stop vehicles."},
-	{"key": "starts", "label": "Starting places", "of": ["Facing", "Across", "Any"],
-		"tip": "Facing: opposite each other. Across: in opposite corners. Any: where the dice put them."},
+	{"key": "starts", "label": "Starts", "of": ["Facing", "Across", "Any"],
+		"tip": "The starting places. Facing: opposite each other. Across: in opposite corners. Any: where the dice put them."},
 ]
 # The city of the game's infantry mode
 const CITY := [
@@ -65,7 +65,7 @@ const KEEP_DRAWN := 40
 const FIRST_MAP := 0.4               # seconds until a mode without a map gets one
 const BIG := 1024
 
-const TABS := [["land", "Settings"], ["many", "Compare maps"], ["kept", "Saved and played"]]
+const TABS := [["land", "Settings"], ["many", "Compare"], ["kept", "Saved"]]
 
 static var _drawer = null
 static var _words := {}
@@ -297,9 +297,10 @@ func _first_map() -> void:
 	if not _lacks_map() or _waits:
 		return
 	_waits = true
-	await get_tree().create_timer(FIRST_MAP, true, false, true).timeout
+	# The panel may be behind another tab, and the match needs its map all the same
+	await hub.get_tree().create_timer(FIRST_MAP, true, false, true).timeout
 	_waits = false
-	if is_instance_valid(_lb) and is_visible_in_tree() and _lacks_map():
+	if is_instance_valid(_lb) and hub.line.number() != 0 and _lacks_map():
 		game.lobby_games._roll_first(_lb)
 
 
@@ -738,7 +739,7 @@ func _show_left() -> void:
 	var code := _there()
 	var drawing: bool = game.map_gen_preview.rolling() and _want() != null
 	var can := _can()
-	var what := String(game.lobby_games.map_name(_lb)) if code == "" or game.map_gen_preview._cache.has(code) else ""
+	var what := String(game.lobby_games.map_name(_lb)) if (code == "" and not drawing) or game.map_gen_preview._cache.has(code) else ""
 	if code != "":
 		if what == "" and Drawer.drawn.has(_key(code)):
 			what = String(Drawer.drawn[_key(code)].name)
@@ -748,7 +749,7 @@ func _show_left() -> void:
 		_shot.high(_wide * 9.0 / 16.0)
 		_shot.show_texture(_game_picture(String(_lb.map_word()), game.rts_lobby.ground(_lb) if _kind() == "skirmish" else -1))
 	_shot.modulate.a = 0.45 if drawing else 1.0
-	_name.text = _said(what) if what != "" else ("Generated map" if code != "" else "")
+	_name.text = _said(what) if what != "" else ("Generated map" if code != "" or drawing else "")
 	var s = _want()
 	if drawing:
 		_line.text = "Drawing the map: %s ..." % _summary(s)
@@ -806,7 +807,7 @@ func _toggle_kept() -> void:
 	if book.has(code):
 		book.let_go(code)
 	elif book.keep(code, _name.text):
-		_say("Saved. You find it under Saved and played.", false)
+		_say("Saved. You find it under Saved.", false)
 	_note = "" if book.trouble != "" else _note
 	refresh()
 
@@ -884,7 +885,7 @@ func _show_land() -> void:
 				for n in all.size():
 					values.append({"text": "Realistic autumn" if all[n] == game.lobby_games.GEN_AUTUMN else _said(all[n]),
 						"on": all[n] == game.lobby_games.generator_of(s), "press": _choose_generator.bind(n), "why": ""})
-				_add_row({"key": "generator", "label": "Kind of land", "values": values,
+				_add_row({"key": "generator", "label": "Land", "values": values,
 					"tip": "Realistic autumn: farmland with lakes, mountains and small fields. Classic: winter, autumn or desert."})
 		for row in choices(s):
 			for v in row.values:
@@ -937,7 +938,7 @@ func _add_row(row: Dictionary) -> void:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 10)
 	var label = hub.look.label(row.label, 14, hub.look.SOFT)
-	label.custom_minimum_size.x = 118
+	label.custom_minimum_size.x = 76
 	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	label.custom_minimum_size.y = 30
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -963,7 +964,7 @@ func _add_step(row: Array) -> void:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 6)
 	var label = hub.look.label(_first_big(String(row[0])), 14, hub.look.SOFT)
-	label.custom_minimum_size.x = 122
+	label.custom_minimum_size.x = 80
 	line.add_child(label)
 	var press: Callable = row[2] if row[2] is Callable else Callable()
 	var steps := _shut() == "" and press.is_valid()
