@@ -84,19 +84,22 @@ func set_mods(list: Array, of_loader := "") -> void:
 
 ## {"running", "resting"}, see compare.gd.
 func mine() -> Dictionary:
-	if main == null:
-		return part("compare").mine_of(_mods, {}, {}, {})
-	return part("compare").mine_of(_mods, main._listed, main._resting, main._private)
+	var from_main := {}
+	for name_of in ["_listed", "_resting", "_private"]:
+		var has = main.get(name_of) if main != null else null
+		from_main[name_of] = has if has is Dictionary else {}
+	return part("compare").mine_of(_mods, from_main["_listed"], from_main["_resting"], from_main["_private"])
 
 
 ## "Get missing mods" (catchup.gd), or null.
 func catchup() -> Node:
-	return main._catchup if main != null else null
+	return main.get("_catchup") if main != null else null
 
 
 ## The key of DefiladeSE's menu.
 func menu_key() -> int:
-	return main._asking.menu_key() if main != null and main._asking != null else KEY_F9
+	var asking = main.get("_asking") if main != null else null
+	return asking.menu_key() if asking != null else KEY_F9
 
 
 # --- The game's menu ------------------------------------------------------------------------------------
