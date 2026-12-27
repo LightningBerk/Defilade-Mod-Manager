@@ -19,7 +19,6 @@ const NEEDS := {
 }
 # Only for more to tell. The list works without them.
 const NICE := {"core/lobby_door.gd": ["listed_lock", "listed_out"], "core/steam_link.gd": ["answers_lost"]}
-const NO_STEAM := "Steam isn't there. Start Steam, then start Defilade again."
 const CHANGED := "This version of Defilade changed how lobbies are found, so there is no list until Modded Multiplayer is updated."
 const NO_ANSWER := "Steam didn't answer. The list may be out of date."
 const BUDGET_US := 2000              # reading takes at most so long in a frame
@@ -68,7 +67,7 @@ func look(mine: Dictionary) -> void:
 		return
 	var link = _link()
 	if link == null:
-		failed.emit(_why_not())
+		failed.emit(_hub.line.why_not())
 		return
 	if _gone == null:
 		_gone = missing()
@@ -101,7 +100,7 @@ func _on_answer(ids: Array, number: int, lost: int) -> void:
 	# The game gives an empty list, too, when Steam said nothing. That is something else than no lobbies.
 	if link == null or (ids.is_empty() and _has.answers_lost and int(link.answers_lost) > lost):
 		searching = false
-		failed.emit(NO_ANSWER if link != null else _why_not())
+		failed.emit(NO_ANSWER if link != null else _hub.line.why_not())
 		return
 	_rows = []
 	_to_read = ids.slice(0, _rules.MOST)
@@ -116,7 +115,7 @@ func tick() -> void:
 	var link = _link()
 	if link == null:
 		stop()
-		failed.emit(_why_not())
+		failed.emit(_hub.line.why_not())
 		return
 	var until := Time.get_ticks_usec() + (FIRST_US if _first else BUDGET_US)
 	while not _to_read.is_empty() and Time.get_ticks_usec() < until:
@@ -206,10 +205,6 @@ func _link():
 	if not is_instance_valid(lb) or not is_instance_valid(lb.get("link")) or lb.link.on != true:
 		return null
 	return lb.link
-
-
-func _why_not() -> String:
-	return _hub.line.problem if _hub.line.problem != "" else NO_STEAM
 
 
 # What can be told besides, looked up once a search: a missing name only costs that one thing.

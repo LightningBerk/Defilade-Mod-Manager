@@ -52,12 +52,13 @@ class Lobby extends Node:
 
 
 class Line extends RefCounted:
-	var problem := ""
 	var lobby := Lobby.new()
 	var scripts := {}
 
 	func find() -> bool:
 		return raw() != null and raw().link.on
+	func why_not() -> String:
+		return "" if find() else "Steam isn't there. Start Steam, then start Defilade again."
 	func raw():
 		return lobby
 
