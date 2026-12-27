@@ -8,16 +8,16 @@ var told = part("modded/told.gd").new(part("consent.gd"))
 var failed := 0
 
 class Line:
-	var number := 7
+	var id := 7
 	var boss := 1
 	var steam := {}
 	var writes := 0
 	var late := false                # Steam hasn't given back yet what was written
-	func lobby() -> int: return number
+	func number() -> int: return id
 	func owner() -> int: return boss
 	func me() -> int: return 1
 	func data(key: String) -> String: return "" if late else steam.get(key, "")
-	func set_data(key: String, value: String) -> void:
+	func put(key: String, value: String) -> void:
 		steam[key] = value
 		writes += 1
 
@@ -188,7 +188,7 @@ func teller() -> void:
 	line.boss = 1
 	t.tick(60.0, line)
 	ok("a new owner tells of their own mods", line.steam.mm_n == "1")
-	line.number = 0
+	line.id = 0
 	line.steam = {}
 	t.set_mods([mod("x")], "1.3.2")
 	for n in 10:
