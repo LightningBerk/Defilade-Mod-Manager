@@ -69,6 +69,8 @@ const LABEL: &str = "lobby_mods";
 /// player who hosts wants it (see `lobby/parts.gd`).
 const HAS_PARTS: &str = "lobby_parts";
 const MOST_PARTS: usize = 4;
+/// In our list, never in a mod's files. See `set_private`.
+const PRIVATE: &str = "private";
 /// Mods we leave alone whatever they say. The Undead's licence doesn't allow changing it.
 const NEVER: [&str; 1] = ["zombie_defilade"];
 
@@ -189,6 +191,23 @@ fn list(game: &Game, before: Option<&Map<String, Value>>) -> Map<String, Value> 
         name_clashes(game, &mut known, &clashes);
     }
     known
+}
+
+/// Mods that the player is building and that run only on this PC. They aren't in what the others get, and nobody
+/// is asked about them. Only the player can say so, here: a mod's own files have no word for it, or any mod could
+/// keep quiet about itself. Such a mod goes on hearing that the match is online. Does nothing without the helper.
+pub fn set_private(game: &Game, ids: &[String]) -> Result<()> {
+    let _alone = alone();
+    let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
+        return Ok(());
+    };
+    let mut list = read_json(&dir.join(LIST))?;
+    if list[PRIVATE] == json!(ids) {
+        return Ok(());
+    }
+    list[PRIVATE] = json!(ids);
+    let what = "Could not write the list of mods for agreed lobbies";
+    write_json(&dir.join(LIST), &list, what)
 }
 
 /// Mods can hold any text, and a slip in reading one must not keep the game from starting.
@@ -320,7 +339,10 @@ fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let made = now.map_or(0, |t| t.as_secs());
     // Whoever turned the switch on agreed for a match between copies on this PC, where nobody is asked.
-    let list = json!({"format": FORMAT, "made": made, "agree": true, "mods": mods});
+    let mut list = json!({"format": FORMAT, "made": made, "agree": true, "mods": mods});
+    if let Ok(before) = read_json(&dir.join(LIST)) {
+        list[PRIVATE] = before[PRIVATE].clone();
+    }
     let what = "Could not write the list of mods for agreed lobbies";
     write_json(&dir.join(LIST), &list, what)
 }
@@ -549,6 +571,31 @@ mod tests {
 
     fn listed(g: &Game) -> Value {
         read_json(&folder(g).unwrap().join(LIST)).unwrap()["mods"].clone()
+    }
+
+    #[test]
+    fn only_the_player_keeps_a_mod_to_themselves() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let root = &g.mod_roots[0];
+        asking(root, "mine", "private");
+        asking(root, "other", "own");
+        let file = root.join(FOLDER).join(LIST);
+        set_private(&g, &["mine".into()]).unwrap();
+        assert!(!file.exists(), "nothing without the helper");
+        prepare(&g).unwrap();
+        let list = read_json(&file).unwrap();
+        assert!(list[PRIVATE].is_null(), "a mod can't say it");
+        assert_eq!(list["mods"]["mine"]["kind"], "never");
+        assert_eq!(list["mods"]["other"]["kind"], "never");
+        set_private(&g, &["mine".into()]).unwrap();
+        put(root, "later", "");
+        refresh(&g).unwrap();
+        let list = read_json(&file).unwrap();
+        assert!(!list["mods"]["later"].is_null());
+        assert_eq!(list[PRIVATE], json!(["mine"]), "kept with a new list");
+        set_private(&g, &[]).unwrap();
+        assert_eq!(read_json(&file).unwrap()[PRIVATE], json!([]));
     }
 
     #[test]

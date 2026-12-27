@@ -87,6 +87,9 @@ var _mods := {}
 # The same from the manager, for everything that is in `mods`. `scripts` tells which files it is
 # about, and `left` that the mod was taken out but left something behind.
 var _listed := {}
+# id -> true: mods that the player is building and keeps to themselves, only set in the manager. The others get no
+# word of them, and they hear the truth.
+var _private := {}
 # id -> {run, scripts, about, word, is_old, is_past}: what was found out about each mod when it was loaded.
 var _looked := {}
 # The same, with the parts of mods that are asked about now. See parts.gd.
@@ -173,6 +176,7 @@ func _mod_init(api) -> void:
 		_se.connect("mods_changed", _look_at_list)
 	_agree = config.get("agree") == true
 	_listed = config["mods"]
+	_private = _ids(config.get("private"))
 	_list_time = FileAccess.get_modified_time(_api.resolve_path(CONFIG))
 	_broken = _missing()
 	if _broken == "" and not _redirect():
@@ -499,10 +503,18 @@ func _look_at_list() -> void:
 			_list_time = time
 			_agree = config.get("agree") == true
 			_listed = config["mods"]
+			if not _has_begun():
+				_private = _ids(config.get("private"))
 	_look_at_mods()
 
 # What counts is what DefiladeSE really runs. Its F9 menu can switch a mod on or off at any time,
 # and a mod can fail to load. If that changes anything, everybody has to agree again.
+static func _ids(list) -> Dictionary:
+	var out := {}
+	for id in list if list is Array else []:
+		out[str(id)] = true
+	return out
+
 func _look_at_mods() -> void:
 	_remember_agreed()
 	# The manager is putting them in order. They are all back in a moment, and nobody has to agree again.
@@ -511,7 +523,14 @@ func _look_at_mods() -> void:
 		var until = live.instance.get("sorting_until")
 		if until is int and Time.get_ticks_msec() < until and until < Time.get_ticks_msec() + 11000:
 			return
-	var now := _running()
+	var now := _running().duplicate()
+	var only_here := []
+	for id in now.keys():
+		if _private.has(id):
+			only_here.append(str(now[id].get("name", id)))
+			now.erase(id)
+	if _asking != null:
+		_asking.consent.only_here = only_here
 	if not _has_begun():
 		_held = {}
 	else:
@@ -1130,7 +1149,7 @@ func _settle(state: String, why: String, on := {}, off := {}) -> void:
 			text = "Everyone agreed, but none of the mods can run in this match."
 		for id in off:
 			if off[id] not in [ELSEWHERE, AT_HOST]:
-				text += " %s stays off: %s." % [_name_of(id), off[id]]
+				text += " %s isn't part of that: %s." % [_name_of(id), off[id]]
 		_paused = ""
 	_tell(text)
 

@@ -517,6 +517,20 @@ func test_a_part_of_a_mod() -> void:
 	run(3)
 	ok("and when the last of the others does", on_in_battle("rules") and on_in_battle("box") and main._on.has("box/eye"))
 
+# What the player keeps to themselves goes to nobody, and hears the truth in a match that everybody agreed to.
+func test_a_private_mod() -> void:
+	start({5: [mod("mine", "host"), mod("looks", "visual")], 3: []})
+	var main = pcs[5].window.main
+	main._private = main._ids(["mine"])
+	main._look_at_mods()
+	run(1)
+	ok("the player sees it", pcs[5].consent.only_here == ["Mine"])
+	ok("nobody else hears of it", main._mods.keys() == ["looks"] and not "mine" in str(steam.data[5]).to_lower() and "looks" in str(steam.data[5]))
+	all_agree()
+	match_of()
+	ok("it hears the truth, the others are on", not on("mine", 5) and on("looks", 5))
+	ok("and no line names it", not told(5).any(func(t): return "Mine" in t))
+
 func test_somebody_new() -> void:
 	start({5: [mod("maps")], 3: [mod("maps")]})
 	all_agree()

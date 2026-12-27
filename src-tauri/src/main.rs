@@ -202,6 +202,9 @@ struct Settings {
     /// "Allow Multiplayer Mods", only in development builds.
     #[cfg(feature = "lobby-mods")]
     multiplayer_mods: bool,
+    /// Ids of mods that others in a lobby don't hear of, only in development builds.
+    #[cfg(feature = "lobby-mods")]
+    private_mods: Vec<String>,
 }
 
 impl Default for Settings {
@@ -214,6 +217,8 @@ impl Default for Settings {
             kept: vec![],
             #[cfg(feature = "lobby-mods")]
             multiplayer_mods: false,
+            #[cfg(feature = "lobby-mods")]
+            private_mods: vec![],
         }
     }
 }
@@ -1774,6 +1779,7 @@ fn start_with(
             #[cfg(feature = "lobby-mods")]
             if !again && read_settings_in(config_dir).multiplayer_mods {
                 dmm_core::lobby::prepare(game)?;
+                dmm_core::lobby::set_private(game, &read_settings_in(config_dir).private_mods)?;
             }
             open_link(link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}")))
         },
@@ -2172,6 +2178,10 @@ fn main() {
             lobby::multiplayer_mods,
             #[cfg(feature = "lobby-mods")]
             lobby::set_multiplayer_mods,
+            #[cfg(feature = "lobby-mods")]
+            lobby::private_mods,
+            #[cfg(feature = "lobby-mods")]
+            lobby::set_private_mod,
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_here,
             #[cfg(feature = "lobby-mods")]
