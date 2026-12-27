@@ -5,6 +5,7 @@ extends VBoxContainer
 # panels for match, map and mods. It decides nothing about a match. Everything goes through line.gd,
 # seats.gd and settings.gd, and what others wrote goes into plain labels, cut.
 
+const EDGE := 2
 const MARK_LATE := 6.0               # seconds
 const WITHOUT := "They see Defilade's own lobby page and can play along. Mods that everybody needs stay off while they are here."
 const TABS := [["settings", "Match"], ["maps", "Map"], ["mods_view", "Mods"]]
@@ -41,6 +42,8 @@ var _people: ScrollContainer
 var _list: VBoxContainer
 var _sides: GridContainer
 var _loose: VBoxContainer
+var _left: Control
+var _chat_card: Control
 var _tools: HFlowContainer
 var _tabs: HBoxContainer
 var _beside: Control
@@ -73,6 +76,8 @@ var _ready_words := {}               # what was set when this player pressed Rea
 var _loose_shown := ""
 var _tools_shown := ""
 var _mods_shown := ""
+var _mods_known := {}                # the last list of mods that could be read: raw, by, mods (id -> name and version), more
+var _was_ready := false
 var _phase := ""
 var _unmarked := {}                  # person -> since when they are here without a mark of the manager
 var _look_again := 0.0
@@ -173,16 +178,28 @@ func _build() -> void:
 	halves.size_flags_vertical = SIZE_EXPAND_FILL
 	_inside.add_child(halves)
 	var left: VBoxContainer = _look.column(10)
-	left.size_flags_horizontal = SIZE_EXPAND_FILL
-	left.size_flags_stretch_ratio = 1.2
-	halves.add_child(left)
+	# What is in here may never make the page higher than the window, so its size doesn't count.
+	_left = Control.new()
+	_left.mouse_filter = MOUSE_FILTER_IGNORE
+	_left.size_flags_horizontal = SIZE_EXPAND_FILL
+	_left.size_flags_stretch_ratio = 1.2
+	halves.add_child(_left)
+	left.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_left.add_child(left)
 	_people = _look.scroll()
 	_people.size_flags_vertical = SIZE_FILL
 	left.add_child(_people)
 	_list = _look.column(10)
 	_list.size_flags_horizontal = SIZE_EXPAND_FILL
 	_list.minimum_size_changed.connect(_fit)
-	_people.add_child(_list)
+	# What scrolls is cut off at its edge, which would take the outer lines of the frames along.
+	var edge := MarginContainer.new()
+	edge.size_flags_horizontal = SIZE_EXPAND_FILL
+	edge.mouse_filter = MOUSE_FILTER_IGNORE
+	for side in ["left", "top", "right", "bottom"]:
+		edge.add_theme_constant_override("margin_" + side, EDGE)
+	edge.add_child(_list)
+	_people.add_child(edge)
 	_sides = GridContainer.new()
 	_sides.add_theme_constant_override("h_separation", 12)
 	_sides.add_theme_constant_override("v_separation", 10)
@@ -193,7 +210,7 @@ func _build() -> void:
 	_tools = _look.flow()
 	left.add_child(_tools)
 	_build_chat(left)
-	resized.connect(_fit)
+	_left.resized.connect(_fit)
 
 	_beside = _look.column(10)
 	_beside.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -234,9 +251,7 @@ func _build_head() -> void:
 	_about.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_about.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(_about)
-	_status = _look.label("", 15, _look.SOFT, 560)
-	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_status.size_flags_horizontal = SIZE_EXPAND_FILL
+	_status = _look.paragraph("", 3, 15, _look.SOFT, 560)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	head.add_child(_status)
 	_name_edit = _look.field("Name of the lobby", TITLE_MOST)
@@ -249,6 +264,7 @@ func _build_head() -> void:
 func _build_chat(into: Control) -> void:
 	var card := _card("Chat")
 	card.pane.size_flags_vertical = SIZE_EXPAND_FILL
+	_chat_card = card.pane
 	into.add_child(card.pane)
 	_chat_scroll = _look.scroll()
 	_chat_scroll.custom_minimum_size.y = 90
@@ -266,8 +282,8 @@ func _build_chat(into: Control) -> void:
 
 ## The seats take the room they need, but never so much that the chat has none.
 func _fit() -> void:
-	var rest := 273.0 - (0.0 if _tools.visible else 40.0) + (_banner.get_combined_minimum_size().y + 12.0 if _banner.visible else 0.0)
-	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(size.y - rest, 120.0))
+	var rest := _chat_card.get_combined_minimum_size().y + 10.0 + (_tools.get_combined_minimum_size().y + 10.0 if _tools.visible else 0.0)
+	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y + 2 * EDGE, maxf(_left.size.y - rest, 100.0))
 
 
 func _show_tab(name: String) -> void:
@@ -322,10 +338,12 @@ func _begin() -> void:
 	_asked_for = ""
 	_last_line = 0
 	_at_end = true
+	_mods_known = {"raw": "", "by": 0, "mods": {}, "more": 0}
 	_words = _words_now()
 	_told = _words
 	_changed_for = -1.0
 	_ready_words = {}
+	_was_ready = false
 	for line in _chat.get_children():
 		_chat.remove_child(line)
 		line.queue_free()
@@ -442,7 +460,7 @@ func _build_sides(sides: Array) -> void:
 		card.queue_free()
 	_rows = {}
 	_cards = []
-	_sides.columns = 3 if sides.size() in [3, 5, 6] else 2
+	_sides.columns = 3 if sides.size() == 3 or sides.size() > 4 else 2
 	for side in sides:
 		var card := _card(side.name)
 		card.pane.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -484,7 +502,7 @@ func _build_seat(seat: String) -> Control:
 	inside.add_child(words)
 	var tag: Label = _look.label("", 13, _look.SOFT, 560)
 	inside.add_child(tag)
-	var ai := _small("+ AI", _open_ai.bind(seat))
+	var ai := _small("+ Bot", _open_ai.bind(seat))
 	line.add_child(ai)
 	var strip: HFlowContainer = _look.flow()
 	strip.hide()
@@ -518,6 +536,9 @@ func _draw_seat(seat: Dictionary, person) -> void:
 		words = _look.plain(person.name, NAME_MOST)
 		tag = "Host" if person.owner else ("Ready" if person.ready else "Not ready")
 		kind = "good" if person.ready or person.owner else "faint"
+		if person.id in _not_back():
+			tag = "At the end screen"
+			kind = "faint"
 		if person.id == _line.me():
 			words += "  (you)"
 	elif seat.id != 0:
@@ -525,7 +546,7 @@ func _draw_seat(seat: Dictionary, person) -> void:
 		off = true
 	elif ai != "":
 		words = ai
-		tag = "AI"
+		tag = "Bot"
 		off = not owner or not open
 	else:
 		words = "Free seat"
@@ -572,9 +593,16 @@ func _press_seat(seat: String) -> void:
 
 
 func _toggle(strip: Dictionary) -> void:
+	_show_strip.call_deferred()
 	_sure = 0
 	_strip = {} if _strip.get("key") == strip.key and _strip.get("what") == strip.what and _strip.get("id") == strip.id else strip
 	_draw_strip()
+
+
+func _show_strip() -> void:
+	await get_tree().process_frame
+	if _rows.has(_strip.get("key")) and is_visible_in_tree():
+		_people.ensure_control_visible(_rows[_strip.key].strip)
 
 
 ## What can be done with whoever is on a row, right below it.
@@ -688,7 +716,7 @@ func _ai_at(seat: String) -> String:
 	for kind in _ai_kinds():
 		if kind.id == id:
 			return kind.name
-	return "AI player"
+	return "Bot"
 
 
 func _open_ai(seat: String) -> void:
@@ -829,11 +857,31 @@ func _words_now() -> Dictionary:
 			if words is Dictionary:
 				for key in words:
 					out[key] = _look.plain(str(words[key]), 80)
+	out["mods"] = _mods_now()
 	return out
+
+
+# Mods for the lines about changes. A list that can't be read, or that a host has left behind, says nothing new.
+func _mods_now() -> Dictionary:
+	var raw := str(["mm", "mm_mods", "mm_n", "mm_by"].map(_line.data)) + str(_line.owner_number())
+	if raw != _mods_known.raw and _hub.told.has_method("read"):
+		var found: Dictionary = _hub.told.read(_line.data)
+		if found.ok and (found.by == 0 or found.by == _line.owner_number()):
+			var mods := {}
+			for m in found.mods:
+				mods[m.id] = [_look.plain(m.name, NAME_MOST), m.version, m.print]
+			_mods_known = {"raw": raw, "by": _line.owner_number(), "mods": mods, "more": found.more}
+		else:
+			_mods_known = _mods_known.merged({"raw": raw}, true)
+	return {"by": _mods_known.by, "mods": _mods_known.mods, "more": _mods_known.more}
 
 
 func _look_at_words() -> void:
 	var now := _words_now()
+	var ready := _am_ready()
+	if ready != _was_ready:
+		_was_ready = ready
+		_ready_words = now if ready else {}
 	if now != _words:
 		_words = now
 		_quiet_for = 0.0
@@ -866,9 +914,29 @@ func _differences(before: Dictionary, now: Dictionary) -> PackedStringArray:
 			out.append("%s: %s" % [WORDS[key], now[key]])
 	if is_other.call("map") or is_other.call("detail"):
 		var map := PackedStringArray([str(now.get("map", "")), str(now.get("detail", ""))])
-		out.append("Map: " + ", ".join(Array(map).filter(func(part): return part != "")))
+		var said := ", ".join(Array(map).filter(func(part): return part != ""))
+		if said != "":
+			out.append("Map: " + said)
 	elif is_other.call("code") and str(now.get("code", "")) != "":
 		out.append("Map: another one of the same kind")
+	out.append_array(_mod_differences(before.get("mods", {}), now.get("mods", {})))
+	return out
+
+
+# A new host brings their own list. That isn't a change that somebody made.
+func _mod_differences(before: Dictionary, now: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	if before.is_empty() or now.is_empty() or before.by == 0 or before.by != now.by:
+		return out
+	var on: Array = now.mods.keys().filter(func(id): return not before.mods.has(id))
+	var off: Array = before.mods.keys().filter(func(id): return not now.mods.has(id))
+	var other: Array = now.mods.keys().filter(func(id): return before.mods.has(id) and before.mods[id] != now.mods[id])
+	if before.more > 0 or now.more > 0:
+		# Not all of them are named, so nobody can tell what went and what only had no room.
+		return PackedStringArray(["The host's mods changed"]) if on.size() + off.size() + other.size() > 0 or before.more != now.more else out
+	for group in [["Mods turned on", on, now], ["Mods turned off", off, before], ["In another version", other, now]]:
+		if not group[1].is_empty():
+			out.append("%s: %s" % [group[0], _names(group[1].map(func(id): return {"name": group[2].mods[id][0]}))])
 	return out
 
 
@@ -877,9 +945,7 @@ func _draw_banner() -> void:
 	var changes := PackedStringArray()
 	if not _line.i_am_owner() and _am_ready() and not _ready_words.is_empty() and _line.phase() == "open":
 		changes = _differences(_ready_words, _words)
-	if _banner.visible == changes.is_empty():
-		_banner.visible = not changes.is_empty()
-		_fit()
+	_banner.visible = not changes.is_empty()
 	if not changes.is_empty():
 		_set_text(_banner_text, "Changed since you were ready.  " + "  ·  ".join(changes))
 
@@ -988,6 +1054,7 @@ func _am_ready() -> bool:
 
 
 func _set_ready(on: bool) -> void:
+	_was_ready = on
 	_ready_words = _words_now() if on else {}
 	_line.set_ready(on)
 	_draw_banner()
@@ -1034,7 +1101,7 @@ func _draw_status(people: Array) -> void:
 		# Otherwise it stands beside the button that can't be pressed.
 		if _line.joinable():
 			text = _match_words()
-			kind = "good"
+			kind = "warn" if _hub.matches.state().get("warn", false) == true else "text"
 	elif _moving != 0:
 		text = "Choose a seat for %s. Whoever sits there gets theirs." % _look.plain(_name_of(_moving), NAME_MOST)
 	elif _line.i_am_owner():
@@ -1042,6 +1109,11 @@ func _draw_status(people: Array) -> void:
 		if _why_not_start() == "":
 			text = ("Everybody is ready" if _ready_left == "" else "Everybody is still ready from the last match") if people.size() > 1 else "Nobody else is here yet"
 			kind = "good" if people.size() > 1 else "soft"
+			# Only said, because the host may start all the same.
+			var away := people.filter(func(p): return p.id in _not_back())
+			if not away.is_empty():
+				text = "%s %s still at the end of the last match" % [_names(away), "is" if away.size() == 1 else "are"]
+				kind = "soft"
 	elif not _am_ready():
 		text = "Press Ready when you want to play"
 	elif _not_ready(people).is_empty():
@@ -1052,6 +1124,11 @@ func _draw_status(people: Array) -> void:
 	if text == "" and _line.status() != "":
 		text = _look.plain(_line.status(), 160)
 	_set_text(_status, text, kind)
+
+
+## Who still has the last match on their screen. Only known of players with the manager.
+func _not_back() -> Array:
+	return _hub.matches.not_back() if _hub.matches.has_method("not_back") else []
 
 
 ## What a match that is starting or running waits for.
