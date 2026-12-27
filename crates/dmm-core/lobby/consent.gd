@@ -44,6 +44,7 @@ const ONE_BY_ONE := 4.0               # the same after somebody turned on a mod:
 const AWAY := 300.0                   # so long the others are told that somebody is restarting
 
 var line                             # lobby_line.gd
+var outside := Callable()             # whether somebody is only in the lobby while the others play. See `_is_outside` in main.gd
 var only_here := []                   # names of the mods that this player keeps to themselves. The others never hear of them
 var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
 var loader := ""                     # version of DefiladeSE on this PC, "" if unknown
@@ -667,6 +668,8 @@ func _look_at_people() -> void:
 	var there := {}
 	for p in line.people():
 		var id := int(p.id)
+		if outside.is_valid() and outside.call(id):
+			continue                 # they are asked once the lobby is open again
 		there[id] = true
 		if not _people.has(id):
 			_people[id] = {"since": _now, "has": false, "raw": null, "mods": null, "loader": [], "set": ""}

@@ -67,6 +67,7 @@ class Split:
 	var active := false
 	var child_pid := -1
 	var nonce := ""
+	var _links := {}                 # who is connected through this window to its battle
 
 class Api:
 	var folder := ""
@@ -275,6 +276,7 @@ func _helper(pc: PC, game: Game, asks := true) -> Node:
 		main.add_child(main._asking)
 		main._asking.line = pc.consent.line
 		main._asking.consent = pc.consent
+		pc.consent.outside = main._is_outside
 	return main
 
 # Out of the lobby at once. Whoever ran the battle ends it for all, as a crash does.
@@ -301,6 +303,7 @@ func _unlink(id: int) -> void:
 		for game in [pc.window, pc.battle]:
 			if game != null:
 				game.session.clients.erase(id)
+				game.split._links.erase(id)
 
 func _leave_match(pc: PC) -> void:
 	pc.window.role = 0
@@ -348,6 +351,7 @@ func begin(host := 0, on_building := Callable()) -> void:
 	if splits:
 		pc.window.split.nonce = "mp%d" % randi()
 		pc.window.split.child_pid = 4321
+		pc.window.split._links.clear()
 		run(0.3)
 		pc.battle = _game(pc, true)
 		pc.battle.split.nonce = pc.window.split.nonce
@@ -362,7 +366,7 @@ func begin(host := 0, on_building := Callable()) -> void:
 		steam.phase = "ready"
 		pc.window.owner_joining = true
 		pc.window.role = 2
-		pc.battle.session.clients[pc.id] = {}
+		pc.battle.session.clients[pc.id] = {"steam_id": pc.id}
 	else:
 		pc.window.role = 1
 		steam.phase = "ready"
@@ -371,10 +375,17 @@ func battle_of(pc: PC) -> Game:
 	return pc.battle if pc.battle != null else pc.window
 
 func join(id: int) -> void:
-	battle_of(runner()).session.clients[id] = {}
+	battle_of(runner()).session.clients[id] = {"steam_id": id}
+	if splits:
+		runner().window.split._links[id] = {"sid": id}
 	if pcs.has(id):
 		pcs[id].window.role = 2
 		pcs[id].window.session._peer = Connection.new() # with a number of its own, as in Godot
+
+# Into the lobby, and from there right into the match.
+func come_and_play(id: int, mods) -> void:
+	come(id, mods)
+	join(id)
 
 func everybody_joins() -> void:
 	for id in steam.people:
@@ -535,7 +546,7 @@ func test_somebody_new() -> void:
 	start({5: [mod("maps")], 3: [mod("maps")]})
 	all_agree()
 	match_of()
-	come(8, [mod("maps")])
+	come_and_play(8, [mod("maps")])
 	run(0.4)
 	ok("somebody new: off", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
 	run(3)
@@ -544,19 +555,112 @@ func test_somebody_new() -> void:
 	run(3)
 	ok("gone again: on again", on("maps", 5) and on("maps", 3) and on_in_battle("maps"))
 	ok("which everybody is told, too", told(5)[-1].contains("on") and not told(5)[-1].contains("Player 8"))
-	come(8, [mod("maps")])
+	come_and_play(8, [mod("maps")])
 	run(30)
 	ok("they stay: off for the rest", pcs[5].window.main._state == "bad" and not on("maps", 3) and not on_in_battle("maps"))
 	go(8)
 	run(5)
 	ok("also when they leave later", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
 
+# Anybody can come into an open lobby while its match runs. As long as they only sit there, nothing changes for those who play.
+func test_somebody_only_in_the_lobby() -> void:
+	for mods in [null, [mod("maps")], [mod("maps", "everyone", "b"), mod("odd", "")], []]:
+		for late in [0.0, 1.5]:
+			slowest = late
+			start({5: [mod("maps"), mod("rules", "host")], 3: [mod("maps")]})
+			run(late * 2)
+			all_agree()
+			run(late * 2)
+			match_of()
+			run(late * 2)
+			var all_on := func() -> bool: return on("maps", 5) and on("maps", 3) and on_in_battle("maps") and on_in_battle("rules")
+			ok("on before", all_on.call())
+			var said := told(5).size() + told(3).size()
+			come(8, mods)
+			var never_off := true
+			for n in 600:
+				tick()
+				never_off = never_off and all_on.call()
+			ok("they stay on in every moment while somebody only sits in the lobby", never_off)
+			ok("and nobody is bothered", told(5).size() + told(3).size() == said)
+			if mods != null:
+				ok("nobody asks them now", not pcs[8].consent.asks_me())
+				ok("a mod of theirs hears nothing from us", pcs[8].window.main._state == "off")
+			go(3)
+			run(late + 1.0)
+			come(9, null)
+			run(late + 2.0)
+			ok("also when somebody else leaves in between", on("maps", 5) and on_in_battle("maps") and on_in_battle("rules"))
+			join(8)
+			tick()
+			ok("as soon as they get into the match, off where it runs", not on_in_battle("maps") and not on_in_battle("rules"))
+			run(late + 0.5)
+			ok("and in the window", not on("maps", 5))
+			_unlink(8)
+			if pcs.has(8):
+				_leave_match(pcs[8])
+			run(late + 1.0)
+			ok("back in the lobby in time: on again", on("maps", 5) and on_in_battle("rules"))
+			join(8)
+			run(30)
+			ok("they stay in: off for the rest", not on("maps", 5) and not on_in_battle("rules") and pcs[5].window.main._state == "bad")
+			over()
+			run(8)
+			if mods != null:
+				ok("after the match they are asked like everybody", pcs[8].consent.people().size() == 3 and pcs[5].consent.people().size() == 3)
+	slowest = 0.0
+
+# Two of them, the match's own people change places, and mods are loaded anew: the count alone would let somebody in.
+func test_one_goes_and_another_comes_in() -> void:
+	start({5: [mod("rules", "host")], 3: [mod("rules", "host")], 4: [mod("rules", "host")]})
+	all_agree()
+	match_of()
+	come(8, null)
+	run(2)
+	_reload(pcs[5], pcs[5].mods)
+	run(2)
+	ok("also after all mods were loaded again", on_in_battle("rules"))
+	go(4)
+	join(8)
+	tick()
+	ok("the place of somebody who left isn't theirs", not on_in_battle("rules"))
+
+# START, and in the same moment somebody comes in. Not every PC has seen them before the match began.
+func test_somebody_comes_in_right_at_start() -> void:
+	for late in [0.0, 0.5, 2.0]:
+		slowest = late
+		start({5: [mod("maps")], 3: [mod("maps")], 4: [mod("maps")]})
+		run(late * 2)
+		all_agree()
+		run(late * 2 + 1)
+		begin(0, func(): come(8, null))
+		for id in [3, 4]:
+			join(id)
+		steam.phase = "playing"
+		run(late * 2 + 3)
+		ok("on for those who play", on("maps", 5) and on("maps", 3) and on("maps", 4) and on_in_battle("maps"))
+		run(25)
+		ok("and it stays so", on("maps", 5) and on("maps", 3) and on("maps", 4) and on_in_battle("maps"))
+	slowest = 0.0
+
+# An update of the game can take away what tells who is in the match. Then everybody in the lobby counts.
+func test_without_knowing_who_is_in_the_match() -> void:
+	start({5: [mod("maps")], 3: [mod("maps")]})
+	all_agree()
+	match_of()
+	for id in battle_of(runner()).session.clients:
+		battle_of(runner()).session.clients[id] = {}
+	runner().window.split._links = {3: {}}
+	come(8, null)
+	run(1)
+	ok("off as before", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
+
 # Without the companion nothing that every PC needs can be asked, so there is no question any more.
 func test_somebody_new_without_the_manager() -> void:
 	start({5: [mod("maps")], 3: [mod("maps")]})
 	all_agree()
 	match_of()
-	come(9, null)
+	come_and_play(9, null)
 	run(10)
 	ok("somebody new without the manager: off", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
 	ok("and who it was", told(5)[-1].contains("Player 9"))
@@ -565,7 +669,7 @@ func test_no_tags_in_the_log() -> void:
 	start({5: [mod("maps")], 3: [mod("maps")]})
 	all_agree()
 	match_of()
-	come(9, null)
+	come_and_play(9, null)
 	steam.people[9] = "[b]Nine[/b]"
 	run(10)
 	var logged: Array = pcs[5].window.api.logged
@@ -589,7 +693,7 @@ func test_somebody_new_at_any_moment() -> void:
 		if not on_in_battle("rules"):
 			late.append("%d: never on" % n)
 		run(n * STEP)
-		come(3, null)
+		come_and_play(3, null)
 		for wait in [0.3, 1.0, 3.0, 8.0]:
 			run(wait)
 			if on_in_battle("rules"):
@@ -772,6 +876,7 @@ var said_yes := {}                   # id -> [{key of a mod: id}] that they agre
 var before_crash := {}
 var in_match := false
 var quiet := 0.0                     # seconds since anything happened
+var there_at_start := {}
 var began := {}                      # the mods that ran first in this match
 var first_on := INF
 var ended_at := -INF
@@ -790,7 +895,7 @@ func test_a_window_stands_still() -> void:
 		match_of()
 		frozen[who] = Clock.now + 30.0
 		run(29.5)
-		come(4, [mod("maps")])
+		come_and_play(4, [mod("maps")])
 		run(2.0)
 		ok("%d stood still, and mods pause for somebody who came in meanwhile" % who, not on("maps", 1) and not on("maps", 2) and not on("maps", 3))
 		go(4)
@@ -868,7 +973,7 @@ func test_a_window_misses_the_lobby_between_two_matches() -> void:
 		all_agree()
 		match_of()
 		ok("mods are on in the first match", on("maps", 3))
-		come(4, [mod("maps")])
+		come_and_play(4, [mod("maps")])
 		run(25)
 		ok("somebody came in, and nobody waits for them for ever", not on("maps", 3) and pcs[3].window.main._state == "bad")
 		frozen[3] = Clock.now + 18.0
@@ -1030,6 +1135,7 @@ func _evening(number: int) -> void:
 					too_long = false
 					in_match = true
 					seen.matches += 1
+					there_at_start = steam.people.duplicate()
 					begin(pcs.keys().pick_random() if randi() % 3 == 0 else (steam.owner if pcs.has(steam.owner) else pcs.keys()[0]))
 					everybody_joins()
 			9:
@@ -1086,6 +1192,7 @@ func _reload(pc: PC, mods: Array) -> void:
 	game.main = _helper(pc, game, false)
 	var got: bool = game.main._take_over(true)
 	assert(got)
+	pc.consent.outside = game.main._is_outside
 	game.main._look_at_mods()
 	was.free()
 
@@ -1108,6 +1215,10 @@ func _ended() -> void:
 	doubt = false
 	ended_at = Clock.now
 
+# In the lobby since after START and never in the match. Whoever was there at START counts even if they don't get in.
+func _only_watches(id: int) -> bool:
+	return in_match and not there_at_start.has(id) and not battle_of(runner()).session.clients.has(id) if pcs.has(steam.host) else false
+
 func _wrong(what: String, where: Array) -> void:
 	wrong.get_or_add(what, []).append(where)
 
@@ -1116,8 +1227,12 @@ func _look_around(number: int, turn: int) -> void:
 		if _stands_still(id):
 			quiet = 0.0
 	# What is asked is up to consent.gd, but whatever runs has to be in one yes of everybody.
-	var asked: Array = pcs.values()[0].consent._known.get(pcs.values()[0].consent.question, {"mods": {}}).mods.keys()
-	var agreed_to := func(keys: Array) -> bool: return steam.people.keys().all(func(id): return said_yes.get(id, []).any(func(a): return a.has_all(keys)))
+	var here: Array = steam.people.keys().filter(func(id): return not _only_watches(id))
+	var inside := pcs.values().filter(func(pc): return pc.id in here)
+	if inside.is_empty():
+		return
+	var asked: Array = inside[0].consent._known.get(inside[0].consent.question, {"mods": {}}).mods.keys()
+	var agreed_to := func(keys: Array) -> bool: return here.all(func(id): return said_yes.get(id, []).any(func(a): return a.has_all(keys)))
 	var agreed: bool = agreed_to.call(asked) and not asked.is_empty()
 	not_agreed = 0.0 if agreed else not_agreed + STEP
 	if quiet < 0.3 + 3.0 * slowest:
@@ -1155,7 +1270,7 @@ func _look_around(number: int, turn: int) -> void:
 	seen.calm += 1
 	if agreed and not too_long and not doubt and pcs.has(steam.host) and games.all(func(g): return g[1].online()):
 		for m in runner().mods:
-			var everywhere: bool = pcs.size() == steam.people.size() and pcs.values().all(func(pc): return pc.mods.any(func(o): return Consent._key(o) == Consent._key(m)))
+			var everywhere: bool = inside.size() == here.size() and inside.all(func(pc): return pc.mods.any(func(o): return Consent._key(o) == Consent._key(m)))
 			if first_on == INF and not on.has(m.id) and at_start.has(Consent._key(m)) and m.asks > 0 and m.kind != "never" and (everywhere or m.kind == "host"):
 				_wrong("everybody agrees, and it never came on", at + [m.id, runner().window.main._state, runner().window.main._why, battle_of(runner()).main._state, runner().consent.state(), splits])
 			if began.has(m.id) and not on.has(m.id) and (everywhere or m.kind == "host"):
