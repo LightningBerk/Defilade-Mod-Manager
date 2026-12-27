@@ -58,7 +58,7 @@ case "$what" in
   *)
     for try in "$here"/project/try_*.gd; do
       name=$(basename "$try" .gd)
-      case "$name" in *"$what"*) go "$name" "$name" "--do=$name" & ;; esac
+      case "$name" in *"$what"*) go "$name" "$name" "--do=$name" ${SHOTS:+"--shot=$SHOTS"} ${SIZE:+"--size=$SIZE"} & ;; esac
     done
     wait
     ;;

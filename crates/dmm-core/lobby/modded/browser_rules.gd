@@ -5,12 +5,11 @@ extends RefCounted
 # player's choices. It knows neither Steam nor the game nor a window, so it can be tried alone.
 #
 # A row: {id, title, host, game, mode, rules, map, detail, code, people, places, state, locked, removed, same_game, newer,
-#   delay, mods, more, count, loader, fit}
+#   mods, more, count, loader, fit}
 #   mods   the records that told.gd reads, or null if the list can't be read
 #   more   how many mods the lobby had no room to name, count: how many it says there are
 #   fit    what compare.gd says about these mods and ours, or {} without it: state, word, speaks and more
 #   found  all that told.gd read, for the view of the mods
-#   delay  milliseconds to the host, or -1 if Steam can't tell
 
 const MOST := 100                    # as many as we ask Steam for
 const TITLE := 40
@@ -18,7 +17,7 @@ const NAME := 32
 const LINE := 60
 const MOST_PLACES := 64
 const STATES := ["open", "starting", "ready", "playing"]
-const SORTS := ["best", "title", "game", "people", "mods", "delay"]
+const SORTS := ["best", "title", "game", "people", "mods"]
 # So many letters of what the player types. More would only make the search slow.
 const TYPED := 60
 
@@ -39,7 +38,7 @@ var down := false
 
 # --- What strangers wrote ------------------------------------------------------------------------
 
-## `texts` are the lobby's own texts by our names, `seen` what this PC knows: people, locked, removed, same_game, delay.
+## `texts` are the lobby's own texts by our names, `seen` what this PC knows: people, locked, removed, same_game.
 func row(id: int, texts: Dictionary, seen: Dictionary) -> Dictionary:
 	var host := _line(texts.get("host", ""), NAME)
 	var state := str(texts.get("state", "open"))
@@ -60,7 +59,6 @@ func row(id: int, texts: Dictionary, seen: Dictionary) -> Dictionary:
 		"locked": seen.get("locked", false) == true,
 		"removed": seen.get("removed", false) == true,
 		"same_game": seen.get("same_game", true) == true,
-		"delay": clampi(int(seen.get("delay", -1)), -1, 9999),
 		"newer": seen.get("newer", false) == true,
 		"mods": seen.get("mods"),
 		"more": clampi(int(seen.get("more", 0)), 0, 9999),
@@ -133,7 +131,6 @@ func _passes(r: Dictionary, words: PackedStringArray) -> bool:
 
 # Smaller comes first. The lobby's number at the end keeps equal ones from changing places at each look.
 func _key(r: Dictionary) -> Array:
-	var far: int = r.delay if r.delay >= 0 else 100000
 	var name: String = r.title.to_lower()
 	match sort:
 		"title":
@@ -144,10 +141,7 @@ func _key(r: Dictionary) -> Array:
 			return [-r.people, name, r.id]
 		"mods":
 			return [fit_of(r), str(r.fit.get("word", "")), name, r.id]
-		"delay":
-			return [far, name, r.id]
-	# Steam only estimates the delay, so small differences don't count.
-	return [0 if is_open(r) else 1, 1 if r.locked else 0, fit_of(r), -r.people, far / 40, name, r.id]
+	return [0 if is_open(r) else 1, 1 if r.locked else 0, fit_of(r), -r.people, name, r.id]
 
 
 func _before(a: Array, b: Array) -> bool:

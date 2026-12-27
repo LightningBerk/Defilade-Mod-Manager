@@ -17,11 +17,10 @@ const AT_ONCE := 14                  # so many new lines in a frame, about as ma
 const KEEP_FILE := "user://dmm_modded_list.json"
 const MOST_KEPT := 4096
 # Widths of the columns that don't grow.
-const COLUMNS := {"people": 78.0, "delay": 76.0}
+const COLUMNS := {"people": 78.0}
 # How the others share the rest.
 const GROWS := {"title": 1.1, "game": 1.0, "mods": 1.15}
-const HEADS := {"title": "Lobby", "game": "Game and map", "people": "Players", "mods": "Mods", "delay": "Delay"}
-const FAR := 160                     # milliseconds from which orders feel late
+const HEADS := {"title": "Lobby", "game": "Game and map", "people": "Players", "mods": "Mods"}
 
 var _hub
 var _look
@@ -39,7 +38,6 @@ var _next := 0.0
 var _told := {}                      # what the side shows at the moment, so that it is only built anew when it changes
 var _typing := 0.0
 var _due := false                    # there are lines still to be built
-var _has_delay := false
 
 var _field: LineEdit
 var _games: Button
@@ -159,7 +157,6 @@ func _on_found(rows: Array) -> void:
 	_ever = true
 	_trouble = ""
 	_rows = rows
-	_has_delay = rows.any(func(r): return r.delay >= 0)
 	_fill()
 
 
@@ -291,7 +288,6 @@ func _fill(anew := false) -> void:
 		_heads[by].button_pressed = _rules.sort == by
 		_heads[by].get_node("Mark").down = _rules.down
 		_heads[by].get_node("Mark").queue_redraw()
-	_heads.delay.visible = _has_delay
 	_say_empty()
 	_say_count()
 	_show_side()
@@ -444,8 +440,6 @@ func _write_line(line: Button, r: Dictionary) -> void:
 	_write(line, "people", "%d / %d" % [r.people, r.places] if r.places > 0 else str(r.people), _state_word(r), ink)
 	var fit := _fit_words(r)
 	_write(line, "mods", fit[0], _mods_word(r), _look.FAINT if out else fit[1])
-	_write(line, "delay", "%d ms" % r.delay if r.delay >= 0 else "?", "", _look.WARN if r.delay >= FAR and not out else ink)
-	line.get_node("Cells/delay").visible = _has_delay
 
 
 func _write(line: Button, cell: String, upper: String, lower: String, colour: Color) -> void:
@@ -537,8 +531,6 @@ func _show_side() -> void:
 	_fact("Players", ("%d of %d places taken" % [r.people, r.places]) if r.places > 0 else str(r.people))
 	_fact("Now", {"open": "Waiting for players", "starting": "Starting", "ready": "Starting", "playing": "In battle"}[r.state])
 	_fact("Entry", "Asks for a password" if r.locked else "")
-	if r.delay >= 0:
-		_fact("Delay", "about %d ms%s" % [r.delay, ", orders may feel late" if r.delay >= FAR else ""])
 	_side_box.add_child(_look.gap(14))
 	_side_mods(r, same_lobby)
 	_side_picture(r)
@@ -604,6 +596,9 @@ func _build() -> void:
 	_build_line_looks()
 	var all: VBoxContainer = _look.column(8)
 	all.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# The window cuts a page off at its edge, and with it half of the thin line around the panes.
+	all.offset_right = -2
+	all.offset_bottom = -2
 	add_child(all)
 	var top: HBoxContainer = _look.row(10)
 	all.add_child(top)

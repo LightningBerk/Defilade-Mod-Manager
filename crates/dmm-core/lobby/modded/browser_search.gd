@@ -18,12 +18,10 @@ const NEEDS := {
 	"core/build_stamp.gd": ["label"],
 }
 # Only for more to tell. The list works without them.
-const NICE := {"core/lobby_door.gd": ["listed_lock", "listed_out"], "core/steam_link.gd": ["ping_place", "ping_between", "answers_lost"]}
+const NICE := {"core/lobby_door.gd": ["listed_lock", "listed_out"], "core/steam_link.gd": ["answers_lost"]}
 const NO_STEAM := "Steam isn't there. Start Steam, then start Defilade again."
 const CHANGED := "This version of Defilade changed how lobbies are found, so there is no list until Modded Multiplayer is updated."
 const NO_ANSWER := "Steam didn't answer. The list may be out of date."
-const KEY_AT := "mm_at"              # where the host is, as Steam writes it. Only for the delay
-const LONGEST_AT := 1024
 const BUDGET_US := 2000              # reading takes at most so long in a frame
 const FIRST_US := 8000               # and so long while there is no list to look at yet
 
@@ -40,7 +38,6 @@ var _first := true
 var _rows: Array = []
 var _number := 0                     # of the search, so that an answer to an older one is thrown away
 var _mine := {}
-var _place := ""
 var _gone = null                     # what an update of the game took away, looked up at the first search
 var _build := ""
 var _door
@@ -155,9 +152,6 @@ func _row(link, id: int) -> Dictionary:
 		seen.locked = _door.listed_lock(link, id) == true
 	if _has.listed_out:
 		seen.removed = _door.listed_out(link, id) == true
-	var at: String = get.call(KEY_AT)
-	if _place != "" and at != "" and at.length() <= LONGEST_AT:
-		seen.delay = int(link.ping_between(_place, at))
 	var mods := _mods(id, get)
 	seen.found = mods
 	if mods.get("ok", false):
@@ -224,8 +218,6 @@ func _prepare(link) -> void:
 	for name in NICE["core/lobby_door.gd"]:
 		_has[name] = _door is Script and _can(_door, name)
 	_has.answers_lost = "answers_lost" in link
-	_has.ping = link.has_method("ping_place") and link.has_method("ping_between")
-	_place = str(link.ping_place()) if _has.ping else ""
 	var stamp = _hub.line.script_of("core/build_stamp.gd")
 	_build = str(stamp.label()) if stamp is Script else ""
 
