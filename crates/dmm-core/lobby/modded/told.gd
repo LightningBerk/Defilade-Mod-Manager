@@ -92,8 +92,8 @@ static func _size(entries: Array) -> int:
 ##   ok      it says something about its mods in a way that we understand
 ##   newer   it was made with a newer version of this format. Its list isn't read then
 ##   mods    [{id, name, version, print, kind, asks, page, hint}], as consent.gd has them
-##   more    how many the list doesn't name, for want of room
-##   bad     how many entries made no sense and were left out
+##   more    how many `mods` doesn't have: there was no room for them, or their entries made no sense
+##   bad     how many of those made no sense
 ##   count   how many mods in all
 ##   loader  the version of DefiladeSE there
 ##   by      the Steam number of the player whose mods these are, 0 if it isn't said
@@ -129,8 +129,10 @@ func read(get_text: Callable) -> Dictionary:
 			continue
 		ids[m.id] = true
 		found.mods.append(m)
-	# It may say any number. It never counts fewer than it names.
+	# It may say any number. It never counts fewer than it names. Whoever compares only looks at `more`, so it has to have
+	# everything that nobody can check, or a list that can't be read would look like one that asks for nothing.
 	found.count = maxi(found.count, found.mods.size() + found.more + found.bad)
+	found.more = found.count - found.mods.size()
 	return found
 
 
@@ -171,7 +173,7 @@ func whole(found: Dictionary) -> Dictionary:
 	var out: Dictionary = {"ok": true, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0}.merged(found, true)
 	if not out.mods is Array:
 		out.mods = []
-	out.count = maxi(out.count, out.mods.size() + out.more + out.bad)
+	out.count = maxi(out.count, out.mods.size() + maxi(out.more, out.bad))
 	return out
 
 
@@ -212,6 +214,8 @@ func gaps(found: Dictionary) -> String:
 	if not found.ok:
 		return "This lobby doesn't say which mods it has."
 	var missing: int = found.count - found.mods.size()
+	if found.mods.is_empty() and missing > 0:
+		return "The host lists %s, but the list can't be read." % ("1 mod" if missing == 1 else "%d mods" % missing)
 	return "" if missing <= 0 else "1 more mod isn't named here." if missing == 1 else "%d more mods aren't named here." % missing
 
 

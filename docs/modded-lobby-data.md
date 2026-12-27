@@ -24,7 +24,7 @@ may say that a list shows all mods.
 
 ## Reading what a stranger wrote
 
-- An entry that makes no sense takes only itself out and is counted. A label that we don't know counts as "not tested". Numbers are cut.
+- An entry that makes no sense takes only itself out and counts as one of those that aren't named, so that a list nobody can read never looks like one that asks for nothing. A label that we don't know counts as "not tested". Numbers are cut.
 - Texts lose invisible letters and those that turn text around (`plain` in `consent.gd`). They only ever go into plain labels.
 - A name that looks like an address on the web isn't shown, because a public list is a good place for advertising. The mod's id takes its place.
 - Nothing is downloaded, opened or loaded because of a list. `page` is a number for a page of Defilade on Nexus Mods and may be the wrong one.
