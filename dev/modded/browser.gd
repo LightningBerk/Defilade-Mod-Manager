@@ -4,7 +4,7 @@ extends SceneTree
 # Without a screen: xvfb-run -a -s "-screen 0 1920x1080x24" in front of it.
 
 const DIR := "../../crates/dmm-core/lobby/"
-const ALL := 41
+const ALL := 44
 
 var failed := 0
 var done := 0
@@ -69,33 +69,44 @@ class Line extends RefCounted:
 	func script_of(path: String):
 		return scripts.get(path)
 
+	var joined := []
+
+	func join(id: int) -> void:
+		joined.append(id)
+
 	func missing(_needs) -> Array:
 		return []
 
 
-class Window_ extends RefCounted:
-	var went := []
-	var said := []
+# Any page beside ours. It notes what it was told.
+class Other extends Control:
+	var arg
+	var news := []
 
-	func go(to: String, arg = null) -> void:
-		went.append([to, arg])
-
-	func tell(text: String) -> void:
-		said.append(text)
-
-	func redraw_foot() -> void:
-		pass
+	func setup(_hub) -> void: pass
+	func opened(to) -> void: arg = to
+	func closed() -> void: pass
+	func refresh() -> void: pass
+	func title() -> String: return "Other"
+	func foot() -> Array: return []
+	func back() -> bool: return false
+	func update(row) -> void: news.append(row)
+	func gone() -> void: news.append(null)
 
 
 class Hub extends RefCounted:
 	var line := Line.new()
-	var window := Window_.new()
+	var window
+	var consent_rules
 	var look
 	var told
 	var parts := {}
 	var have := {"running": [], "resting": []}
 
 	func part(name: String):
+		return parts.get(name)
+
+	func panel(name: String):
 		return parts.get(name)
 
 	func mine() -> Dictionary:
@@ -134,30 +145,26 @@ func _run() -> void:
 		"core/lobby_door.gd": _made("static func listed_lock(link, id):\n\treturn link.lobby_data(id, \"lock\") != \"\"\nstatic func listed_out(link, id):\n\treturn link.lobby_data(id, \"kick\") == \"me\"\n"),
 	}
 	plain = _script(here.path_join("consent.gd"))
-	var look_file := here.path_join("modded/look.gd")
-	hub.look = _script(look_file if FileAccess.file_exists(look_file) else OS.get_environment("LOOK")).new()
+	hub.consent_rules = plain
+	hub.look = _script(here.path_join("modded/look.gd")).new()
+	hub.parts = {"create": Other, "join_page": Other, "room": Other}
 	for name in ["browser", "browser_rules", "browser_search", "told", "mods_view"]:
 		hub.parts[name] = _script(here.path_join("modded/%s.gd" % name))
 	hub.told = hub.parts.told.new(plain)
 	# Stand-ins for the parts that compare a lobby's mods with ours and say what it plays.
-	hub.parts.compare = _made("static func compare(theirs, more, mine, _h = false):\n\tvar run = mine.running.map(func(m): return m.id)\n\tvar rest = mine.resting.map(func(m): return m.id)\n\tvar g = 0\n\tvar t = 0\n\tfor m in theirs:\n\t\tif m.id in run: continue\n\t\tif m.id in rest: t += 1\n\t\telse: g += 1\n\treturn {\"rows\": theirs.map(func(m): return {\"mod\": m, \"state\": \"same\" if m.id in run else (\"off\" if m.id in rest else \"missing\"), \"have\": {}}), \"sum\": {\"ready\": g + t + more == 0, \"get\": g, \"turn_on\": t, \"change\": 0, \"extra\": 0, \"unknown\": more, \"word\": \"%d to get\" % g if g > 0 else (\"%d turned off\" % t if t > 0 else \"You have all\")}}\n")
-	hub.parts.settings = _made("static func words_of(get):\n\treturn {\"game\": get.call(\"g\"), \"mode\": get.call(\"m\"), \"rules\": get.call(\"r\")}\n")
-	hub.parts.maps = _made("static func words_of(get):\n\treturn {\"map\": get.call(\"map\"), \"detail\": \"\", \"code\": \"\"}\nstatic func picture(_get, wide):\n\tvar c = ColorRect.new()\n\tc.color = Color(0.3, 0.35, 0.3)\n\tc.custom_minimum_size = Vector2(wide, wide)\n\tc.size_flags_horizontal = 0\n\treturn c\n")
+	hub.parts.compare = _made("static func compare(theirs, mine, more):\n\tif theirs == null: return {\"state\": \"unknown\", \"word\": \"Can't be told\", \"speaks\": true, \"rows\": []}\n\tvar run = mine.running.map(func(m): return m.id)\n\tvar rest = mine.resting.map(func(m): return m.id)\n\tvar rows = theirs.map(func(m): return {\"mod\": m, \"state\": \"same\" if m.id in run else (\"off\" if m.id in rest else \"missing\"), \"have\": {}})\n\tvar g = rows.filter(func(x): return x.state == \"missing\").size()\n\tvar t = rows.filter(func(x): return x.state == \"off\").size()\n\treturn {\"rows\": rows, \"speaks\": g + t > 0, \"state\": \"get\" if g > 0 else (\"load\" if t > 0 else \"same\"), \"word\": \"%d to get\" % g if g > 0 else (\"%d to turn on\" % t if t > 0 else \"You have all\")}\n")
+	hub.parts.settings = _made("extends RefCounted\nstatic func words_of(get):\n\treturn {\"game\": get.call(\"g\"), \"mode\": get.call(\"m\"), \"rules\": get.call(\"r\")}\n")
+	hub.parts.maps = _made("extends RefCounted\nstatic func words_of(get):\n\treturn {\"map\": get.call(\"map\"), \"detail\": \"\", \"code\": \"\"}\nstatic func picture(_get, wide):\n\tvar c = ColorRect.new()\n\tc.color = Color(0.3, 0.35, 0.3)\n\tc.custom_minimum_size = Vector2(wide, wide)\n\tc.size_flags_horizontal = 0\n\treturn c\n")
 	hub.have = {"running": [{"id": "undead"}, {"id": "gore"}], "resting": [{"id": "uniforms"}]}
 
 	_rules()
-	var back := ColorRect.new()
-	back.color = Color(0.07, 0.09, 0.1)
-	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.add_child(back)
-	page = hub.parts.browser.new()
-	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in [SIDE_LEFT, SIDE_TOP]:
-		page.set_offset(side, 60)
-	page.offset_right = -60
-	page.offset_bottom = -90
-	page.setup(hub)
-	root.add_child(page)
+	var behind := ColorRect.new()
+	behind.color = Color(0.3, 0.34, 0.3)
+	behind.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(behind)
+	hub.window = _script(here.path_join("modded/window.gd")).new()
+	hub.window.setup(hub)
+	root.add_child(hub.window)
 	await _wait(3)
 	await _page()
 	# An error in a script ends it in the middle, without a word. Then the number doesn't fit.
@@ -188,7 +195,7 @@ func _shot(name: String) -> void:
 # --- The rules alone -----------------------------------------------------------------------------------
 
 func _row(r, id: int, texts := {}, seen := {}) -> Dictionary:
-	return r.row(id, {"host": "Host %d" % id, "places": "4", "state": "open"}.merged(texts, true), {"people": 1, "mods": [], "fit": {"ready": true}}.merged(seen, true))
+	return r.row(id, {"host": "Host %d" % id, "places": "4", "state": "open"}.merged(texts, true), {"people": 1, "mods": [], "fit": {"state": "same"}}.merged(seen, true))
 
 
 func _rules() -> void:
@@ -198,7 +205,7 @@ func _rules() -> void:
 	var full := _row(r, 1, {}, {"people": 4})
 	var good := _row(r, 2, {"title": "Big war"}, {"people": 3})
 	var locked := _row(r, 3, {}, {"locked": true})
-	var get := _row(r, 4, {"mode": "Conquest", "game": "Skirmish"}, {"people": 3, "fit": {"ready": false, "get": 2}})
+	var get := _row(r, 4, {"mode": "Conquest", "game": "Skirmish"}, {"people": 3, "fit": {"state": "get"}})
 	var other := _row(r, 5, {}, {"same_game": false})
 	var playing := _row(r, 6, {"state": "playing"})
 	var all := [full, locked, get, other, playing, good]
@@ -282,7 +289,8 @@ func _again() -> void:
 func _page() -> void:
 	var link: Link = hub.line.lobby.link
 	link.slow = true
-	page.opened()
+	hub.window.go("browser")
+	page = hub.window.page_of("browser")
 	await _wait(3)
 	_check("it asks at once, for modded lobbies only and in our name", link.asked.size() == 1 and link.asked[0][0] == "dmm_modded" and ["str", "game", "dmm_modded"] in link.asked[0][1])
 	_check("it says that it is looking", page._empty.visible and "Looking" in page._empty.get_node("Head").text)
@@ -316,7 +324,7 @@ func _page() -> void:
 	_check("nothing is chosen by itself", page._chosen == 0)
 	await _shot("3-list")
 	await _click(_middle(page._lines[14]))
-	_check("a click chooses", page._chosen == 14 and page._lines[14].button_pressed and hub.window.went.is_empty())
+	_check("a click chooses", page._chosen == 14 and page._lines[14].button_pressed and hub.window.page == "browser")
 	_check("Join is there although mods are missing", page.foot()[2].off == "" and page.foot()[2].main)
 	await _wait(3)
 	await _shot("4-chosen")
@@ -329,9 +337,24 @@ func _page() -> void:
 	await _key(KEY_UP)
 	_check("arrow keys choose the next one", page._chosen == 13)
 	await _key(KEY_ENTER)
-	_check("Enter goes on to joining", hub.window.went.size() == 1 and hub.window.went[0][0] == "join" and hub.window.went[0][1].id == 13)
+	var other = hub.window.page_of("join")
+	_check("Enter goes on to the page about the mods, if there is something to say", hub.window.page == "join" and other.arg.id == 13 and hub.line.joined.is_empty())
+	link.lobbies[13].people = 3
+	page._next = 0.0
+	await _wait(6)
+	_check("that page hears how the lobby changes", other.news.size() == 1 and other.news[0].people == 3)
+	var kept: Dictionary = link.lobbies[13]
+	link.lobbies.erase(13)
+	page._next = 0.0
+	await _wait(6)
+	_check("and when it is gone", other.news.size() == 2 and other.news[1] == null)
+	link.lobbies[13] = kept
+	link.lobbies[13].people = 2
+	hub.window.back()
+	await _wait(6)
+	_check("on the way back the choice is still there", hub.window.page == "browser" and page._chosen == 13 and page._watched == 0)
 	await _click(_middle(page._lines[11]), true)
-	_check("so does a double click, once", hub.window.went.size() == 2 and hub.window.went[1][1].id == 11)
+	_check("a double click joins at once when the mods are the same, and only once", hub.line.joined == [11] and hub.window.page == "browser")
 
 	# The list changes while the player points at it.
 	var move := InputEventMouseMotion.new()
@@ -414,7 +437,7 @@ func _page() -> void:
 	await _wait(3)
 	_check("long texts push nothing out of the page", page._side.get_global_rect().end.x <= page.get_global_rect().end.x + 1.0 and page._scroll.get_global_rect().end.x < page._side.get_global_rect().position.x)
 	await _shot("7-hostile")
-	page.closed()
+	hub.window.close()
 	var asked := link.asked.size()
 	page._next = 0.0
 	await _wait(5)

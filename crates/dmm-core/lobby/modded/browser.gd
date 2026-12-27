@@ -602,7 +602,7 @@ func _side_mods(r: Dictionary, same_lobby: bool) -> void:
 
 func _build() -> void:
 	_build_line_looks()
-	var all: VBoxContainer = _look.column(12)
+	var all: VBoxContainer = _look.column(8)
 	all.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(all)
 	var top: HBoxContainer = _look.row(10)
@@ -629,7 +629,12 @@ func _build() -> void:
 	_count.clip_text = true
 	_all = _small("Show all")
 	_all.pressed.connect(_show_all)
-	said.custom_minimum_size.y = _look.px(42)
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var low = _all.get_theme_stylebox(state).duplicate()
+		low.content_margin_top = 4
+		low.content_margin_bottom = 4
+		_all.add_theme_stylebox_override(state, low)
+	said.custom_minimum_size.y = _look.px(32)
 	said.add_child(_count)
 	said.add_child(_all)
 	all.add_child(said)
