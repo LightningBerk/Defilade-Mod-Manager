@@ -9,6 +9,7 @@ dev/modded/run.sh <Godot> pictures <folder> room     # pictures of all states of
 dev/modded/run.sh <Godot> states                     # which pages and states there are
 dev/modded/run.sh <Godot>                            # all tries
 dev/modded/run.sh <Godot> whole                      # those with this in their name
+SIZE=1280x720 SHOTS=<folder> dev/modded/run.sh <Godot> browser   # in another size, with the pictures a try takes on its way
 ```
 
 | File in `project/` | |

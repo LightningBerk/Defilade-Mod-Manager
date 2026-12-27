@@ -18,12 +18,11 @@ const NEEDS := {
 	"core/build_stamp.gd": ["label"],
 }
 # Only for more to tell. The list works without them.
-const NICE := {"core/lobby_door.gd": ["listed_lock", "listed_out"], "core/steam_link.gd": ["ping_place", "ping_between", "answers_lost"]}
-const NO_STEAM := "Steam isn't there. Start Steam, then start Defilade again."
-const NO_ANSWER := "Steam didn't answer. The list may be out of date."
-const KEY_AT := "mm_at"              # where the host is, as Steam writes it. Only for the delay
-const LONGEST_AT := 1024
+const NICE := {"core/lobby_door.gd": ["listed_lock", "listed_out"], "core/steam_link.gd": ["answers_lost"]}
+const CHANGED := "This version of Defilade changed how lobbies are found, so there is no list until Modded Multiplayer is updated."
+const NO_ANSWER := "Steam didn't answer. Refresh to try again."
 const BUDGET_US := 2000              # reading takes at most so long in a frame
+const FIRST_US := 8000               # and so long while there is no list to look at yet
 
 var searching := false
 var asked_at := 0                    # milliseconds, for "Steam takes its time"
@@ -34,10 +33,11 @@ var _words := {}                     # part -> its panel with `words_of`, or nul
 var _told
 var _compare
 var _to_read: Array = []
+var _first := true
 var _rows: Array = []
 var _number := 0                     # of the search, so that an answer to an older one is thrown away
 var _mine := {}
-var _place := ""
+var _gone = null                     # what an update of the game took away, looked up at the first search
 var _build := ""
 var _door
 var _has := {}
@@ -67,7 +67,14 @@ func look(mine: Dictionary) -> void:
 		return
 	var link = _link()
 	if link == null:
-		failed.emit(NO_STEAM)
+		failed.emit(_hub.line.why_not())
+		return
+	if _gone == null:
+		_gone = missing()
+		if not _gone.is_empty():
+			push_warning("The list of modded lobbies needs: " + ", ".join(PackedStringArray(_gone)))
+	if not _gone.is_empty():
+		failed.emit(CHANGED)
 		return
 	searching = true
 	_mine = mine
@@ -80,6 +87,7 @@ func look(mine: Dictionary) -> void:
 
 ## Forgets a search that is under way, when the page closes.
 func stop() -> void:
+	_first = true
 	_number += 1
 	searching = false
 	_to_read = []
@@ -92,7 +100,7 @@ func _on_answer(ids: Array, number: int, lost: int) -> void:
 	# The game gives an empty list, too, when Steam said nothing. That is something else than no lobbies.
 	if link == null or (ids.is_empty() and _has.answers_lost and int(link.answers_lost) > lost):
 		searching = false
-		failed.emit(NO_ANSWER if link != null else NO_STEAM)
+		failed.emit(NO_ANSWER if link != null else _hub.line.why_not())
 		return
 	_rows = []
 	_to_read = ids.slice(0, _rules.MOST)
@@ -107,9 +115,9 @@ func tick() -> void:
 	var link = _link()
 	if link == null:
 		stop()
-		failed.emit(NO_STEAM)
+		failed.emit(_hub.line.why_not())
 		return
-	var until := Time.get_ticks_usec() + BUDGET_US
+	var until := Time.get_ticks_usec() + (FIRST_US if _first else BUDGET_US)
 	while not _to_read.is_empty() and Time.get_ticks_usec() < until:
 		var r := _row(link, int(_to_read.pop_back()))
 		_compare_one(r, _mine)
@@ -120,6 +128,7 @@ func tick() -> void:
 
 func _done() -> void:
 	searching = false
+	_first = false
 	# Lists of lobbies that are gone needn't be remembered.
 	var here := {}
 	for r in _rows:
@@ -142,9 +151,6 @@ func _row(link, id: int) -> Dictionary:
 		seen.locked = _door.listed_lock(link, id) == true
 	if _has.listed_out:
 		seen.removed = _door.listed_out(link, id) == true
-	var at: String = get.call(KEY_AT)
-	if _place != "" and at != "" and at.length() <= LONGEST_AT:
-		seen.delay = int(link.ping_between(_place, at))
 	var mods := _mods(id, get)
 	seen.found = mods
 	if mods.get("ok", false):
@@ -192,6 +198,9 @@ func _compare_one(r: Dictionary, mine: Dictionary) -> void:
 # --- The game's line to Steam ----------------------------------------------------------------------
 
 func _link():
+	# line.gd looks for the game's lobby now and then. Whoever opens the page before that needn't wait for it.
+	if not _hub.line.find():
+		return null
 	var lb = _hub.line.raw()
 	if not is_instance_valid(lb) or not is_instance_valid(lb.get("link")) or lb.link.on != true:
 		return null
@@ -204,8 +213,6 @@ func _prepare(link) -> void:
 	for name in NICE["core/lobby_door.gd"]:
 		_has[name] = _door is Script and _can(_door, name)
 	_has.answers_lost = "answers_lost" in link
-	_has.ping = link.has_method("ping_place") and link.has_method("ping_between")
-	_place = str(link.ping_place()) if _has.ping else ""
 	var stamp = _hub.line.script_of("core/build_stamp.gd")
 	_build = str(stamp.label()) if stamp is Script else ""
 

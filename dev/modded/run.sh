@@ -61,7 +61,7 @@ case "$what" in
     for try in "$here"/project/try_*.gd; do
       name=$(basename "$try" .gd)
       case "$name" in *"$what"*) ;; *) continue ;; esac
-      go "$name" "$name" "--do=$name" ${3:+"--shot=$3"} &
+      go "$name" "$name" "--do=$name" ${3:+"--shot=$3"} ${SIZE:+"--size=$SIZE"} &
       # Not all at once: some of them take times.
       n=$((n + 1))
       [ $((n % ${AT_ONCE:-4})) != 0 ] || wait

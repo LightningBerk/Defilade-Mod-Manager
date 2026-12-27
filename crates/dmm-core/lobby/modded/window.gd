@@ -228,6 +228,13 @@ func _give_focus() -> void:
 		first.grab_focus()
 
 
+## The button at the foot that stands out, for a page on which nothing else is to be done.
+func focus_main() -> void:
+	for i in _foot_was.size():
+		if _foot_was[i][1]:
+			_foot.get_children().filter(func(b): return b is Button)[i].grab_focus()
+
+
 func _first(node: Node) -> Control:
 	for child in node.get_children():
 		if child is Control and child.is_visible_in_tree():

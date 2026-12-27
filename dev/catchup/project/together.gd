@@ -12,6 +12,7 @@ class Api:
 	func get_se(): return self
 	func resolve_path(file: String) -> String: return (parts if file.ends_with(".gd") else data).path_join(file)
 	func is_in_match() -> bool: return in_match
+	func log_info(_text: String) -> void: pass
 	func is_online_mp() -> bool: return in_match
 	func log_warn(text: String) -> void: print("FAILED  ", text)
 	func load_script(file: String) -> GDScript:
