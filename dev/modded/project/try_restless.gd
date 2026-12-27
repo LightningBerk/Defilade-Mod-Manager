@@ -65,7 +65,7 @@ func run(main: Node) -> void:
 	t.ok("joined with what the list knew", await t.until(func(): return t.hub.window.page == "room"))
 	await t.wait(1.0)
 	await t.shot("restless-room")
-	var tab: Button = t.button("Mods (1 to sort out)")
+	var tab: Button = t.button("Mods: 1 to get")
 	t.ok("the room says that a mod needs a look", tab != null)
 	if tab != null:
 		await t.click(tab)

@@ -76,6 +76,14 @@ func _as_host() -> void:
 	await t.press("Really")
 	t.ok("and then they are out", await t.until(func(): return cy.lobby.lobby == 0))
 	t.ok("the room says so", await t.until(func(): return "%s left." % cy.link.my_name in _chat()))
+	# A password, set and taken away in the room.
+	await t.press("Set a password")
+	await t.type("open sesame")
+	await t.key(KEY_ENTER)
+	t.ok("the host sets a password", await t.until(func(): return t.hub.line.locked() and t.button("Remove password") != null) and "with a password" in _room()._about.text, _room()._about.text)
+	t.ok("whoever is here stays", lobby.members.has(bo.number) and bo.lobby.lobby == lobby.lobby)
+	await t.press("Remove password")
+	t.ok("and takes it away", await t.until(func(): return not t.hub.line.locked() and t.button("Set a password") != null))
 	# Its name.
 	await t.press("Rename")
 	_room()._name_edit.text = ""
@@ -147,6 +155,11 @@ func _as_guest() -> void:
 	await t.wait(0.5)
 	t.ok("who sits where stays", lobby.my_seat() == "w2", lobby.my_seat())
 	t.ok("and can do what a host can", t.button("Rename") != null and t.button("Start") != null)
+	t.ok("the old password lets nobody in, which is said", t.hub.line.locked() and not t.hub.line.knows_password() and "lets nobody new in" in t.words())
+	await t.press("Change password")
+	await t.type("ours")
+	await t.key(KEY_ENTER)
+	t.ok("a new one mends that", await t.until(func(): return t.hub.line.knows_password() and not "lets nobody new in" in t.words()))
 
 
 func _host_mods(host: Node, which: Array) -> void:

@@ -6,6 +6,7 @@ extends VBoxContainer
 # seats.gd and settings.gd, and what others wrote goes into plain labels, cut.
 
 const EDGE := 2
+const PASSWORD_MOST := 24
 const MARK_LATE := 6.0               # seconds
 const WITHOUT := "They see Defilade's own lobby page and can play along. Mods that everybody needs stay off while they are here."
 const TABS := [["settings", "Match"], ["maps", "Map"], ["mods_view", "Mods"]]
@@ -35,6 +36,7 @@ var _door_edit: LineEdit
 var _door_text: Label
 var _inside: Control
 var _name_edit: LineEdit
+var _typing_for := ""                # what is typed in there: "name" or "password"
 var _about: Label
 var _banner: Control
 var _banner_text: Label
@@ -156,7 +158,7 @@ func _build() -> void:
 	add_child(_door)
 	_door_text = _look.paragraph("", 3, 15, _look.SOFT)
 	door.body.add_child(_door_text)
-	_door_edit = _look.field("Password", 24)
+	_door_edit = _look.field("Password", PASSWORD_MOST)
 	_door_edit.secret = true
 	_door_edit.text_submitted.connect(func(_t): _knock())
 	door.body.add_child(_door_edit)
@@ -411,13 +413,28 @@ func _draw_head() -> void:
 	var about := PackedStringArray()
 	if _panels.settings.has_method("summary"):
 		about.append(_look.plain(_panels.settings.summary(), 160))
+	var map := str(_words_now().get("map", ""))
+	if map != "":
+		about.append(map)
 	if _line.locked():
 		about.append("with a password")
 	_set_text(_about, "  ·  ".join(about))
 
 
 func _start_naming() -> void:
-	_name_edit.text = _look.plain(_line.title(), TITLE_MOST)
+	_type_for("name", "Name of the lobby", _look.plain(_line.title(), TITLE_MOST), TITLE_MOST)
+
+
+func _start_password() -> void:
+	_type_for("password", "New password, then Enter", "", PASSWORD_MOST)
+
+
+# One field for the few things a host types.
+func _type_for(what: String, hint: String, text: String, most: int) -> void:
+	_typing_for = what
+	_name_edit.placeholder_text = hint
+	_name_edit.max_length = most
+	_name_edit.text = text
 	_name_edit.show()
 	_name_edit.grab_focus()
 	_name_edit.select_all()
@@ -425,12 +442,26 @@ func _start_naming() -> void:
 
 func _named(text: String) -> void:
 	_name_edit.hide()
-	if _line.i_am_owner():
+	_name_edit.text = ""
+	if _line.i_am_owner() and _typing_for == "name":
 		_line.set_title(_look.plain(text, TITLE_MOST))
+	elif _line.i_am_owner() and text.strip_edges() != "":
+		_line.set_password(text.strip_edges())
+		_tell_password("The lobby has a new password now. Whoever is here stays.")
 	_hub.window.refresh()
 	_draw_head()
 	if _tools.get_child_count() > 0:
 		_tools.get_child(0).grab_focus()
+
+
+func _open_to_all() -> void:
+	_line.set_password("")
+	_tell_password("The lobby has no password any more.")
+
+
+func _tell_password(words: String) -> void:
+	_note(words)
+	refresh()
 
 
 # --- Sides and seats -----------------------------------------------------------------------------
@@ -753,7 +784,7 @@ func _draw_loose(people: Array) -> void:
 	for one in people:
 		if one.waits_at_door or one.seat == "":
 			entries.append([one.id, _look.plain(one.name, NAME_MOST), one.waits_at_door, _sure == one.id])
-	var shown := str([entries, _line.i_am_owner(), _line.locked() and not _line.knows_password()])
+	var shown := str([entries, _line.i_am_owner()])
 	if shown == _loose_shown:
 		return
 	_loose_shown = shown
@@ -769,10 +800,6 @@ func _draw_loose(people: Array) -> void:
 		if _line.i_am_owner() and entry[0] != _line.me():
 			row.add_child(_small("Really remove?" if entry[3] else "Remove", _remove_loose.bind(entry[0])))
 		_loose.add_child(row)
-	if _line.i_am_owner() and _line.locked() and not _line.knows_password():
-		var note: Label = _text("The host before you set the password. Set a new one, or nobody new can come in.", "warn")
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_loose.add_child(note)
 
 
 func _remove_loose(id: int) -> void:
@@ -786,6 +813,9 @@ func _draw_tools() -> void:
 		tools.append(["Leave %s where they are" % _look.plain(_name_of(_moving), NAME_MOST), _stop_moving])
 	elif _line.i_am_owner() and _line.phase() == "open":
 		tools.append(["Rename lobby", _start_naming])
+		tools.append(["Change password" if _line.locked() else "Set a password", _start_password])
+		if _line.locked():
+			tools.append(["Remove password", _open_to_all])
 		if _seats.why_no_move() == "" and _people_here().filter(func(p): return p.seat != "").size() > 1:
 			tools.append(["Shuffle players", func(): _tell(_seats.shuffle())])
 	var shown := str(tools.map(func(t): return t[0]))
@@ -1038,13 +1068,11 @@ func _draw_mods() -> void:
 	view.show_mods(found, compared)
 	_mods_note.text = _hub.told.stale(found, _line.owner_number()) if _hub.told.has_method("stale") else ""
 	_mods_note.visible = _mods_note.text != ""
-	var left := 0
-	for row in compared.get("rows", []):
-		if row.state in ["missing", "other", "off"]:
-			left += 1
+	# In the same words as in the list of lobbies.
+	var left: bool = compared.get("state", "") in ["get", "load"]
 	for tab in _tabs.get_children():
 		if tab.get_meta("tab") == "mods_view":
-			tab.text = ("Mods (%d to sort out)" % left if left > 0 else "Mods").to_upper()
+			tab.text = ("Mods: %s" % compared.word if left else "Mods").to_upper()
 
 
 # --- Ready, start, leave -------------------------------------------------------------------------
@@ -1104,23 +1132,26 @@ func _draw_status(people: Array) -> void:
 			kind = "warn" if _hub.matches.state().get("warn", false) == true else "text"
 	elif _moving != 0:
 		text = "Choose a seat for %s. Whoever sits there gets theirs." % _look.plain(_name_of(_moving), NAME_MOST)
+	elif _line.i_am_owner() and _line.locked() and not _line.knows_password():
+		text = "The last host's password lets nobody new in. Change or remove it."
+		kind = "warn"
 	elif _line.i_am_owner():
 		# What START waits for stands beside it.
 		if _why_not_start() == "":
-			text = ("Everybody is ready" if _ready_left == "" else "Everybody is still ready from the last match") if people.size() > 1 else "Nobody else is here yet"
+			text = ("Everybody is ready." if _ready_left == "" else "Everybody is still ready from the last match.") if people.size() > 1 else "Nobody else is here yet."
 			kind = "good" if people.size() > 1 else "soft"
 			# Only said, because the host may start all the same.
 			var away := people.filter(func(p): return p.id in _not_back())
 			if not away.is_empty():
-				text = "%s %s still at the end of the last match" % [_names(away), "is" if away.size() == 1 else "are"]
+				text = "%s %s still at the end of the last match." % [_names(away), "is" if away.size() == 1 else "are"]
 				kind = "soft"
 	elif not _am_ready():
-		text = "Press Ready when you want to play"
+		text = "Press Ready when you want to play."
 	elif _not_ready(people).is_empty():
-		text = "Everybody is ready. %s starts the match" % _look.plain(_name_of(_line.owner_number()), NAME_MOST)
+		text = "Everybody is ready. %s starts the match." % _look.plain(_name_of(_line.owner_number()), NAME_MOST)
 		kind = "good"
 	else:
-		text = "Waiting for %s" % _names(_not_ready(people))
+		text = "Waiting for %s." % _names(_not_ready(people))
 	if text == "" and _line.status() != "":
 		text = _look.plain(_line.status(), 160)
 	_set_text(_status, text, kind)
