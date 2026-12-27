@@ -193,8 +193,14 @@ func _give_back() -> void:
 	if is_instance_valid(_hidden) and not _hidden.is_queued_for_deletion():
 		_hidden.show()
 		if is_instance_valid(_button) and _button.is_visible_in_tree():
-			_button.grab_focus.call_deferred()
+			_focus_button.call_deferred()
 	_hidden = null
+
+
+# A moment later, because the menu has only just come back. The button can be gone again by then.
+func _focus_button() -> void:
+	if is_instance_valid(_button) and _button.is_visible_in_tree():
+		_button.grab_focus()
 
 
 func _on_left(why: String) -> void:
