@@ -15,7 +15,7 @@ const NARROW := 420.0                 # below this a row has two lines, or no na
 const TODO := ["missing", "other", "off"]
 # What stands above the mods of each state, in this order.
 const TITLES := {
-	"missing": "To get", "other": "Other version", "off": "To turn on", "same": "You have these", "free": "Nothing to do for these",
+	"missing": "To get", "other": "Other version", "off": "To turn on", "same": "You have these", "free": "Nothing to get",
 	"extra": "Only on your PC",
 }
 const NEEDED := "You would need these too"
