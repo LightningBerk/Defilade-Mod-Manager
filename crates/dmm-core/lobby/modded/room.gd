@@ -71,6 +71,8 @@ var _ready_words := {}               # what was set when this player pressed Rea
 var _loose_shown := ""
 var _tools_shown := ""
 var _mods_shown := ""
+var _phase := ""
+var _ready_left := ""                # who was ready when the last match ended, until that changes
 var _mods_note: Label                # when the list may be old
 
 
@@ -303,6 +305,8 @@ func refresh() -> void:
 func _begin() -> void:
 	_lobby = _line.number()
 	_mods_shown = ""
+	_phase = _line.phase()
+	_ready_left = ""
 	_let_go_of_all()
 	_muted = {}
 	_seen = {}
@@ -978,15 +982,24 @@ func _draw_status(people: Array) -> void:
 	_draw_banner()
 	var text := ""
 	var kind := "soft"
-	if _line.phase() != "open":
-		text = _match_words()
-		kind = "good"
+	var phase: String = _line.phase()
+	var ready := str(people.map(func(p): return [p.id, p.ready]))
+	if phase == "open" and _phase != "open" and _phase != "":
+		_ready_left = ready
+	elif phase != "open" or ready != _ready_left:
+		_ready_left = ""
+	_phase = phase
+	if phase != "open":
+		# Otherwise it stands beside the button that can't be pressed.
+		if _line.joinable():
+			text = _match_words()
+			kind = "good"
 	elif _moving != 0:
 		text = "Choose a seat for %s. Whoever sits there gets theirs." % _look.plain(_name_of(_moving), NAME_MOST)
 	elif _line.i_am_owner():
 		# What START waits for stands beside it.
 		if _why_not_start() == "":
-			text = "Everybody is ready" if people.size() > 1 else "Nobody else is here yet"
+			text = ("Everybody is ready" if _ready_left == "" else "Everybody is still ready from the last match") if people.size() > 1 else "Nobody else is here yet"
 			kind = "good" if people.size() > 1 else "soft"
 	elif not _am_ready():
 		text = "Press Ready when you want to play"
@@ -1003,7 +1016,11 @@ func _draw_status(people: Array) -> void:
 ## What a match that is starting or running waits for.
 func _match_words() -> String:
 	var said := str(_hub.matches.state().get("text", ""))
-	return _look.plain(said, 200) if said != "" else "The host is building the map."
+	if said != "":
+		return _look.plain(said, 200)
+	if _line.phase() == "starting":
+		return "The map is being built." if _line.i_am_owner() else "The host is building the map."
+	return "The match is running. You can join it." if _line.joinable() else "The match is running."
 
 
 func _leave() -> void:
