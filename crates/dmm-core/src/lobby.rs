@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Also its id. `install` refuses a mod that calls itself this.
@@ -71,6 +71,10 @@ const HAS_PARTS: &str = "lobby_parts";
 const MOST_PARTS: usize = 4;
 /// In our list, never in a mod's files. See `set_private`.
 const PRIVATE: &str = "private";
+/// In our list: the mods that are here but turned off in the manager. Before joining a lobby the
+/// player reads that such a mod only has to be turned on. Nobody else hears of them.
+const RESTING: &str = "resting";
+const MOST_RESTING: usize = 500;
 /// Mods we leave alone whatever they say. The Undead's licence doesn't allow changing it.
 const NEVER: [&str; 1] = ["zombie_defilade"];
 
@@ -145,7 +149,7 @@ pub fn prepare(game: &Game) -> Result<()> {
     ctx(fs::create_dir_all(&dir), what)?;
     let mods = list(game, None);
     remember(game, &mods);
-    write_list(&dir, mods)?;
+    write_list(&dir, mods, Some(resting(game)))?;
     // Without a mod.json the folder does nothing yet.
     for (name, text) in PARTS {
         ctx(fs::write(dir.join(name), text), what)?;
@@ -193,6 +197,28 @@ fn list(game: &Game, before: Option<&Map<String, Value>>) -> Map<String, Value> 
     known
 }
 
+fn resting(game: &Game) -> Map<String, Value> {
+    let earlier = earlier(game);
+    let all = online::all(game);
+    let off = all
+        .iter()
+        .filter(|(m, _)| !m.active_folder && m.problem.is_none())
+        .take(MOST_RESTING);
+    let about = |(m, record): &(Mod, Arc<Record>)| {
+        // As in `entry`: with a script that it wrote itself it is still the same mod.
+        let same = |e: &&Value| {
+            let dir = mods::path_of(game, m);
+            e["was"] == was(&dir) && is_still(&dir, e)
+        };
+        let print = earlier.get(&m.id).filter(same);
+        let print = print.and_then(|e| e["print"].as_str());
+        let print = print.or(record.print.get(..PRINT))?;
+        let short = json!({"name": m.name, "version": m.version, "print": print});
+        Some((m.id.clone(), short))
+    };
+    off.filter_map(about).collect()
+}
+
 /// Mods that the player is building and that run only on this PC. They aren't in what the others get, and nobody
 /// is asked about them. Only the player can say so, here: a mod's own files have no word for it, or any mod could
 /// keep quiet about itself. Such a mod goes on hearing that the match is online. Does nothing without the helper.
@@ -223,14 +249,15 @@ pub fn refresh(game: &Game) -> Result<()> {
     let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
         return Ok(());
     };
-    let was = read_json(&dir.join(LIST))?;
-    let was = was["mods"].as_object().cloned().unwrap_or_default();
+    let list_was = read_json(&dir.join(LIST))?;
+    let was = list_was["mods"].as_object().cloned().unwrap_or_default();
+    let resting = resting(game);
     let mut now = list(game, Some(&was));
     // What left something behind counts until the next start.
     for (id, about) in was.iter().filter(|(_, about)| about["left"] == true) {
         now.entry(id.clone()).or_insert_with(|| about.clone());
     }
-    if now == was {
+    if now == was && list_was[RESTING].as_object() == Some(&resting) {
         return Ok(());
     }
     // What was loaded during the game stays last.
@@ -240,7 +267,7 @@ pub fn refresh(game: &Game) -> Result<()> {
         .collect();
     known.append(&mut now);
     remember(game, &known);
-    write_list(&dir, known)
+    write_list(&dir, known, Some(resting))
 }
 
 /// What `add` needs to know about a mod, from before the game loads it: some write scripts of their
@@ -265,7 +292,7 @@ pub fn add(game: &Game, seen: Option<(String, Value)>) -> Result<()> {
     known.insert(id, about);
     remember(game, &known);
     name_clashes(game, &mut known, &find_clashes(game));
-    write_list(&dir, known)
+    write_list(&dir, known, None)
 }
 
 /// The same for a mod that was taken out of the running game. If it `left` something behind,
@@ -281,7 +308,7 @@ pub fn remove(game: &Game, id: &str, left: bool) -> Result<()> {
         Some(about) if left => about["left"] = json!(true),
         _ => drop(known.shift_remove(id)),
     }
-    write_list(&dir, known)
+    write_list(&dir, known, None)
 }
 
 /// Writes to each mod with which others it changes the same thing, where the load order decides who
@@ -335,13 +362,22 @@ fn remember(game: &Game, mods: &Map<String, Value>) {
     }
 }
 
-fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
+/// Without `resting`, what was known about those stays until the next `refresh`.
+fn write_list(
+    dir: &Path,
+    mods: Map<String, Value>,
+    resting: Option<Map<String, Value>>,
+) -> Result<()> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let made = now.map_or(0, |t| t.as_secs());
     // Whoever turned the switch on agreed for a match between copies on this PC, where nobody is asked.
     let mut list = json!({"format": FORMAT, "made": made, "agree": true, "mods": mods});
     if let Ok(before) = read_json(&dir.join(LIST)) {
         list[PRIVATE] = before[PRIVATE].clone();
+        list[RESTING] = before[RESTING].clone();
+    }
+    if let Some(resting) = resting {
+        list[RESTING] = Value::Object(resting);
     }
     let what = "Could not write the list of mods for agreed lobbies";
     write_json(&dir.join(LIST), &list, what)
@@ -596,6 +632,37 @@ mod tests {
         assert_eq!(list[PRIVATE], json!(["mine"]), "kept with a new list");
         set_private(&g, &[]).unwrap();
         assert_eq!(read_json(&file).unwrap()[PRIVATE], json!([]));
+    }
+
+    #[test]
+    fn what_is_turned_off_is_listed_apart() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let (root, off) = (&g.mod_roots[0], t.path().join("mods_disabled"));
+        asking(root, "on", "");
+        asking(&off, "tanks", "");
+        let resting = || {
+            read_json(&root.join(FOLDER).join(LIST)).unwrap()[RESTING]
+                .as_object()
+                .cloned()
+        };
+        prepare(&g).unwrap();
+        let first = resting().unwrap();
+        assert_eq!(first.keys().collect::<Vec<_>>(), ["tanks"]);
+        assert!(listed(&g).get("tanks").is_none());
+        // A new download lands there, and the mods that are on stay as they were.
+        asking(&off, "rain", "");
+        refresh(&g).unwrap();
+        assert_eq!(resting().unwrap().len(), 2);
+        // Loaded into the running game: the same files have the same print in both lists.
+        let print = resting().unwrap()["rain"]["print"].clone();
+        fs::rename(off.join("rain"), root.join("rain")).unwrap();
+        refresh(&g).unwrap();
+        assert_eq!(resting().unwrap().len(), 1);
+        assert_eq!(listed(&g)["rain"]["print"], print);
+        set_private(&g, &["on".into()]).unwrap();
+        remove(&g, "rain", false).unwrap();
+        assert_eq!(resting().unwrap().len(), 1, "kept with a new list");
     }
 
     #[test]
