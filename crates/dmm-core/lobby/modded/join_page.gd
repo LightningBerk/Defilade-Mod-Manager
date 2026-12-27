@@ -207,7 +207,7 @@ func _look() -> void:
 func _facts() -> String:
 	var out := PackedStringArray()
 	if _name() == _hub.look.plain(_lobby.get("title", ""), 40) and str(_lobby.get("host", "")) != "":
-		out.append("Opened by %s" % _hub.look.plain(_lobby.host, 32))
+		out.append("Hosted by %s" % _hub.look.plain(_lobby.host, 32))
 	for key in ["mode", "rules", "map"]:
 		var text: String = _hub.look.plain(_lobby.get(key, ""), 48)
 		if text != "":
@@ -216,6 +216,8 @@ func _facts() -> String:
 		out.append("%d of %d players" % [_lobby.people, _lobby.places])
 	if _lobby.get("locked") == true:
 		out.append("asks for a password")
+	if _short() > 0:
+		out.append(str(_fit.word))   # as the list says it
 	return "  ·  ".join(out)
 
 
@@ -249,7 +251,7 @@ func _what_it_means() -> String:
 	if _fit.more > 0:
 		out.append("The lobby has %d more %s on that it doesn't name." % [_fit.more, "mod" if _fit.more == 1 else "mods"])
 	if out.is_empty():
-		out.append("You have everything that this lobby needs." if _was_short or not _fit.have.is_empty() else "You need nothing for this lobby.")
+		out.append("You have everything that this lobby needs." if _was_short or not _fit.have.is_empty() else "Nothing to get for this lobby.")
 		if _fit.have.any(func(m): return m.asks in [1, 2]):
 			out.append("Inside, everyone is asked whether these mods may be on.")
 	if _fit.rows.any(func(r): return r.state in ["missing", "other", "off", "same"]) and _is_older(_hub.loader, _lobby.get("loader", "")):
