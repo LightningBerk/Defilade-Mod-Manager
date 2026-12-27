@@ -283,11 +283,15 @@ func _guest() -> void:
 	await _open()
 	t.ok("a guest sees the map", await t.until(func(): return panel._code.text == "W2-00003101100-ABD") and await t.until(func(): return panel._shot.texture != null), panel._code.text)
 	t.ok("and only what was chosen", _by("size:Medium") != null and _by("size:Large") == null and _by("many") == null)
+	t.ok("reads who chooses it", panel._why.text == "Marta chooses the map.", panel._why.text)
+	t.ok("and never the game's own word for a mode", panel._name.text.begins_with("Made Up Town") or panel._name.text == "Generated map", panel._name.text)
 	t.ok("can't change it", not panel._code.editable and not panel._roll.visible and panel.use_code("W2-00003101100-ABE") != "" and panel.next_round("new") != "")
 	panel._toggle_kept()
 	t.ok("but can save it", panel.book.has("W2-00003101100-ABD"))
 	host.set_rts_data("sgen", "D1-00003101100-ABD")
 	t.ok("and sees it change", await t.until(func(): return "Desert" in panel._line.text), panel._line.text)
+	host.set_rts_data("sgen", "")
+	t.ok("without a map it says so", await t.until(func(): return panel._name.text == "Generated map" and "isn't there yet" in panel._line.text), panel._name.text + ": " + panel._line.text)
 	for text in ["x", "[b]W2[/b]", "9".repeat(4000), "W2-99999999999-ZZZZZZ", "W2-00003101100-" + "\u202e", ""]:
 		host.set_rts_data("sgen", text)
 		host.set_rts_data("ssize", text)
@@ -308,7 +312,7 @@ func _lists() -> void:
 		str(says.call({"map": "SKIRMISH RTS", "sgen": "W2-00103101100-4ZK2"})))
 	t.ok("one of the game's, with its size", says.call({"map": "SKIRMISH RTS", "sground": "field", "ssize": "1"}).detail == "Wide, 600 m")
 	t.ok("one of Frontlines", says.call({"map": "MADE UP SNOW"}).map == "Made Up Snow", str(says.call({"map": "MADE UP SNOW"})))
-	t.ok("a mode with a map of its own says something, too", says.call({"map": GAMES.OTHER}).map != "" and says.call({"map": GAMES.OTHER}).detail != "")
+	t.ok("a mode with a map of its own says something, too", says.call({"map": GAMES.OTHER}).map == "" and says.call({"map": GAMES.OTHER}).detail != "")
 	var fine := true
 	for map in ["SKIRMISH RTS", "MADE UP SNOW", "MADE UP GENERATOR", "MADE UP CITY FIGHT", GAMES.OTHER, "", "x".repeat(9000), "[url=a]b[/url]", "\u202e"]:
 		for value in ["", "-1", "99999999999999999999", "W2-1C4T", "W0-00000000000-1", "é".repeat(8000), "field", "soon", "{}", "[b]", "W2U-99999-ZZZZZZZZZZZZ"]:
