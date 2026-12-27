@@ -17,18 +17,19 @@ static func ground(lb) -> int:
 	return maxi(GROUNDS.from_id(lb.rts_data(KEY_GROUND)), 0)
 
 static func size(lb) -> int:
-	return int(lb.rts_data(KEY_SIZE))
+	return int(lb.rts_data(KEY_SIZE).left(3))
 
 static func infantry(lb) -> bool:
 	return lb.map_word() == CITY.WORD
 
 static func gen(lb):
 	var s = GEN.from_code(lb.rts_data(KEY_IGEN if infantry(lb) else KEY_GEN))
-	if s == null:
-		s = GEN.Settings.new()
-		s.urban = infantry(lb)
-		s.seed = 77
-		s.fit()
+	return s if s != null and s.urban == infantry(lb) else null
+
+static func first(lb) -> RefCounted:
+	var s = GEN.Settings.new()
+	s.urban = infantry(lb)
+	s.seed = 77
 	return s
 
 static func want(lb):
