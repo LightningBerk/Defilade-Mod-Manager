@@ -81,6 +81,7 @@ player mods stay off.
 | `dmm_se` | The version of DefiladeSE there, like `1.3.0`. Whoever has an older one than somebody else is told, and can agree all the same |
 | `dmm_set` | For each mod that everyone needs and that waits for an answer: 6 letters of its `print` and 6 that change with its settings under F9. Never the settings. The pop-up says who has others. It only advises, and answers stay valid |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
+| `dmm_in` | Only in lobbies of Modded Multiplayer: `1` while a battle or its end is on that PC's screen, so that the room can say who isn't back yet |
 | `dmm_back` | `1` from the moment the manager closes the game to bring in other mods. Whoever leaves with it is shown as "restarting" for 5 minutes. It changes nothing about who is asked or what counts |
 | `dmm_use` | On the PC that runs the match: the part of a mod in use now, `scenario_box/gods_eye`, or empty |
 

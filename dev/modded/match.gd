@@ -14,6 +14,7 @@ class Steam:                         # what everybody sees of the one lobby
 	var host := 0
 	var state := "open"
 	var people := []
+	var marks := {}                  # [who, key] -> text, gone when they leave
 
 class Session:
 	var stage := 0
@@ -33,6 +34,9 @@ class Split:
 
 class Link extends Node:
 	var my_id := 0
+	var steam: Steam
+	func member_data(_lobby: int, who: int, key: String) -> String: return steam.marks.get([who, key], "")
+	func set_member_data(_lobby: int, key: String, value: String) -> void: steam.marks[[my_id, key]] = value
 
 class Lobby extends Node:
 	signal ready_to_join
@@ -131,6 +135,7 @@ class PC:
 		steam = of
 		lobby.steam = of
 		lobby.link.my_id = number
+		lobby.link.steam = of
 		hub.line.pc = self
 		for n in [lobby, game, hub.window]:
 			root.add_child(n)
@@ -192,6 +197,9 @@ class PC:
 
 	func leave() -> void:
 		steam.people.erase(id)
+		for key in steam.marks.keys():
+			if key[0] == id:
+				steam.marks.erase(key)
 		if steam.owner == id:
 			steam.owner = steam.people[0] if not steam.people.is_empty() else 0
 		hub.window.page = ""   # the room has nothing to show any more
@@ -308,9 +316,12 @@ func way_whole_match_and_again() -> void:
 		check("nothing of ours over the match", not shown(0) and not shown(1) and not shown(2))
 		pcs[0].close("")
 		steam.state = "open"
-		for n in [1, 2]:
-			pcs[n].close("The host closed the game.")
+		pcs[1].close("The host closed the game.")
 		pass_time()
+		check("the host reads who still has the end on the screen", pcs[0].part.not_back() == [pcs[2].id] and pcs[2].part.not_back().is_empty())
+		pcs[2].close("The host closed the game.")
+		pass_time()
+		check("until they are back", pcs[0].part.not_back().is_empty())
 		for n in 3:
 			check("PC %d is back in the room" % n, shown(n) and step(n) == "open" and text(n) == "The match is over.")
 			check("PC %d: no reproach" % n, not pcs[n].part.state().warn)
@@ -458,6 +469,7 @@ func way_normal_lobby_is_left_alone() -> void:
 	pc.game.tester_menu._on_lobby = true
 	pass_time()
 	check("no window, no closed page", not shown(0) and pc.game.tester_menu._on_lobby and pc.hub.notes.is_empty())
+	check("nothing written beside the player", steam.marks.is_empty())
 
 
 func way_battle_alone_in_a_lobby() -> void:
@@ -539,4 +551,5 @@ func look_at(p) -> void:
 	check("PC %d: not in the room" % p.id, not here or not up or p.hub.window.visible)
 	check("PC %d: the game's page is open under ours" % p.id, not here or not up or not p.game.tester_menu._on_lobby)
 	check("PC %d: says %s without a lobby" % [p.id, now.step], here or now.step == "open")
+	check("PC %d: the others read wrong whether we are back" % p.id, not here or steam.marks.get([p.id, "dmm_in"], "") == ("" if up else "1"))
 	check("PC %d: sent into a match nobody runs" % p.id, now.step != "can_go_in" or (steam.host in steam.people and steam.state in ["ready", "playing"]))

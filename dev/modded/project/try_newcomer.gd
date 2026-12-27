@@ -26,6 +26,20 @@ func run(main: Node) -> void:
 	t.ok("one lobby is there: into it, and a match", await _go(), " > ".join(PackedStringArray(way)))
 	print("      ", " > ".join(PackedStringArray(way)))
 	t.ok("it's the lobby that was there", host.lobby.members.size() == 2)
+	host.lobby.reopen()
+	await t.until(func(): return t.hub.window.page == "room")
+	t.hub.line.leave()
+	host.lobby.leave()
+	await t.wait(0.5)
+	await t.to_menu()
+	# Nothing may end there only because the player lacks something.
+	var other: Node = t.robot("Ivo")
+	other.open_modded(WORLD.texts("Bring your mods", WORLD.mods([0, 3])))
+	await t.until(func(): return other.lobby.lobby != 0)
+	_play(other)
+	way.clear()
+	t.ok("a lobby with mods they don't have: a way on stands out everywhere", await _go(), " > ".join(PackedStringArray(way)))
+	print("      ", " > ".join(PackedStringArray(way)))
 
 
 func _play(host: Node) -> void:
