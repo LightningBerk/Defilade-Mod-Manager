@@ -678,7 +678,7 @@ func _process(_delta):
         let fire = clashes()[0].parts[0].clone();
         let god = clashes()[1].parts[1].clone();
 
-        move_key(&g, &file, &fire.key, &fire.hotkey.unwrap().by, "F6").unwrap();
+        move_key(&g, &file, &fire.key, &fire.hotkey.unwrap().by, "F7").unwrap();
         assert_eq!(clashes().len(), 1);
         turn_off(&g, &file, &god.key, "god").unwrap();
         assert!(clashes().is_empty());

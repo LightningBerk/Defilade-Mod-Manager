@@ -2,7 +2,7 @@
 //! or a full disk. Such a folder does nothing in the game, but it would show up as a broken mod
 //! that the player never installed.
 
-use crate::{closing, developer, game::Game, live, mods, names, snapshots};
+use crate::{closing, developer, game::Game, inspector, live, mods, names, snapshots};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -34,6 +34,7 @@ fn helpers() -> Vec<Helper> {
     vec![
         closing::helper(),
         live::helper(),
+        inspector::helper(),
         names::helper(),
         developer::helper(),
         snapshots::as_helper(),

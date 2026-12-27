@@ -14,7 +14,7 @@ use crate::{
     extender::{self, Before, Status},
     files,
     game::{Build, Game},
-    keys,
+    inspector, keys,
     later::{Later, Slow},
     leaving::Leaving,
     leftovers, live, mods, names, newest, report,
@@ -352,6 +352,7 @@ fn restore(game: &Game) -> Result<()> {
     extender::disarm(game, !ours)?;
     closing::clean(game);
     live::clean(game);
+    inspector::clean(game);
     #[cfg(feature = "lobby-mods")]
     crate::lobby::clean(game);
     leftovers::clear(game);
@@ -395,6 +396,7 @@ pub fn play(
     // Mods also run without it.
     let _ = closing::prepare(game);
     let _ = live::prepare(game);
+    let _ = inspector::prepare(game);
     let _ = keys::renew(game);
     let started = extender::arm(game)
         .and_then(|()| spawn_guard())

@@ -18,7 +18,7 @@ use dmm_core::{
     developer::{self, Config, Linkable, Log, Position},
     extender::{self, Status},
     game::{Game, APP_ID},
-    install, keys,
+    inspector, install, keys,
     later::Slow,
     live, manager, mistakes,
     mods::{self, Mod},
@@ -43,13 +43,14 @@ use dmm_core::{
     Result,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{hash_map::DefaultHasher, BTreeMap, HashMap};
+use std::hash::{Hash, Hasher};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(feature = "github")]
 use tauri::Emitter;
 use tauri::{AppHandle, Manager, State, WindowEvent};
@@ -179,6 +180,52 @@ fn look_early(app: &AppHandle) {
         let found = Slow::look();
         *early.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(found);
         early.looking.store(false, Ordering::Relaxed);
+    });
+}
+
+/// What the mod inspector in the game was told last, and what Nexus Mods said last about the mods.
+#[derive(Default)]
+struct Inspector {
+    told: Mutex<Option<u64>>,
+    asked: Mutex<Option<Arc<(Vec<nexus::Found>, u64)>>>,
+}
+
+fn now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |d| d.as_secs())
+}
+
+/// Tells the mod inspector in the game what the manager knows, without anything waiting for it. Only
+/// if there is something new, because it reads the files of all mods.
+fn tell_inspector(app: &AppHandle, game: &Game) {
+    if !inspector::is_there(game) {
+        return;
+    }
+    let (app, game) = (app.clone(), game.clone());
+    std::thread::spawn(move || {
+        let state = app.state::<Inspector>();
+        // Held to the end, so that what is older is never written later.
+        let mut told = state.told.lock().unwrap_or_else(|e| e.into_inner());
+        let trusted = read_trusted(&app).unwrap_or_default();
+        let asked = state
+            .asked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let of_mods = serde_json::to_string(&(mods::list(&game), &trusted)).unwrap_or_default();
+        let mut like = DefaultHasher::new();
+        (of_mods, asked.as_ref().map(|a| a.1)).hash(&mut like);
+        let like = like.finish();
+        if *told != Some(like) || !inspector::is_told(&game) {
+            let nexus = asked.as_ref().map(|a| inspector::Asked {
+                found: &a.0,
+                at: a.1,
+            });
+            // Mods can hold any text, so a slip in reading one only means that the page knows less.
+            let tell = || inspector::tell(&game, &trusted, nexus, now());
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(tell));
+            *told = matches!(done, Ok(Ok(()))).then_some(like);
+        }
     });
 }
 
@@ -401,6 +448,9 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         // Only a more exact list, so a failure isn't worth a message.
         let _ = dmm_core::lobby::refresh(g);
     }
+    if let Some(g) = game.as_ref().filter(|_| running || guarded) {
+        tell_inspector(&app, g);
+    }
     let helper = running && guarded && game.as_ref().is_some_and(live::is_there);
     let live_now = game.as_ref().filter(|_| helper).map(live::state);
     let live_now = live_now.unwrap_or_default();
@@ -511,7 +561,13 @@ fn check_extender(app: AppHandle) -> Result<Check> {
 /// Author, version, update and any trouble of each mod whose Nexus Mods page is known.
 #[tauri::command(async)]
 fn check_mods(app: AppHandle) -> Result<Vec<nexus::Found>> {
-    nexus::check(&game(&app)?, env!("CARGO_PKG_VERSION"))
+    let game = game(&app)?;
+    let found = nexus::check(&game, env!("CARGO_PKG_VERSION"))?;
+    let state = app.state::<Inspector>();
+    *state.asked.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new((found.clone(), now())));
+    // For a game that is open already.
+    tell_inspector(&app, &game);
+    Ok(found)
 }
 
 /// Hides the warning that Nexus Mods took this file down. Another file, or another reason,
@@ -1718,6 +1774,7 @@ fn play(app: AppHandle, busy: State<Busy>, copy: bool) -> Result<saves::LeftOut>
     let game = game(&app)?;
     let (dir, early) = (config_dir(&app)?, found_early(&app));
     let left_out = start_with(&dir, &game, early, None, false, None, copy)?;
+    tell_inspector(&app, &game);
     show_splash(&app, game);
     Ok(left_out)
 }
@@ -2147,6 +2204,7 @@ fn main() {
         .manage(splash::Splash::default())
         .manage(Names::default())
         .manage(Early::default())
+        .manage(Inspector::default())
         .setup(|app| {
             if let Some(only) = only {
                 only.listen(app.handle().clone());

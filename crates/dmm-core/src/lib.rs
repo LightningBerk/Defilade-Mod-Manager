@@ -18,6 +18,7 @@ mod exits;
 pub mod extender;
 mod files;
 pub mod game;
+pub mod inspector;
 pub mod install;
 pub mod keys;
 pub mod later;

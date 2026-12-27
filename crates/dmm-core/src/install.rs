@@ -5,7 +5,7 @@ use crate::{
     closing, ctx, developer, extender,
     extender::EXTENDER_FOLDER,
     game::{Build, Game},
-    keys, live,
+    inspector, keys, live,
     mods::{self, is_plain_name, Manifest},
     names,
     nexus::{self, Source},
@@ -167,6 +167,7 @@ pub(crate) const HELPERS: &[&str] = &[
     developer::FOLDER,
     closing::FOLDER,
     live::FOLDER,
+    inspector::FOLDER,
     names::FOLDER,
     snapshots::HELPER_FOLDER,
     #[cfg(feature = "lobby-mods")]

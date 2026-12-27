@@ -1,0 +1,7 @@
+{
+  "id": "squad_names",
+  "name": "Squad Names",
+  "version": "1.0.4",
+  "author": "Tobin",
+  "description": "Gives each squad a name of its own.", "priority": 30, "lobby_mods": "visual", "battle_process": "works"
+}
