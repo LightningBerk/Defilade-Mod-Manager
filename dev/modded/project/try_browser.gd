@@ -2,7 +2,7 @@ extends RefCounted
 # Tries the list of modded lobbies (lobby/modded/browser*.gd) with a Steam that answers when the try says so, which the
 # shared one doesn't. Whatever needs more than the list is tried elsewhere.
 
-const ALL := 51
+const ALL := 52
 
 var done := 0
 var _t: Node
@@ -415,6 +415,8 @@ func _page() -> void:
 	await _wait(3)
 	_check("without Steam it says what to do", "Start Steam" in page._count.text)
 	link.on = true
+
+	_check("mods that can't be named are only counted", page._mods_word({"mods": [], "more": 200, "count": 200}) == "200 mods")
 
 	# As many as there can be, with texts meant to hurt.
 	link.lobbies = {}

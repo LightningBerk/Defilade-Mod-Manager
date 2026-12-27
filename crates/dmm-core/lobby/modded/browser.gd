@@ -501,6 +501,8 @@ func _mods_word(r: Dictionary) -> String:
 		return _many(r.count, "mod", "mods") if r.count > 0 else ""
 	var names: Array = r.mods.slice(0, NAMED).map(func(m): return m.name if m.name != "" else m.id)
 	var rest: int = r.mods.size() - names.size() + r.more
+	if names.is_empty():
+		return _many(rest, "mod", "mods")
 	# The number goes first, or it would be the first thing to be cut off.
 	return ("%d mods: " % (names.size() + rest) if rest > 0 else "") + ", ".join(names)
 
