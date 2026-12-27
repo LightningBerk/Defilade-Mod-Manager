@@ -532,6 +532,9 @@ func _draw_seat(seat: Dictionary, person) -> void:
 		words = _look.plain(person.name, NAME_MOST)
 		tag = "Host" if person.owner else ("Ready" if person.ready else "Not ready")
 		kind = "good" if person.ready or person.owner else "faint"
+		if person.id in _not_back():
+			tag = "At the end screen"
+			kind = "faint"
 		if person.id == _line.me():
 			words += "  (you)"
 	elif seat.id != 0:
@@ -1063,6 +1066,11 @@ func _draw_status(people: Array) -> void:
 		if _why_not_start() == "":
 			text = ("Everybody is ready" if _ready_left == "" else "Everybody is still ready from the last match") if people.size() > 1 else "Nobody else is here yet"
 			kind = "good" if people.size() > 1 else "soft"
+			# Only said, because the host may start all the same.
+			var away := people.filter(func(p): return p.id in _not_back())
+			if not away.is_empty():
+				text = "%s %s still at the end of the last match" % [_names(away), "is" if away.size() == 1 else "are"]
+				kind = "soft"
 	elif not _am_ready():
 		text = "Press Ready when you want to play"
 	elif _not_ready(people).is_empty():
@@ -1073,6 +1081,11 @@ func _draw_status(people: Array) -> void:
 	if text == "" and _line.status() != "":
 		text = _look.plain(_line.status(), 160)
 	_set_text(_status, text, kind)
+
+
+## Who still has the last match on their screen. Only known of players with the manager.
+func _not_back() -> Array:
+	return _hub.matches.not_back() if _hub.matches.has_method("not_back") else []
 
 
 ## What a match that is starting or running waits for.
