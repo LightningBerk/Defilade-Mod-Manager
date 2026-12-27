@@ -21,6 +21,7 @@ const NEEDS := {
 const NICE := {"core/lobby_door.gd": ["listed_lock", "listed_out"], "core/steam_link.gd": ["answers_lost"]}
 const CHANGED := "This version of Defilade changed how lobbies are found, so there is no list until Modded Multiplayer is updated."
 const NO_ANSWER := "Steam didn't answer. Refresh to try again."
+const CUT_OFF := "Steam isn't connected. Check your internet connection, or go online in Steam if it is in offline mode."
 const BUDGET_US := 2000              # reading takes at most so long in a frame
 const FIRST_US := 8000               # and so long while there is no list to look at yet
 
@@ -61,6 +62,14 @@ func missing() -> Array:
 	return _hub.line.missing(NEEDS)
 
 
+## Whether Steam runs here but has no connection. An empty answer doesn't tell that from no lobbies. If the question itself
+## is gone, we believe in a connection, because this may only keep somebody from hosting when it is certain.
+func is_cut_off() -> bool:
+	var link = _link()
+	var steam = link.get("api") if link != null else null
+	return is_instance_valid(steam) and steam.has_method("loggedOn") and steam.loggedOn() == false
+
+
 ## Asks once. Without effect while an earlier search is under way. `mine` are our own mods, as compare.gd takes them.
 func look(mine: Dictionary) -> void:
 	if searching:
@@ -75,6 +84,9 @@ func look(mine: Dictionary) -> void:
 			push_warning("The list of modded lobbies needs: " + ", ".join(PackedStringArray(_gone)))
 	if not _gone.is_empty():
 		failed.emit(CHANGED)
+		return
+	if is_cut_off():
+		failed.emit(CUT_OFF)
 		return
 	searching = true
 	_mine = mine
@@ -97,6 +109,10 @@ func _on_answer(ids: Array, number: int, lost: int) -> void:
 	if number != _number:
 		return
 	var link = _link()
+	if ids.is_empty() and is_cut_off():
+		searching = false
+		failed.emit(CUT_OFF)
+		return
 	# The game gives an empty list, too, when Steam said nothing. That is something else than no lobbies.
 	if link == null or (ids.is_empty() and _has.answers_lost and int(link.answers_lost) > lost):
 		searching = false
