@@ -194,7 +194,8 @@ func _look() -> void:
 	_next_step.text = _what_to_do()
 	_next_step.visible = _next_step.text != ""
 	_view.visible = _fit.state != "unknown"      # the line above says it all then
-	_view.show_mods({"mods": _lobby.mods if _lobby.get("mods") is Array else [], "more": _fit.more, "ok": _lobby.get("mods") is Array}, _fit)
+	var found = _lobby.get("found")
+	_view.show_mods(found if found is Dictionary and not found.is_empty() else {"mods": _lobby.mods if _lobby.get("mods") is Array else [], "more": _fit.more, "ok": _lobby.get("mods") is Array}, _fit)
 	_hub.window.redraw_foot()
 	# They are in the manager or a browser then, and would wait for nothing.
 	if was_short and _short() == 0 and not get_window().has_focus():

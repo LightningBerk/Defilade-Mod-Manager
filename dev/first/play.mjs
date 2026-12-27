@@ -667,7 +667,9 @@ const ways = {
     check("the manager says when it is done", await until(async () => (await manager.text("#message")).includes("You're in the lobby."), 60), await manager.text());
     check("the lobby's own mods are on", ["rain", "snow"].every((id) => fs.existsSync(join(me.mods, id))) && !fs.existsSync(join(me.mods, "roads")), fs.readdirSync(me.mods).join());
     check("the question comes", await screen.shows("May these mods be on in this lobby's matches?"), await screen.seen());
-    check("one press is enough then", (await follow(all)) === 1);
+    // The room behind it has a button of its own that stands out: Ready.
+    const more = await follow(all);
+    check("one press is enough then, and one for Ready", more === 1 || more === 2, `${more} presses`);
     check("and everybody has agreed", await until(() => all.hostRuns() === "yes 2", 10), all.hostRuns());
   }],
 
