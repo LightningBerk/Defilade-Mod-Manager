@@ -661,15 +661,15 @@ const ways = {
     await choose(all);
     check("the list goes to the manager", await screen.press("GET THEM FIRST"), await screen.seen());
     await manager.run(`dispatchEvent(new Event("focus"))`);
-    await until(async () => (await manager.text()).includes("Get the mods for Lobby Snow night"), 15);
+    check("the manager shows the list", await until(async () => (await manager.text()).includes("Get the mods for Lobby Snow night"), 15), ["here", "wanted", "opened"].map((f) => { try { return fs.readFileSync(join(me.mods, "dmm_lobby", `${f}.json`), "utf8"); } catch (e) { return String(e); } }).join("\n"));
     await manager.drop([all.download("rain", 77)]);
     check("a restart is offered", await manager.press("Restart into the lobby", 15), await manager.text());
     check("the manager says when it is done", await until(async () => (await manager.text("#message")).includes("You're in the lobby."), 60), await manager.text());
     check("the lobby's own mods are on", ["rain", "snow"].every((id) => fs.existsSync(join(me.mods, id))) && !fs.existsSync(join(me.mods, "roads")), fs.readdirSync(me.mods).join());
     check("the question comes", await screen.shows("May these mods be on in this lobby's matches?"), await screen.seen());
-    // The room behind it has a button of its own that stands out: Ready.
+    // The room behind it has a button of its own that stands out: Ready, once or before the question as well.
     const more = await follow(all);
-    check("one press is enough then, and one for Ready", more === 1 || more === 2, `${more} presses`);
+    check("one press is enough then, and one for Ready", more >= 1 && more <= 3, `${more} presses`);
     check("and everybody has agreed", await until(() => all.hostRuns() === "yes 2", 10), all.hostRuns());
   }],
 

@@ -37,3 +37,9 @@ func run(t: Node) -> void:
 	t.ok("a list in which nothing makes sense is no promise", "can't be read" in t.words() and not "You need nothing" in t.words())
 	t.ok("each can be joined from the page", stuck.is_empty(), str(stuck))
 	t.ok("nothing sticks out", wide.is_empty(), str(wide))
+	# Somebody who hasn't started the game with Play has nobody to get the mods from.
+	row = rows[0].duplicate()
+	row.merge({"mods": WORLD.mods([0]), "more": 0, "found": {}}, true)
+	t.hub.window.go("join", row)
+	await t.wait(0.1)
+	t.ok("without the manager one button stands out all the same", t.button("Get them first") == null and "JOIN ANYWAY" in str(t.stands_out().map(t.text_of)).to_upper(), str(t.stands_out().map(t.text_of)))

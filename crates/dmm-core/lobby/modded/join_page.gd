@@ -61,6 +61,8 @@ func opened(lobby) -> void:
 	_next = 0.0
 	_look()
 	_was_short = _short() > 0
+	# Whoever pressed JOIN in the list with a key mustn't be on "Join anyway" with the next one.
+	_hub.window.focus_main.call_deferred()
 
 
 func closed() -> void:
@@ -106,7 +108,7 @@ func foot() -> Array:
 	var out := []
 	if short > 0 and _can_hand_over() and not (_is_taken and not _has_changed()):
 		out.append({"text": "Get them first" if _sent == "" else "Send the new list" if _has_changed() else "Send the list again", "press": _hand_over, "main": _sent == "" or _has_changed(), "off": ""})
-	out.append({"text": "Join" if short == 0 else "Join anyway", "press": _join, "main": short == 0, "off": ""})
+	out.append({"text": "Join" if short == 0 else "Join anyway", "press": _join, "main": short == 0 or not (_can_hand_over() or _is_taken), "off": ""})
 	return out
 
 

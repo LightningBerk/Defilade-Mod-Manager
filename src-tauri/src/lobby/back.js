@@ -262,6 +262,7 @@ addEventListener("DOMContentLoaded", () => {
   // "Get missing mods" in the game does here what pasting its list would do. Nothing is downloaded
   // or loaded by that. If something else is open here, it waits until that is done.
   let asked = 0;
+  let failed = 0;
   let taking = false;
   async function take() {
     const other = document.querySelector("dialog[open]:not(#missing)");
@@ -280,8 +281,12 @@ addEventListener("DOMContentLoaded", () => {
         await refresh();
         getForGame(kept, read.mods, read.lost + read.unnamed);
         await invoke("lobby_opened", { number });
+        failed = 0;
       }
     } catch (e) {
+      // It can be a moment in which something else changes the presets. The player waits for this list.
+      if (++failed < 4) asked = 0;
+      else failed = 0;
       if (!$("missing").open) say(String(e), true);
     } finally {
       taking = false;
