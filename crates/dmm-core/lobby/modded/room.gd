@@ -5,6 +5,8 @@ extends VBoxContainer
 # panels for match, map and mods. It decides nothing about a match. Everything goes through line.gd,
 # seats.gd and settings.gd, and what others wrote goes into plain labels, cut.
 
+const MARK_LATE := 6.0               # seconds
+const WITHOUT := "They see Defilade's own lobby page and can play along. Mods that everybody needs stay off while they are here."
 const TABS := [["settings", "Match"], ["maps", "Map"], ["mods_view", "Mods"]]
 const NAME_MOST := 28
 const TITLE_MOST := 40
@@ -71,6 +73,10 @@ var _ready_words := {}               # what was set when this player pressed Rea
 var _loose_shown := ""
 var _tools_shown := ""
 var _mods_shown := ""
+var _phase := ""
+var _unmarked := {}                  # person -> since when they are here without a mark of the manager
+var _look_again := 0.0
+var _ready_left := ""                # who was ready when the last match ended, until that changes
 var _mods_note: Label                # when the list may be old
 
 
@@ -181,10 +187,11 @@ func _build() -> void:
 	_sides.add_theme_constant_override("h_separation", 12)
 	_sides.add_theme_constant_override("v_separation", 10)
 	_list.add_child(_sides)
-	_tools = _look.flow()
-	_list.add_child(_tools)
 	_loose = _look.column(4)
 	_list.add_child(_loose)
+	# Outside of what scrolls, so that many seats never hide them.
+	_tools = _look.flow()
+	left.add_child(_tools)
 	_build_chat(left)
 	resized.connect(_fit)
 
@@ -259,7 +266,7 @@ func _build_chat(into: Control) -> void:
 
 ## The seats take the room they need, but never so much that the chat has none.
 func _fit() -> void:
-	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(size.y - 260.0, 120.0))
+	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(size.y - 265.0 + (0.0 if _tools.visible else 40.0), 120.0))
 
 
 func _show_tab(name: String) -> void:
@@ -302,6 +309,9 @@ func refresh() -> void:
 func _begin() -> void:
 	_lobby = _line.number()
 	_mods_shown = ""
+	_phase = _line.phase()
+	_ready_left = ""
+	_unmarked = {}
 	_let_go_of_all()
 	_muted = {}
 	_seen = {}
@@ -328,6 +338,10 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree() or _line.number() == 0:
 		return
 	_seats.tick(delta)
+	if _look_again > 0.0:
+		_look_again -= delta
+		if _look_again <= 0.0:
+			refresh()
 	if _sure != 0:
 		_sure_for -= delta
 		if _sure_for <= 0.0:
@@ -414,7 +428,7 @@ func _draw_sides(people: Array) -> void:
 	for i in sides.size():
 		var side: Dictionary = sides[i]
 		_set_text(_cards[i].title, side.name)
-		_set_text(_cards[i].aside, side.army)
+		_set_text(_cards[i].aside, side.army if side.army.to_lower() != side.name.to_lower() else "")
 		for seat in side.seats:
 			_draw_seat(seat, by_id.get(seat.id))
 	_draw_strip()
@@ -427,7 +441,7 @@ func _build_sides(sides: Array) -> void:
 		card.queue_free()
 	_rows = {}
 	_cards = []
-	_sides.columns = 3 if sides.size() > 4 else 2
+	_sides.columns = 3 if sides.size() in [3, 5, 6] else 2
 	for side in sides:
 		var card := _card(side.name)
 		card.pane.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -446,6 +460,11 @@ func _build_seat(seat: String) -> Control:
 	var all: VBoxContainer = _look.column(4)
 	var line: HBoxContainer = _look.row(6)
 	all.add_child(line)
+	var without: Label = _look.label("Without the manager", 12, _look.FAINT)
+	without.tooltip_text = WITHOUT
+	without.mouse_filter = MOUSE_FILTER_PASS
+	without.hide()
+	all.add_child(without)
 	var stripe := ColorRect.new()
 	stripe.custom_minimum_size = Vector2(5, 0)
 	stripe.mouse_filter = MOUSE_FILTER_IGNORE
@@ -469,8 +488,19 @@ func _build_seat(seat: String) -> Control:
 	var strip: HFlowContainer = _look.flow()
 	strip.hide()
 	all.add_child(strip)
-	_rows[seat] = {"main": main, "words": words, "tag": tag, "ai": ai, "strip": strip, "stripe": stripe, "mine": false, "strip_drawn": ""}
+	_rows[seat] = {"main": main, "words": words, "tag": tag, "ai": ai, "strip": strip, "without": without, "stripe": stripe, "mine": false, "strip_drawn": ""}
 	return all
+
+
+# The mark of somebody who has just come in needs a moment to arrive.
+func _is_without(id: int) -> bool:
+	if id == _line.me() or not _seats.is_without_manager(id):
+		_unmarked.erase(id)
+		return false
+	if not _unmarked.has(id):
+		_unmarked[id] = Time.get_ticks_msec()
+		_look_again = MARK_LATE + 0.2
+	return Time.get_ticks_msec() - _unmarked[id] > MARK_LATE * 1000
 
 
 func _draw_seat(seat: Dictionary, person) -> void:
@@ -507,6 +537,8 @@ func _draw_seat(seat: Dictionary, person) -> void:
 		tag = "" if here else ("Swap" if person != null else "Put here")
 	_set_text(row.words, words, "faint" if person == null and ai == "" else "text")
 	_set_text(row.tag, tag, kind)
+	row.without.visible = person != null and _is_without(person.id)
+	main.tooltip_text = words if person != null and words.length() > 10 else ""      # it may be cut off
 	main.disabled = off
 	main.focus_mode = FOCUS_NONE if off else FOCUS_ALL
 	var mine: bool = person != null and person.id == _line.me()
@@ -737,6 +769,7 @@ func _draw_tools() -> void:
 	for tool in tools:
 		_tools.add_child(_small(tool[0], tool[1]))
 	_tools.visible = not tools.is_empty()
+	_fit()
 
 
 func _stop_moving() -> void:
@@ -975,15 +1008,24 @@ func _draw_status(people: Array) -> void:
 	_draw_banner()
 	var text := ""
 	var kind := "soft"
-	if _line.phase() != "open":
-		text = _match_words()
-		kind = "good"
+	var phase: String = _line.phase()
+	var ready := str(people.map(func(p): return [p.id, p.ready]))
+	if phase == "open" and _phase != "open" and _phase != "":
+		_ready_left = ready
+	elif phase != "open" or ready != _ready_left:
+		_ready_left = ""
+	_phase = phase
+	if phase != "open":
+		# Otherwise it stands beside the button that can't be pressed.
+		if _line.joinable():
+			text = _match_words()
+			kind = "good"
 	elif _moving != 0:
 		text = "Choose a seat for %s. Whoever sits there gets theirs." % _look.plain(_name_of(_moving), NAME_MOST)
 	elif _line.i_am_owner():
 		# What START waits for stands beside it.
 		if _why_not_start() == "":
-			text = "Everybody is ready" if people.size() > 1 else "Nobody else is here yet"
+			text = ("Everybody is ready" if _ready_left == "" else "Everybody is still ready from the last match") if people.size() > 1 else "Nobody else is here yet"
 			kind = "good" if people.size() > 1 else "soft"
 	elif not _am_ready():
 		text = "Press Ready when you want to play"
@@ -1000,7 +1042,11 @@ func _draw_status(people: Array) -> void:
 ## What a match that is starting or running waits for.
 func _match_words() -> String:
 	var said := str(_hub.matches.state().get("text", ""))
-	return _look.plain(said, 200) if said != "" else "The host is building the map."
+	if said != "":
+		return _look.plain(said, 200)
+	if _line.phase() == "starting":
+		return "The map is being built." if _line.i_am_owner() else "The host is building the map."
+	return "The match is running. You can join it." if _line.joinable() else "The match is running."
 
 
 func _leave() -> void:
