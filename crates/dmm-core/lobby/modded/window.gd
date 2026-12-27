@@ -86,6 +86,7 @@ func _show(to: String, arg = null) -> void:
 		_pages[page].hide()
 	page = to
 	_foot_was = []
+	tell("")                         # it was about what was there before
 	visible = true
 	next.show()
 	next.opened(arg)
@@ -184,10 +185,12 @@ func redraw_foot() -> void:
 	wanted.append_array(_pages[page].foot())
 	var shape := wanted.map(func(b): return [b.text, b.get("main", false)])
 	if shape != _foot_was:
+		# Before the first one goes, because then the others move up.
 		var had := -1
 		for b in _foot.get_children():
 			if b.has_focus():
 				had = b.get_index()
+		for b in _foot.get_children():
 			_foot.remove_child(b)
 			if b != _news:
 				b.queue_free()
@@ -200,7 +203,7 @@ func redraw_foot() -> void:
 			if one.text == "Back":
 				_foot.add_child(_news)
 		if had >= 0:
-			_foot.get_child(mini(had, _foot.get_child_count() - 1)).grab_focus()
+			(_foot.get_child(mini(had, _foot.get_child_count() - 1)) as Control).grab_focus()
 		_foot_was = shape
 	var buttons := _foot.get_children().filter(func(b): return b is Button)
 	for i in wanted.size():
@@ -221,7 +224,8 @@ func _give_focus() -> void:
 	var now := get_viewport().gui_get_focus_owner()
 	if now != null and _root.is_ancestor_of(now):
 		return
-	var first := _first(_pages[page])
+	# A page whose main button matters more than what stands in it has `wants_foot`.
+	var first: Control = null if _pages[page].has_method("wants_foot") and _pages[page].wants_foot() == true else _first(_pages[page])
 	if first == null:
 		var buttons := _foot.get_children().filter(func(b): return b is Button and not b.disabled)
 		first = buttons.back() if not buttons.is_empty() else null

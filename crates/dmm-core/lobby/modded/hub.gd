@@ -85,7 +85,7 @@ func set_mods(list: Array, of_loader := "") -> void:
 ## {"running", "resting"}, see compare.gd.
 func mine() -> Dictionary:
 	if main == null:
-		return {"running": _mods, "resting": []}
+		return part("compare").mine_of(_mods, {}, {}, {})
 	return part("compare").mine_of(_mods, main._listed, main._resting, main._private)
 
 
