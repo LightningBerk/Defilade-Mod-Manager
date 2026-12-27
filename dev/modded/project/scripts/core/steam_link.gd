@@ -20,6 +20,7 @@ var my_id := 0
 var my_name := ""
 var launch_lobby := 0
 var give_up := GIVE_UP                       # shorter in tries
+var answers_lost := 0                       # searches given up
 var _asks := []                              # [{who, filters, done}], the first one is on its way
 var _age := 0.0
 
@@ -44,6 +45,7 @@ func _process(seconds: float) -> void:
 	if not _asks.is_empty():
 		_age += seconds
 		if _age > give_up:
+			answers_lost += 1
 			_answer([])
 
 
