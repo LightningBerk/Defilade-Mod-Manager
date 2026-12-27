@@ -4,6 +4,7 @@
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
+// lobbychosen (chosen from the list of modded lobbies, and not in it yet),
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
 // tags (how mods are limited), agreed (the same in a development build with mods in agreed lobbies), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
@@ -93,12 +94,12 @@ const find = ({ key }) => {
   return m;
 };
 if (state === "lobbyafter") preset = presets[2];
-let running = ["running", "frozen", "battle", "starting", "failedmod", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck", "lobbyrisky"].includes(state);
+let running = ["running", "frozen", "battle", "starting", "failedmod", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck", "lobbyrisky", "lobbychosen"].includes(state);
 // In a lobby of a running game. In "lobbylater" the window was closed since Play.
 let inLobby = running && state.startsWith("lobby");
 let wayBack = { lobbyleft: { step: "left", preset: "Realism" }, lobbylacks: { step: "left", preset: "With friends" }, lobbyagain: { step: "again", preset: "Gone list" }, lobbyafter: { step: "after", preset: "With friends" } }[state] ?? null;
 // What also works beside a running game.
-const canAdd = () => !running || ["running", "battle", "failedmod", "clashrunning", "lobby", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck", "lobbyrisky"].includes(state);
+const canAdd = () => !running || ["running", "battle", "failedmod", "clashrunning", "lobby", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck", "lobbyrisky", "lobbychosen"].includes(state);
 // Pages of mods, as pages.rs works them out.
 const withChanged = (s) => ({ ...s, changed: s.default != null && s.value !== s.default });
 const keyFrom = ({ root, entry, active_folder }) => ({ root, entry, active_folder });
@@ -623,8 +624,8 @@ const commands = {
     const mark = JSON.stringify([files, window.noMod, wanted, mods.map((m) => m.version)]);
     return { mark, files: mark === seen ? null : files, unfinished: window.unfinished, no_mod: window.noMod ?? null };
   },
-  lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, alone: state === "lobbyalone", away: "", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
-    why: "", was: "Everyday", open: state !== "lobbyalone", own: state === "lobbyhost", updated: false, ...wayBack,
+  lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, chosen: running && inLobby && state === "lobbychosen", alone: state === "lobbyalone", away: "", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
+    why: "", was: "Everyday", open: state !== "lobbyalone", first: state === "lobbychosen", own: state === "lobbyhost", updated: false, ...wayBack,
     mods: presets.find((p) => p.name === wayBack.preset)?.on.map((id) => ({ id, name: mods.find((m) => m.id === id)?.name ?? listed[id]?.name ?? id, version: listed[id]?.version ?? "", mod_id: listed[id]?.mod_id ?? null })) ?? null } }),
   // `wished` is what "Get missing mods" in the game left: [number, list, whether it was opened].
   lobby_wanted: ({ seen }) => (window.wished && window.wished[0] !== seen ? window.wished : null),

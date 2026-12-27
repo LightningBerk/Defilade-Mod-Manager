@@ -22,7 +22,7 @@ func run(t: Node) -> void:
 	b.lobby.take_seat("e1")
 	t.ok("and the same again", await t.until(func(): return b.lobby.my_seat() == "e1"))
 	t.ok("the names arrive", await t.until(func(): return b.lobby.name_of(a.number) == "You" and a.lobby.name_of(b.number) == "Bo"))
-	t.ok("no start before everybody is ready", a.lobby.start().begins_with("Waiting for Bo"))
+	t.ok("no start before everybody is ready", a.lobby.start().begins_with("Bo "))
 	b.lobby.say("hello")
 	t.ok("chat arrives", await t.until(func(): return a.lobby.lines == [["Bo", "hello"]]))
 	var c: Node = t.robot("Cy")

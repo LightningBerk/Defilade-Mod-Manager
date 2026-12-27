@@ -16,6 +16,7 @@ var me: Node
 var game: Node
 var hub                                      # ours
 var robots := []
+var companion := Companion.new()             # what the hub asks of the companion's main.gd
 var failed := 0
 var done := 0
 
@@ -25,6 +26,9 @@ func _ready() -> void:
 		args[arg.get_slice("=", 0).trim_prefix("--")] = arg.get_slice("=", 1)
 	get_tree().auto_accept_quit = true
 	process_mode = PROCESS_MODE_ALWAYS
+	if not args.has("stay") and DisplayServer.get_name() != "headless":
+		RenderingServer.render_loop_enabled = false      # nobody looks, and drawing is most of the work; `shot` draws
+		Engine.max_fps = 60
 	api = API.new()
 	api.folder = args.scripts
 	if args.has("size") and DisplayServer.get_name() != "headless":
@@ -58,14 +62,29 @@ func begin(shared: String, who: int, called: String) -> void:
 	if script == null:
 		return
 	hub = script.new()
-	hub.setup(api)
+	hub.setup(api, companion)
 	if hub is Node:
 		add_child(hub)
+
+
+class Companion:
+	var rest := []
+	func resting() -> Array:
+		return rest
 
 
 func set_mods(list: Array) -> void:
 	if hub != null and hub.has_method("set_mods"):
 		hub.set_mods(list, "1.3.2")
+
+
+## Nobody may write on a normal lobby or leave anything behind. What a try compares before and after.
+func normal() -> Dictionary:
+	var out := {}
+	for one in [me.link, me.lobby]:
+		for line in one.get_signal_list():
+			out["%s %s" % [one.name, line.name]] = one.get_signal_connection_list(line.name).size()
+	return out
 
 
 func _page() -> void:
@@ -207,8 +226,12 @@ func words() -> String:
 func shot(called: String) -> void:
 	if not args.has("shot") or DisplayServer.get_name() == "headless":
 		return
-	await get_tree().process_frame
+	var drew := RenderingServer.render_loop_enabled
+	RenderingServer.render_loop_enabled = true
+	for n in 3:
+		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+	RenderingServer.render_loop_enabled = drew
 	get_viewport().get_texture().get_image().save_png(args.shot.path_join(called + ".png"))
 
 
