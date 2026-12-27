@@ -19,7 +19,7 @@ const NO_NAME := "a player"          # what the game says while it doesn't know 
 const NAME_LATE := 5000
 const COMPANION := "[Mods] "         # what our companion writes for people without the manager
 const TONES := {"text": "INK", "soft": "SOFT", "faint": "FAINT", "good": "GOOD", "warn": "WARN"}
-const WORDS := {"game": "Game", "mode": "Mode", "rules": "Rules", "map": "Map", "detail": "Map details", "code": "Map code"}
+const WORDS := {"game": "Game", "mode": "Mode", "rules": "Rules"}
 
 var _hub
 var _line
@@ -266,7 +266,8 @@ func _build_chat(into: Control) -> void:
 
 ## The seats take the room they need, but never so much that the chat has none.
 func _fit() -> void:
-	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(size.y - 265.0 + (0.0 if _tools.visible else 40.0), 120.0))
+	var rest := 273.0 - (0.0 if _tools.visible else 40.0) + (_banner.get_combined_minimum_size().y + 12.0 if _banner.visible else 0.0)
+	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(size.y - rest, 120.0))
 
 
 func _show_tab(name: String) -> void:
@@ -842,20 +843,32 @@ func _look_at_words() -> void:
 
 func _tell_changes() -> void:
 	_changed_for = -1.0
-	var changes := _differences(_told, _words)
-	_told = _words
 	if not _line.i_am_owner():
-		for change in changes:
-			_note(change)
+		# While the host tries things out, one line follows along instead of one for each step.
+		var last: Control = _chat.get_child(-1) if _chat.get_child_count() > 0 else null
+		if last != null and last.has_meta("before"):
+			_told = last.get_meta("before")
+			_chat.remove_child(last)
+			last.queue_free()
+		var changes := _differences(_told, _words)
+		if not changes.is_empty():
+			_note("  ·  ".join(changes))
+			_chat.get_child(-1).set_meta("before", _told)
+	_told = _words
 	_draw_banner()
 
 
 func _differences(before: Dictionary, now: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()
-	for key in now:
-		var was := str(before.get(key, ""))
-		if now[key] != was and str(now[key]) != "":
-			out.append("%s: %s" % [WORDS.get(key, str(key).capitalize()), now[key]])
+	var is_other := func(key: String) -> bool: return str(now.get(key, "")) != str(before.get(key, ""))
+	for key in ["game", "mode", "rules"]:
+		if is_other.call(key) and str(now.get(key, "")) != "":
+			out.append("%s: %s" % [WORDS[key], now[key]])
+	if is_other.call("map") or is_other.call("detail"):
+		var map := PackedStringArray([str(now.get("map", "")), str(now.get("detail", ""))])
+		out.append("Map: " + ", ".join(Array(map).filter(func(part): return part != "")))
+	elif is_other.call("code") and str(now.get("code", "")) != "":
+		out.append("Map: another one of the same kind")
 	return out
 
 
@@ -864,7 +877,9 @@ func _draw_banner() -> void:
 	var changes := PackedStringArray()
 	if not _line.i_am_owner() and _am_ready() and not _ready_words.is_empty() and _line.phase() == "open":
 		changes = _differences(_ready_words, _words)
-	_banner.visible = not changes.is_empty()
+	if _banner.visible == changes.is_empty():
+		_banner.visible = not changes.is_empty()
+		_fit()
 	if not changes.is_empty():
 		_set_text(_banner_text, "Changed since you were ready.  " + "  ·  ".join(changes))
 
@@ -951,9 +966,9 @@ func _draw_mods() -> void:
 	_mods_shown = now
 	var found: Dictionary = _hub.told.read(_line.data)
 	var compared := {}
-	var judge = _hub.part("compare").new()
-	if not _line.i_am_owner() and judge.has_method("compare"):
-		compared = judge.compare(found.mods, found.more, mine)
+	var judge: Script = _hub.part("compare")
+	if not _line.i_am_owner() and judge.get_script_method_list().any(func(m): return m.name == "compare"):
+		compared = judge.compare(found.mods if found.ok else null, mine, found.more)
 	view.show_mods(found, compared)
 	_mods_note.text = _hub.told.stale(found, _line.owner_number()) if _hub.told.has_method("stale") else ""
 	_mods_note.visible = _mods_note.text != ""
