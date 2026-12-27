@@ -60,9 +60,12 @@ class Lobby extends Node:
 
 
 class Line extends RefCounted:
+	var problem := ""
 	var lobby := Lobby.new()
 	var scripts := {}
 
+	func find() -> bool:
+		return raw() != null and raw().link.on
 	func raw():
 		return lobby
 

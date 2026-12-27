@@ -26,11 +26,15 @@ func go(page: String, state: String) -> bool:
 				"some": WORLD.many(steam, 7)
 				"hundred", "slow": WORLD.many(steam, 100)
 				"hostile": WORLD.hostile(steam)
-				"no_answer": main.me.steam.faults.no_list = true
+				"no_answer":
+					main.me.steam.faults.no_list = true
+					main.me.link.give_up = 1.0
 				"offline": main.me.steam.faults.offline = true
 			if state == "slow":
 				main.me.steam.faults.list_ms = 6000
 			main.open_window("browser")
+			if state in ["hundred", "hostile"]:
+				await main.until(func() -> bool: return main.hub.window.page_of("browser")._lines.size() > 0, 6.0)
 		"create":
 			main.open_window("create")
 		"join":
