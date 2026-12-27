@@ -62,6 +62,7 @@ const MANY := 6                      # maps to compare
 const THROWS := 16                   # dice for one map, as many as the game takes
 const REST_MS := 90                  # between two pieces of work, so that the menu goes on moving
 const KEEP_DRAWN := 40
+const FIRST_MAP := 0.4               # seconds until a mode without a map gets one
 const BIG := 1024
 
 const TABS := [["land", "Settings"], ["many", "Compare maps"], ["kept", "Saved and played"]]
@@ -86,6 +87,7 @@ var _shown := {}                     # piece -> what it showed last, so that onl
 var _phase := ""
 var _built := false
 var _fitting_soon := false
+var _waits := false
 
 var _why: Label
 var _shot: Control
@@ -147,6 +149,7 @@ func refresh() -> void:
 	if off != "" or not is_instance_valid(_lb) or hub.line.number() == 0:
 		return
 	_remember_played()
+	_first_map()
 	_after_landing()
 	_show_left()
 	_show_tabs()
@@ -288,6 +291,22 @@ func _small_only() -> bool:
 	return _kind() == "front" and game.front_infantry.of_lobby(_lb)
 
 
+# Whoever changed the mode without the game's own button may have left it without a map. Not at once: a saved set-up
+# writes the mode first and its map right after it.
+func _first_map() -> void:
+	if not _lacks_map() or _waits:
+		return
+	_waits = true
+	await get_tree().create_timer(FIRST_MAP, true, false, true).timeout
+	_waits = false
+	if is_instance_valid(_lb) and is_visible_in_tree() and _lacks_map():
+		game.lobby_games._roll_first(_lb)
+
+
+func _lacks_map() -> bool:
+	return _kind() != "other" and _can() and not game.map_gen_preview.rolling() and _want() == null
+
+
 func _remember_played() -> void:
 	var phase: String = hub.line.phase()
 	if phase != _phase and phase == "playing" and _there() != "":
@@ -344,10 +363,15 @@ func _choose_generator(n: int) -> void:
 		return
 	var all: Array = game.lobby_games.generators()
 	var now := all.find(game.lobby_games.generator_of(_want()))
+	var size: int = _want().size
 	game.step_way.way = posmod(n - now, all.size())
 	if game.step_way.way != 0:
 		game.lobby_games.step_generator(_lb)
 	game.step_way.way = 1
+	# Each kind of land has settings of its own to begin with. The size that somebody chose stays.
+	var s = _want()
+	if s != null and s.size != size and game.map_gen_preview.rolling():
+		_choose(_with(s, "size", size))
 	refresh()
 
 

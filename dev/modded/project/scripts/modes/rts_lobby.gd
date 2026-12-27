@@ -24,11 +24,12 @@ static func infantry(lb) -> bool:
 
 static func gen(lb):
 	var s = GEN.from_code(lb.rts_data(KEY_IGEN if infantry(lb) else KEY_GEN))
-	if s == null:
-		s = GEN.Settings.new()
-		s.urban = infantry(lb)
-		s.seed = 77
-		s.fit()
+	return s if s != null and s.urban == infantry(lb) else null
+
+static func first(lb) -> RefCounted:
+	var s = GEN.Settings.new()
+	s.urban = infantry(lb)
+	s.seed = 77
 	return s
 
 static func want(lb):
