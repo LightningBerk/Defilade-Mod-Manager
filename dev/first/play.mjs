@@ -250,6 +250,16 @@ async function enter({ manager, screen }) {
   check("the question comes", await screen.shows("May these mods be on in this lobby's matches?"));
 }
 
+// What the game asked the manager for, and what the manager knows of it.
+async function why({ manager, me }) {
+  const files = ["here", "wanted", "opened", "state"].map((name) => {
+    const file = join(me.mods, name === "state" ? "dmm_live" : "dmm_lobby", `${name}.json`);
+    return `${name}: ${fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "none"}`;
+  });
+  const knows = await manager.run(`return Promise.all([invoke("lobby_here", { preset: "" }), invoke("lobby_wanted", { seen: 0 })]).then((all) => JSON.stringify([...all, view.running, view.live, document.body.inert, [...document.querySelectorAll("dialog[open]")].map((d) => d.id)]), String)`).catch(String);
+  return [...files, `the manager: ${knows}`, await manager.text()].join("\n        ");
+}
+
 // From the main menu to the page before joining, for a lobby whose mods aren't all here.
 async function choose({ manager, screen, hostRuns }) {
   check("the host's lobby is open", await until(hostRuns, 30));
@@ -646,7 +656,7 @@ const ways = {
     await choose(all);
     check("the list goes to the manager", await screen.press("GET THEM FIRST"), await screen.seen());
     await manager.run(`dispatchEvent(new Event("focus"))`);
-    check("which shows it", await until(async () => (await manager.text()).includes("Get the mods for Lobby Snow night"), 3), await manager.text());
+    check("which shows it", await until(async () => (await manager.text()).includes("Get the mods for Lobby Snow night"), 3), await why(all));
     const presses = await follow({ ...all, files: { 77: ["rain"] } });
     check("the buttons that stand out lead into the lobby", presses !== null && presses <= 9, `${presses} presses`);
     check("and everybody has agreed", await until(() => all.hostRuns() === "yes 2", 10), all.hostRuns());
@@ -661,7 +671,7 @@ const ways = {
     await choose(all);
     check("the list goes to the manager", await screen.press("GET THEM FIRST"), await screen.seen());
     await manager.run(`dispatchEvent(new Event("focus"))`);
-    check("the manager shows the list", await until(async () => (await manager.text()).includes("Get the mods for Lobby Snow night"), 15), ["here", "wanted", "opened"].map((f) => { try { return fs.readFileSync(join(me.mods, "dmm_lobby", `${f}.json`), "utf8"); } catch (e) { return String(e); } }).join("\n"));
+    check("the manager shows the list", await until(async () => (await manager.text()).includes("Get the mods for Lobby Snow night"), 15), await why(all));
     await manager.drop([all.download("rain", 77)]);
     check("a restart is offered", await manager.press("Restart into the lobby", 15), await manager.text());
     check("the manager says when it is done", await until(async () => (await manager.text("#message")).includes("You're in the lobby."), 60), await manager.text());
