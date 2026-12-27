@@ -228,7 +228,8 @@ func _consent():
 
 # As the pop-up does it, once so many are in the lobby.
 func _agree(people: int) -> bool:
-	return await _until(func(): return _consent().people().size() == people and _consent().asks_me() and _consent().answer(true, _consent().question), 20.0)
+	# The owner isn't asked about mods that are all their own.
+	return await _until(func(): return _consent().people().size() == people and (_consent().mine() == true or _consent().asks_me() and _consent().answer(true, _consent().question)), 20.0)
 
 # With so many people, one's own yes still counts and nobody asks for it.
 func _still(people: int, state: String) -> bool:

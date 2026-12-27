@@ -485,6 +485,11 @@ static func _apart(name: String) -> String:
 	return "\u2068%s\u2069" % name
 
 
+# Somebody else's words, which can run from right to left.
+func _quoted(words: String) -> String:
+	return "\"\u2068%s\u2069\"" % words
+
+
 func _update_chip() -> void:
 	var rows: Array = consent.rows()
 	var people: Array = consent.people()
@@ -785,11 +790,16 @@ func _line(p: Dictionary) -> Dictionary:
 	elif p.said == true:
 		text = "agreed"
 		colour = GOOD
+		if p.way == "chat" and p.words != "":     # so that the host notices if it was about something else
+			text = "agreed in chat by writing %s" % _quoted(p.words)
 	elif p.said == false:
 		# Nobody has to explain themselves here, so it doesn't stand out.
 		text = "would rather play without them"
+		if p.way == "chat" and p.words != "":
+			text += ", and wrote %s in chat" % _quoted(p.words)
 	elif p.way == "chat":
-		text = "is asked in chat, because they play without the mod manager" if _chat_shown \
+		text = ("was asked in chat and hasn't answered yet" if p.asked \
+				else "is asked in chat, because they play without the mod manager") if _chat_shown \
 			else "can't be asked now: they play without the mod manager, and this kind of battle has no chat in the lobby"
 	return {"text": text, "colour": colour, "me": false}
 
@@ -804,7 +814,7 @@ func _person(line: Dictionary) -> Control:
 	out.add_child(name)
 	var text: String = line.text
 	if line.who.size() > 1:
-		for pair in [["hasn't", "haven't"], ["is asked", "are asked"], ["plays", "play"], ["has ", "have "]]:
+		for pair in [["hasn't", "haven't"], ["is asked", "are asked"], ["was asked in chat and hasn't", "were asked in chat and haven't"], ["plays", "play"], ["has ", "have "]]:
 			if text.begins_with(pair[0]):
 				text = pair[1] + text.trim_prefix(pair[0])
 		text += " (%s)" % ", ".join(line.who)

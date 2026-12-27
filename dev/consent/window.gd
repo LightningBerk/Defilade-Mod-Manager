@@ -12,6 +12,7 @@ class Api:                           # what DefiladeSE gives a mod, as far as as
 	func is_online_mp() -> bool: return in_match
 	func is_in_match() -> bool: return in_match
 	func log_warn(text: String) -> void: warned.append(text)
+	func log_info(_text: String) -> void: pass
 	func notify(text: String, _kind: String, _seconds: float) -> void: told.append(text)
 	func get_se() -> Node: return se
 	func load_script(name: String) -> GDScript:
@@ -295,20 +296,24 @@ func run() -> void:
 	DEFEND.on = true
 	lobby.lobby = 9
 	await wait(12)
-	ok("nothing is written where the page shows no chat", lobby.said.is_empty() and page.is_open())
+	ok("nothing is written where the page shows no chat", lobby.said.is_empty())
+	ok("the owner isn't asked about their own mods", not page.is_open() and asking.consent.mine() == true)
 	DEFEND.on = false
 	for n in 40:                     # Three lines, one after the other. A slow PC takes longer.
 		if lobby.said.size() < 3:
 			await wait(0.25)
-	await wait(1.2)                  # Nobody reads that fast, so an answer at once isn't taken for one.
+	await wait(3.0)                  # Nobody reads that fast, so an answer at once isn't taken for one.
 	ok("asked in chat once it does", lobby.said.size() == 3 and "consent" in lobby.said[2])
 	lobby.link.lobby_message.emit(9, WORF, "yep", 1)
 	await wait(1.5)
-	ok("the answer counts and is confirmed", asking.consent.others()[0].agree == true and "Worf: yes, noted" in lobby.said[-1] and "Others still" in lobby.said[-1])
-	asking.consent.answer(true, asking.consent.question)
-	await wait(4.5)
-	ok("and they hear that everybody agreed", asking.consent.state() == "yes" and "Everybody agreed" in lobby.said[-1])
-	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
+	ok("the answer counts and is confirmed", asking.consent.others()[0].agree == true and "Worf: yes, noted" in lobby.said[-1])
+	ok("and they hear that everybody agreed", asking.consent.state() == "yes" and "All agreed" in lobby.said[-1])
+	ok("the host sees what was asked", lobby.lines.any(func(l): return "consent" in l[1]))
+	await click(page._chip)
+	await wait(0.3)
+	ok("and what was answered", says("agreed in chat by writing") and says("yep"))
+	await picture("16-host-sees-answers")
+	key(KEY_ESCAPE)
 	lobby.state = "playing"
 	await wait(0.6)
 	lobby.link.lobby_message.emit(9, WORF, "no", 1)
@@ -337,7 +342,7 @@ func run() -> void:
 	lobby.owner_id = ME
 	lobby.lobby = 10
 	await wait(1)
-	ok("a host who is still alone sees what the others will be asked", page._chip.text == "Your mods: 3. Whoever joins is asked")
+	ok("a host who is still alone sees what the others will be asked", page._chip.text.trim_suffix(" (Tab)") == "Your mods: 3. Whoever joins is asked")
 	await click(page._chip)
 	await wait(0.3)
 	ok("and when to change mods", "before anybody joins" in page._about.text and not page._yes.visible)
@@ -350,16 +355,15 @@ func run() -> void:
 	ok("somebody just came in: START is too early", page._chip.text.begins_with("No mods at START yet: your answer is missing"))
 	lobby.members = {ME: {"name": "NotInTheBand"}, ANA: {"name": "Ana"}}
 	await wait(5)
-	ok("Ana is asked and so is the host", page.is_open() and not page._yes.disabled)
-	await click(page._yes)
+	ok("Ana is asked, the host isn't", not page.is_open() and theirs.asks_me() and asking.consent.mine() == true)
 	theirs.answer(true, theirs.question)
 	HOSTING.who = ANA
 	await wait(1)
-	ok("agreed, but not everything can be on", page._chip.text == "Mods: everyone agreed, 1 not on yet")
+	ok("agreed, but not everything can be on", page._chip.text.trim_suffix(" (Tab)") == "Mods: everyone agreed, 1 not on yet")
 	await picture("14-agreed-but")
 	HOSTING.who = 0
 	await wait(1)
-	ok("and all of it on the host's own PC", page._chip.text == "Mods: everyone agreed")
+	ok("and all of it on the host's own PC", page._chip.text.trim_suffix(" (Tab)") == "Mods: everyone agreed")
 	theirs.answer(false, theirs.question)
 	await wait(1)
 	await click(page._chip)
