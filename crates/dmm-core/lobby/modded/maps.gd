@@ -41,6 +41,8 @@ const LAND := [
 	{"key": "starts", "label": "Starts", "of": ["Facing", "Across", "Any"],
 		"tip": "The starting places. Facing: opposite each other. Across: in opposite corners. Any: where the dice put them."},
 ]
+# The map for the next match in the same lobby
+const AFTER := [["same", "Same map"], ["new", "New one"], ["saved", "Next saved"]]
 # The city of the game's infantry mode
 const CITY := [
 	{"key": "size", "label": "Size", "of": ["Small", "Medium", "Large"], "tip": "How far it is across. The larger one is all city and can be slow on a weaker PC."},
@@ -85,6 +87,7 @@ var _many_from := ""                 # the recipe they were made from
 var _many_wild := false
 var _shown := {}                     # piece -> what it showed last, so that only what changed is built
 var _phase := ""
+var _phase_of := 0                   # the lobby that `_phase` is about
 var _built := false
 var _fitting_soon := false
 var _waits := false
@@ -121,6 +124,7 @@ func setup(with) -> void:
 		return
 	for name in NEEDS:
 		game[name.get_file().get_basename()] = hub.line.script_of(name)
+	hub.line.changed.connect(_follow_match)
 	# A setting that got another name would be left out without a word
 	var s = game.map_gen.Settings.new()
 	for name in (LAND + CITY).map(func(row): return row.key) + MADE_OF:
@@ -148,7 +152,7 @@ func refresh() -> void:
 		_build()
 	if off != "" or not is_instance_valid(_lb) or hub.line.number() == 0:
 		return
-	_remember_played()
+	_follow_match()
 	_first_map()
 	_after_landing()
 	_show_left()
@@ -313,11 +317,38 @@ func _lacks_map() -> bool:
 	return _kind() != "other" and _can() and not game.map_gen_preview.rolling() and _want() == null
 
 
-func _remember_played() -> void:
+# Matches come and go while the lobby's page is closed, so this hears it from the lobby itself.
+func _follow_match() -> void:
+	_lb = hub.line.raw()
+	if off != "" or not is_instance_valid(_lb):
+		return
+	var number: int = hub.line.number()
 	var phase: String = hub.line.phase()
-	if phase != _phase and phase == "playing" and _there() != "":
-		book.was_played(_there())
+	if number != _phase_of:
+		_phase = ""
+		_phase_of = number
+	if phase == _phase:
+		return
+	var was := _phase
 	_phase = phase
+	if phase == "playing" and _there() != "":
+		book.was_played(_there())
+	elif was == "playing" and phase == "open" and book.after != "same":
+		_move_on(number)
+
+
+# The match is over. The game may still be busy with it, so this waits a little for its turn.
+func _move_on(number: int) -> void:
+	var before := _there()
+	for n in 20:
+		await hub.get_tree().create_timer(0.5, true, false, true).timeout
+		# Whoever chose another map meanwhile, or left, has decided
+		if hub.line.number() != number or hub.line.phase() != "open" or not hub.line.i_am_owner() or _there() != before:
+			return
+		if _can() and not game.map_gen_preview.rolling():
+			next_round(book.after)
+			refresh()
+			return
 
 
 # ---------------------------------------------------------------- changing it
@@ -860,7 +891,8 @@ func _show_land() -> void:
 	var s = _want()
 	var kind := _kind()
 	var can := _can()
-	var ask: Array = [_tab, _tile, kind, can, _shut(), book.recipe(s.code()) if s != null else "", String(_lb.map_word()), _small_only()]
+	var ask: Array = [_tab, _tile, kind, can, _shut(), book.recipe(s.code()) if s != null else "", String(_lb.map_word()), _small_only(),
+		book.after, book.kept.size()]
 	if kind == "skirmish":
 		ask += [game.rts_lobby.ground(_lb), game.rts_lobby.size(_lb)]
 	var extra := []
@@ -899,6 +931,20 @@ func _show_land() -> void:
 			_add_row(row)
 	for row in extra:
 		_add_step(row)
+	if kind != "other" and _shut() == "":
+		var values := []
+		for one in AFTER:
+			var why := ""
+			if one[0] == "new" and s == null:
+				why = "Only with the map generator."
+			elif one[0] == "saved" and _fitting(book.kept).is_empty():
+				why = "None of your saved maps fits this game mode."
+			values.append({"text": one[1], "on": book.after == one[0], "why": why, "press": func():
+				book.set_after(one[0])
+				refresh()})
+		_body.add_child(hub.look.gap(4))
+		_add_row({"key": "after", "label": "Next match", "values": values,
+			"tip": "The map after this match, in the same lobby. New one: made with the same settings. Next saved: your saved maps, one after the other."})
 	_focus(_body, had)
 
 

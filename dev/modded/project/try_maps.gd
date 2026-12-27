@@ -198,6 +198,26 @@ func _host() -> void:
 	await _still()
 	t.ok("which it is", lb.rts_data("sgen") == third)
 
+	# The next match
+	await _press("land")
+	t.ok("the next match can have a new map", await _press("after:New one") and panel.book.after == "new")
+	var again = t.hub.part("maps_book").new()
+	again.open()
+	t.ok("which is remembered", again.after == "new")
+	for n in 2:
+		other.set_ready(true)
+		await t.until(func(): return lb.is_ready(other.link.my_id))
+		var played: String = lb.rts_data("sgen")
+		t.ok("a match starts", lb.start() == "" and await t.until(func(): return lb.state == "playing"), lb.status)
+		t.ok("and is noted", await t.until(func(): return panel.book.played.size() > 0 and panel.book.played[0].code == played))
+		t.ok("with its map to the end", lb.rts_data("sgen") == played)
+		t.game.net_game.finish()
+		t.ok("after it there is another", await t.until(func(): return lb.state == "open" and not PREVIEW.rolling() and lb.rts_data("sgen") != played), lb.rts_data("sgen"))
+		t.ok("a new one, or a saved one", lb.rts_data("sgen").begins_with("A1-00001101100-") if n == 0 else lb.rts_data("sgen") == third, lb.rts_data("sgen"))
+		await _open()
+		await _press("after:Next saved" if n == 0 else "after:Same map")
+		await t.wait(0.3)
+
 	# Fixed maps and other modes
 	await _press("land")
 	t.ok("a map of the game's", await _press("map:1") and lb.rts_data("sground") == "field")
