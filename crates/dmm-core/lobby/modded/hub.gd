@@ -20,6 +20,7 @@ var look
 var line
 var window
 var told                             # told.gd: what lobbies say about their mods
+var teller                           # keeps what our own lobby says about its mods right
 var matches                          # match.gd
 var works := false                   # the button is there
 
@@ -45,6 +46,7 @@ func setup(to_api, to_main = null) -> void:
 	line.setup(api.get_game)
 	add_child(line)
 	told = part("told").new(consent_rules)
+	teller = told.Teller.new(told)
 	window = part("window").new()
 	window.setup(self)
 	add_child(window)
@@ -78,6 +80,7 @@ func panel(name_of: String) -> Control:
 func set_mods(list: Array, of_loader := "") -> void:
 	_mods = list
 	loader = of_loader
+	teller.set_mods(list, of_loader)
 	mods_changed.emit()
 	window.refresh()
 
@@ -105,6 +108,7 @@ func menu_key() -> int:
 # --- The game's menu ------------------------------------------------------------------------------------
 
 func _process(seconds: float) -> void:
+	teller.tick(Time.get_ticks_msec() / 1000.0, line)
 	_next -= seconds
 	if _next <= 0.0:
 		_next = LOOK_EVERY
