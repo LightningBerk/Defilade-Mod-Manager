@@ -288,6 +288,11 @@ addEventListener("DOMContentLoaded", () => {
     }
   }
   setInterval(take, 1000);
+  // Whoever has just pressed "Get them first" for a lobby in the list comes over at once.
+  addEventListener("focus", async () => {
+    if (view.running && !where.open) await look();
+    take();
+  });
 
   setInterval(noticeSwitch, 300); // Before they can switch once more.
   // At once with what is known, or two buttons would light up until the answer is there.

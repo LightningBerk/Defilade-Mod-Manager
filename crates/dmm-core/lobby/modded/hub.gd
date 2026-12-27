@@ -85,7 +85,7 @@ func set_mods(list: Array, of_loader := "") -> void:
 	window.refresh()
 
 
-## {"running", "resting"}, see compare.gd.
+## As compare.gd wants this PC's mods.
 func mine() -> Dictionary:
 	var from_main := {}
 	for name_of in ["_listed", "_resting", "_private"]:

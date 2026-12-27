@@ -7,7 +7,8 @@ var game = null
 var lobby = null
 var build_s := 0.6                           # how long the host builds the map
 var _left := 0.0
-var in_match := false
+var _inside := false
+var fails := ""                              # why the next map doesn't come up
 
 func setup(of: Node, with: Node) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -25,21 +26,34 @@ func _lobby_starting() -> void:
 
 func _lobby_ready() -> void:
 	NET.role = 2
+	NET.session.host = lobby.host_id
 	NET.session.stage = NET.Stage.LIVE
-	in_match = true
+	_inside = true
 	game.enter_match()
 
 func _process(seconds: float) -> void:
 	if _left > 0.0:
 		_left -= seconds
-		if _left <= 0.0:
+		if _left <= 0.0 and fails != "":
+			lobby.reopen()
+			lobby.status = fails
+			fails = ""
+			_back()
+		elif _left <= 0.0:
 			NET.session.stage = NET.Stage.LIVE
-			in_match = true
+			_inside = true
 			lobby.ready_to_join_now()
 			lobby.playing_now()
 	# The host's match is over, or its PC has gone: everybody else is thrown back to the menu.
-	if in_match and NET.role == 2 and (lobby.lobby == 0 or lobby.state == "open" or not lobby.members.has(lobby.host_id)):
+	if _inside and NET.role == 2 and (lobby.lobby == 0 or lobby.state == "open" or not lobby.members.has(lobby.host_id)):
 		_back()
+
+func in_match() -> bool:
+	return _inside
+
+## Out of the match, while the others go on.
+func walk_out() -> void:
+	_back()
 
 ## The match is over. The host's lobby opens again.
 func finish() -> void:
@@ -48,6 +62,7 @@ func finish() -> void:
 	_back()
 
 func _back() -> void:
-	in_match = false
+	_inside = false
 	NET.session.stop()
+	NET.session.last_reason = ""
 	game.leave_match()

@@ -39,7 +39,7 @@ func _ready() -> void:
 	_own.hide()
 	add_child(_own)
 	_place_hint()
-	if game != null and game.lobby != null and game.lobby.lobby != 0:
+	if game != null and game.lobby != null and game.lobby.lobby != 0 and game.opens_own_page:
 		game.own_page_opened += 1
 		_show_own()
 	else:
@@ -71,6 +71,13 @@ func _show_own() -> void:
 	_page.hide()
 	_own.text = "THE GAME'S OWN MULTIPLAYER PAGE\nEsc: back"
 	_own.show()
+	if game != null and game.lobby != null:
+		game.lobby.listing = game.lobby.lobby == 0
+
+func _hide_own() -> void:
+	_own.hide()
+	_page.show()
+	_buttons[_focus].grab_focus()
 
 func shows_own() -> bool:
 	return visible and _own.visible
@@ -86,6 +93,4 @@ func _unhandled_input(event: InputEvent) -> void:
 		_buttons[_focus].grab_focus()
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_ESCAPE and _own.visible:
-		_own.hide()
-		_page.show()
-		_buttons[_focus].grab_focus()
+		_hide_own()
