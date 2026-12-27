@@ -29,6 +29,7 @@ go() {
   code=0
   HOME="$dir/home-$name" XDG_DATA_HOME="$dir/home-$name" eval "timeout ${LONGEST:-120} $screen \"\$godot\" --path \"\$dir/project\" --rendering-driver opengl3 --audio-driver Dummy -- \"--scripts=\$dir/scripts\" \"--shared=\$dir/steam-\$shared\" \"\$@\"" >"$dir/logs/$name.log" 2>&1 || code=$?
   grep -E '^(FAILED|ok|All good|[0-9]+ of)|SCRIPT ERROR|Parse Error|^ +at: .*\.gd' "$dir/logs/$name.log" | { [ -n "${QUIET:-}" ] && grep -v '^ok' || cat; } || true
+  grep -hE 'SCRIPT ERROR|Parse Error' "$dir/steam-$shared"/*.log 2>/dev/null && code=1
   if grep -qE 'SCRIPT ERROR|Parse Error' "$dir/logs/$name.log"; then code=1; fi
   [ $code = 0 ] || { echo "FAILED  $name (ended with $code)"; touch "$dir/bad"; }
 }
