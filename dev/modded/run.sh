@@ -4,7 +4,7 @@
 #   dev/modded/run.sh <Godot> page <page> [state] [1280x720]     opens one page to look at and click through
 #   dev/modded/run.sh <Godot> pictures <folder> [page]           pictures of every page and state, small and large
 #   dev/modded/run.sh <Godot> states                             which pages and states there are
-#   dev/modded/run.sh <Godot> [part of a name]                   all tries, or some
+#   dev/modded/run.sh <Godot> [part of a name] [folder]          all tries, or some; with pictures
 # Everything else happens in a temporary folder. KEEP=1 leaves it there and says where.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -61,7 +61,7 @@ case "$what" in
     for try in "$here"/project/try_*.gd; do
       name=$(basename "$try" .gd)
       case "$name" in *"$what"*) ;; *) continue ;; esac
-      go "$name" "$name" "--do=$name" ${SHOTS:+"--shot=$SHOTS"} ${SIZE:+"--size=$SIZE"} &
+      go "$name" "$name" "--do=$name" ${3:+"--shot=$3"} ${SIZE:+"--size=$SIZE"} &
       # Not all at once: some of them take times.
       n=$((n + 1))
       [ $((n % ${AT_ONCE:-4})) != 0 ] || wait

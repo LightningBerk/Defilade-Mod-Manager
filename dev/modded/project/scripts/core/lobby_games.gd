@@ -71,7 +71,7 @@ static func front_generated(lobby) -> bool:
 	return lobby.map_word() == MAP_DOOR.WORD
 
 static func generated(lobby) -> bool:
-	return front_generated(lobby) or RTS.infantry(lobby) or (lobby.rts() and RTS.ground(lobby) == 0)
+	return front_generated(lobby) or (RTS.infantry(lobby) and RTS.gen(lobby) != null) or (lobby.rts() and RTS.ground(lobby) == 0)
 
 static func map_line(lobby) -> String:
 	return "Nothing is known about %s." % map_name(lobby)
@@ -99,5 +99,5 @@ static func step_generator(lobby) -> void:
 	load("res://scripts/ui/map_gen_preview.gd").roll(lobby, s)
 
 static func _roll_first(lobby) -> void:
-	if generated(lobby) and lobby.rts_data(RTS.KEY_IGEN if RTS.infantry(lobby) else RTS.KEY_GEN) == "":
-		load("res://scripts/ui/map_gen_preview.gd").roll(lobby, RTS.gen(lobby))
+	if (front_generated(lobby) or RTS.infantry(lobby) or (lobby.rts() and RTS.ground(lobby) == 0)) and RTS.want(lobby) == null:
+		load("res://scripts/ui/map_gen_preview.gd").roll(lobby, RTS.first(lobby))
