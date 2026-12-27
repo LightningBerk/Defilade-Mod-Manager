@@ -179,6 +179,15 @@ func _name(text: String, id: String) -> String:
 	return "Mod without a name"
 
 
+## What somebody else put together, with everything in it that `read` gives.
+func whole(found: Dictionary) -> Dictionary:
+	var out: Dictionary = {"ok": true, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": ""}.merged(found, true)
+	if not out.mods is Array:
+		out.mods = []
+	out.count = maxi(out.count, out.mods.size() + out.more + out.bad)
+	return out
+
+
 # --- Saying -----------------------------------------------------------------------------------
 
 ## Whether players who join need this mod too, as far as anybody knows.

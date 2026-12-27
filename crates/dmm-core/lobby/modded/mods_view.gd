@@ -6,7 +6,7 @@ extends VBoxContainer
 # Names come from strangers and are only ever put into plain labels.
 #
 #   view.setup(hub)
-#   view.show_mods(found, compared)    found: what told.gd read. compared: what compare.gd found, or {}
+#   view.show_mods(found, compared)    found: what told.gd read, {mods, more, ok} is enough. compared: what compare.gd found, or {}
 #   view.show_mods({})                 while the lobby hasn't been read yet
 
 const PAGE := "https://www.nexusmods.com/defilade/mods/%d"
@@ -40,6 +40,8 @@ func show_mods(found: Dictionary, compared := {}) -> void:
 		return
 	_shown = now
 	_found = found
+	if not found.is_empty():
+		_found = hub.told.whole(found)
 	_compared = compared
 	_build()
 
@@ -137,6 +139,8 @@ func _add_row(row: Dictionary) -> void:
 		# Versions can be long, too, and the name matters more.
 		line.add_child(look.label(m.version.left(12), 13, look.FAINT))
 	var word: String = STATES[row.state] if STATES.has(row.state) else hub.told.kind_words(m)
+	if row.state == "other" and row.have.get("version", "") == m.version:
+		word = "Yours has other files"
 	line.add_child(look.label(word, 14, look.WARN if row.state in TODO else look.SOFT))
 	button.add_child(line)
 	button.toggle_mode = true
@@ -175,13 +179,13 @@ static func facts(row: Dictionary, kind: String) -> Array:
 		"missing":
 			out.append("You don't have this mod. You can join all the same, but it may stay off then.")
 		"off":
-			out.append("It's on your PC with the same files, only turned off.")
+			out.append("It's on your PC with the same files, only turned off %s." % ("in the F9 menu" if have.get("in_menu") == true else "in Defilade Mod Management"))
 		"other":
 			var here := str(have.get("version", ""))
 			if here != "" and m.version != "" and here != m.version:
 				out.append("The host has version %s, you have %s." % [m.version, here])
 			else:
-				out.append("The files of your copy aren't the same as the host's, although the version may be.")
+				out.append("Both say version %s, but the files aren't the same." % here if here != "" and here == m.version else "The files of your copy aren't the same as the host's.")
 		"extra":
 			out.append("It's on at your PC and not at the host's.")
 	if m.version != "" and m.version.length() > 12:
@@ -208,4 +212,4 @@ func _show_all() -> void:
 
 func _copy(page: int) -> void:
 	DisplayServer.clipboard_set(PAGE % page)
-	hub.window.tell("Copied. Paste it into your browser.")
+	hub.window.tell("The page address is copied. Paste it into your web browser.")
