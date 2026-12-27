@@ -181,10 +181,11 @@ func _build() -> void:
 	_sides.add_theme_constant_override("h_separation", 12)
 	_sides.add_theme_constant_override("v_separation", 10)
 	_list.add_child(_sides)
-	_tools = _look.flow()
-	_list.add_child(_tools)
 	_loose = _look.column(4)
 	_list.add_child(_loose)
+	# Outside of what scrolls, so that many seats never hide them.
+	_tools = _look.flow()
+	left.add_child(_tools)
 	_build_chat(left)
 	resized.connect(_fit)
 
@@ -259,7 +260,7 @@ func _build_chat(into: Control) -> void:
 
 ## The seats take the room they need, but never so much that the chat has none.
 func _fit() -> void:
-	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(size.y - 260.0, 120.0))
+	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(size.y - 265.0 + (0.0 if _tools.visible else 40.0), 120.0))
 
 
 func _show_tab(name: String) -> void:
@@ -414,7 +415,7 @@ func _draw_sides(people: Array) -> void:
 	for i in sides.size():
 		var side: Dictionary = sides[i]
 		_set_text(_cards[i].title, side.name)
-		_set_text(_cards[i].aside, side.army)
+		_set_text(_cards[i].aside, side.army if side.army.to_lower() != side.name.to_lower() else "")
 		for seat in side.seats:
 			_draw_seat(seat, by_id.get(seat.id))
 	_draw_strip()
@@ -427,7 +428,7 @@ func _build_sides(sides: Array) -> void:
 		card.queue_free()
 	_rows = {}
 	_cards = []
-	_sides.columns = 3 if sides.size() > 4 else 2
+	_sides.columns = 3 if sides.size() in [3, 5, 6] else 2
 	for side in sides:
 		var card := _card(side.name)
 		card.pane.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -507,6 +508,7 @@ func _draw_seat(seat: Dictionary, person) -> void:
 		tag = "" if here else ("Swap" if person != null else "Put here")
 	_set_text(row.words, words, "faint" if person == null and ai == "" else "text")
 	_set_text(row.tag, tag, kind)
+	main.tooltip_text = words if person != null and words.length() > 10 else ""      # it may be cut off
 	main.disabled = off
 	main.focus_mode = FOCUS_NONE if off else FOCUS_ALL
 	var mine: bool = person != null and person.id == _line.me()
@@ -737,6 +739,7 @@ func _draw_tools() -> void:
 	for tool in tools:
 		_tools.add_child(_small(tool[0], tool[1]))
 	_tools.visible = not tools.is_empty()
+	_fit()
 
 
 func _stop_moving() -> void:
