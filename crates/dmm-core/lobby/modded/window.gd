@@ -230,13 +230,13 @@ func _give_focus() -> void:
 	# A page whose main button matters more than what stands in it has `wants_foot`.
 	var first: Control = null if _pages[page].has_method("wants_foot") and _pages[page].wants_foot() == true else _first(_pages[page])
 	if first == null:
-		_focus_foot()
+		focus_main()
 	if first != null:
 		first.grab_focus()
 
 
-# The rightmost button is the one that people most likely want.
-func _focus_foot() -> void:
+## The rightmost button is the one that people most likely want.
+func focus_main() -> void:
 	var buttons := _foot.get_children().filter(func(b): return b is Button and not b.disabled)
 	if not buttons.is_empty():
 		buttons.back().grab_focus()
@@ -266,7 +266,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event.keycode == KEY_ESCAPE and not event.is_echo():
 		# Out of a field with something in it first. Never into another field, or nobody gets out of here.
 		if is_typing() and get_viewport().gui_get_focus_owner().text != "":
-			_focus_foot()
+			focus_main()
 		else:
 			back()
 	# F keys go on, for F9 and pictures of the screen. The rest would reach the menu below.
