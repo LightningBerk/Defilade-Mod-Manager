@@ -223,7 +223,8 @@ func _give_focus() -> void:
 		return
 	var first := _first(_pages[page])
 	if first == null:
-		first = _first(_foot)
+		var buttons := _foot.get_children().filter(func(b): return b is Button and not b.disabled)
+		first = buttons.back() if not buttons.is_empty() else null
 	if first != null:
 		first.grab_focus()
 
