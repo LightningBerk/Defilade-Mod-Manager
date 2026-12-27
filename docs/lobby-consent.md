@@ -56,7 +56,11 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   and somebody can put a mod into the folder by hand. "Reload Mods" there asks nobody again.
 - A mod that is switched on during a match isn't part of what everybody agreed to. It hears the truth until the match is over,
   and the others' mods go on. One that is switched off is off at once.
-- During a match nobody is asked. Whoever comes in then has no answer, so nothing is agreed while they are there.
+- During a match nobody who plays is asked. Whoever comes into the lobby then doesn't count until they go into the match, see
+  "In the match". If they have the companion and every mod that needs all players, the pop-up asks them before they go in, and
+  only them. It is the question that the others agreed to, so mods that only they have stay off at them until the lobby is
+  open again. With a yes nothing goes off when they go in, not for a moment. They can go in without an answer or with a no.
+  Then nothing is agreed while they are there, as with anybody else who has no answer.
 - Whoever stands at the game's password door isn't in the lobby yet: not counted, not asked, not shown a list.
 - Someone with a changed companion can lie. This helps honest people agree. It is no protection against cheating.
 
@@ -218,7 +222,12 @@ A lobby can also be only chosen, from the main menu. `aim(id, other_files)` name
 - The file names each mod with its fingerprint. The battle's process loads the mods from the disk again, and one whose files have
   changed since the window loaded it hears the truth there.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
-- If somebody comes in, mods go off at once and the players read who it was. If they haven't gone again after 20 seconds, that holds for
+- **Only in the lobby isn't in the match.** An open lobby can be entered by anybody while its match runs. As long as they aren't in the match,
+  they aren't asked, and their coming changes nothing for those who play. As soon as they have a connection to the match, they count
+  like everybody. The PC that runs the match sees who has one (`_is_outside` in `main.gd`) and names the others behind its `good`, as `"#<Steam number>"`.
+  The joined players go by that. Whoever was in the lobby at START always counts, and so does everybody if the connections can't be read.
+  The battle's own process compares as well: the file has short fingerprints (`who`) of those who were asked.
+- If somebody gets into the match, mods go off at once and the players read who it was. If they haven't gone again after 20 seconds, that holds for
   the rest of the match. The time in which a window stood still, as when it loads a map, isn't counted in these seconds.
   A window that hung from one match into the next begins anew, and its `bad` from before doesn't count for the first 20 seconds.
 - If people leave, the match goes on with the same mods, also for the last one. A mod that only becomes possible because somebody
