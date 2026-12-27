@@ -27,6 +27,7 @@ const FROM_MENU := {"INK": "INK", "DIM": "SOFT", "ACCENT": "ACCENT", "WARN": "WA
 var _rules: Script
 var _base: Font
 var _fonts := {}
+var _fonts_before := []
 var _tag := {}
 
 
@@ -51,9 +52,12 @@ func px(size: float) -> int:
 func use_font(font: Font) -> void:
 	while font is FontVariation and font.base_font != null:
 		font = font.base_font
+	if font == _base:
+		return
 	_base = font
-	# What is on the screen already takes the new one too.
+	# What is on the screen already takes the new one too. It still measures itself with the old one for a moment.
 	for key in _fonts:
+		_fonts_before.append(_fonts[key].base_font)
 		_fill(_fonts[key], key[0])
 
 
