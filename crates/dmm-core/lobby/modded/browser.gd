@@ -12,7 +12,7 @@ const SIDE := 400.0                  # width of what is told about the chosen lo
 const NARROW := 1180.0               # a page less wide than this gives that part less room
 const ROW_H := 52.0
 const NAMED := 2                     # mods named in a line of the list
-const PICTURE := 200.0               # side of the map's picture
+const PICTURE := 112.0               # side of the map's picture
 const AT_ONCE := 14                  # so many new lines in a frame, about as many as can be seen
 const KEEP_FILE := "user://dmm_modded_list.json"
 const MOST_KEPT := 4096
@@ -55,6 +55,7 @@ var _side: Control
 var _side_box: VBoxContainer
 var _view: Control                   # of the chosen lobby's mods
 var _picture: Control                # of the chosen lobby's map
+var _facts: VBoxContainer            # what the lobby plays, beside the picture
 var _picture_of := []
 
 
@@ -530,10 +531,13 @@ func _show_side() -> void:
 	_told = r
 	var pane: ScrollContainer = _side.get_node("Scroll")
 	var at := pane.scroll_vertical if same_lobby else 0
+	# These two stay the same ones. The picture lies one row deeper.
+	for c in [_picture, _view]:
+		if is_instance_valid(c) and c.get_parent() != null:
+			c.get_parent().remove_child(c)
 	for c in _side_box.get_children():
 		_side_box.remove_child(c)
-		if c != _picture and c != _view:
-			c.queue_free()
+		c.queue_free()
 	if r.is_empty():
 		_drop_picture()
 		_side_box.add_child(_look.paragraph("Choose a lobby to see what it plays and which mods it uses.", 4, 15, _look.FAINT))
@@ -548,31 +552,39 @@ func _show_side() -> void:
 		_side_box.add_child(_look.gap(6))
 		_side_box.add_child(_look.paragraph(barred, 3, 15, _look.WARN, 560))
 	_side_box.add_child(_look.gap(12))
+	var about: HBoxContainer = _look.row(10)
+	_side_box.add_child(about)
+	_facts = _look.column(5)
+	_facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	about.add_child(_facts)
 	_fact("Game", _join_words([r.game, r.mode]))
 	_fact("Rules", r.rules)
 	_fact("Map", _join_words([r.map, r.detail]))
 	_fact("Players", ("%d of %d places taken" % [r.people, r.places]) if r.places > 0 else str(r.people))
 	_fact("Now", {"open": "Waiting for players", "starting": "Starting", "ready": "Starting", "playing": "In battle"}[r.state])
 	_fact("Entry", "Asks for a password" if r.locked else "")
+	_side_picture(r, about)
 	_side_box.add_child(_look.gap(14))
 	_side_mods(r, same_lobby)
-	_side_picture(r)
 	pane.set_deferred("scroll_vertical", at)
 
 
 # It stays the same one while the map does, because drawing it takes a while and it would flicker at each look.
-func _side_picture(r: Dictionary) -> void:
+func _side_picture(r: Dictionary, beside: Control) -> void:
 	var of := [r.id, r.map, r.code]
-	if _picture_of != of or not is_instance_valid(_picture):
+	if _picture_of != of:
 		_drop_picture()
-		var maps = _hub.panel("maps")
-		if not maps.has_method("picture"):
-			return
-		_picture = maps.picture(_search.text_of(r.id), _look.px(PICTURE))
 		_picture_of = of
+		var maps = _hub.panel("maps")
+		if maps.has_method("picture"):
+			_picture = maps.picture(_search.text_of(r.id), _look.px(PICTURE))
+		# None there and none on its way: then no empty frame for it either.
+		if _picture is TextureRect and _picture.texture == null and str(_picture.get("asked")) in ["", "<null>"]:
+			_picture.free()
+			_picture = null
 	if _picture != null:
-		_side_box.add_child(_look.gap(14))
-		_side_box.add_child(_picture)
+		_picture.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		beside.add_child(_picture)
 
 
 func _drop_picture() -> void:
@@ -585,13 +597,13 @@ func _drop_picture() -> void:
 func _fact(name_: String, text: String) -> void:
 	if text == "":
 		return
-	var line: HBoxContainer = _look.row(12)
+	var line: HBoxContainer = _look.row(8)
 	var head: Label = _look.label(name_, 14, _look.FAINT)
-	head.custom_minimum_size.x = _look.px(70)
+	head.custom_minimum_size.x = _look.px(54)
 	head.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	line.add_child(head)
 	line.add_child(_look.paragraph(text, 3, 14, _look.INK))
-	_side_box.add_child(line)
+	_facts.add_child(line)
 
 
 func _side_mods(r: Dictionary, same_lobby: bool) -> void:
