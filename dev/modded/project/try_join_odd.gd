@@ -34,7 +34,7 @@ func run(t: Node) -> void:
 	row.merge({"mods": [], "more": 1}, true)
 	t.hub.window.go("join", row)
 	await t.wait(0.1)
-	t.ok("a list in which nothing makes sense is no promise", "can't be read" in t.words() and not "You need nothing" in t.words())
+	t.ok("a list in which nothing makes sense is no promise", "can't be read" in t.words() and not "Nothing to get" in t.words())
 	t.ok("each can be joined from the page", stuck.is_empty(), str(stuck))
 	t.ok("nothing sticks out", wide.is_empty(), str(wide))
 	# Somebody who hasn't started the game with Play has nobody to get the mods from.

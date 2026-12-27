@@ -86,7 +86,7 @@ static func groups(found: Dictionary, compared: Dictionary) -> Array:
 	else:
 		for m in found.get("mods", []):
 			(need if m.kind in ["everyone", ""] else rest).append({"mod": m, "state": "", "have": {}})
-	var titles := ["To sort out before you play", "You have these", "Nothing to do for these", "Only on your PC"] if compared.get("rows") is Array \
+	var titles := ["To get or turn on", "You have these", "Nothing to get", "Only on your PC"] if compared.get("rows") is Array \
 		else ["You would need these too", "", "Others don't need these", ""]
 	var out := []
 	for n in 4:

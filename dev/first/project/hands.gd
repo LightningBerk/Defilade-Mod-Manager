@@ -20,7 +20,7 @@ func _process(_seconds: float) -> void:
 		_visible_texts(get_tree().root, seen)
 		said.seen = seen
 	elif rest.begins_with("click "):
-		said.good = _click(rest.trim_prefix("click "))
+		said.good = await _click(rest.trim_prefix("click "))
 	elif rest.begins_with("picture "):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(rest.trim_prefix("picture "))
@@ -76,10 +76,20 @@ func _click(text: String) -> bool:
 	var button := _find(get_tree().root, text)
 	if button == null or button.disabled:
 		return false
+	# What has only just appeared is still finding its size and place. Nobody clicks that fast.
+	var at := Transform2D()
+	for i in 60:
+		var now := button.get_global_transform_with_canvas()
+		if i > 5 and now == at:
+			break
+		at = now
+		await get_tree().process_frame
+		if not is_instance_valid(button) or not button.is_visible_in_tree():
+			return false
 	for down in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.button_index = MOUSE_BUTTON_LEFT
-		event.position = button.get_global_rect().get_center()
+		event.position = at * (button.size / 2)
 		event.global_position = event.position
 		event.pressed = down
 		Input.parse_input_event(event)
