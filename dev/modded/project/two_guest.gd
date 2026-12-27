@@ -14,9 +14,9 @@ func run(main: Node) -> void:
 	t.hub.line.say(preload("res://try_two.gd").TEXTS)
 	await t.wait(0.5)
 	await t.press("Ready")
-	await t.until(func(): return t.game.net_game.in_match, 60.0)
+	await t.until(func(): return t.game.net_game.in_match(), 60.0)
 	_say("in")
-	await t.until(func(): return not t.game.net_game.in_match and t.hub.window.page == "room", 60.0)
+	await t.until(func(): return not t.game.net_game.in_match() and t.hub.window.page == "room", 60.0)
 	_say("again")
 	await t.wait(60.0)
 

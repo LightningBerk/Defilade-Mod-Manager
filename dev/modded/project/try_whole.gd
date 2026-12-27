@@ -81,7 +81,7 @@ func _match(which: String) -> void:
 		one.lobby.set_ready(true)
 	await t.until(func(): return t.me.lobby.can_start() == "")
 	t.ok("%s: Start" % which, await t.until(func(): return t.button("Start") != null and not t.button("Start").disabled) and await t.press("Start"))
-	t.ok("%s: it runs" % which, await t.until(func(): return t.game.net_game.in_match and t.me.lobby.state == "playing"))
+	t.ok("%s: it runs" % which, await t.until(func(): return t.game.net_game.in_match() and t.me.lobby.state == "playing"))
 	t.ok("%s: nothing of ours lies over it" % which, t.hub.window.page == "" and not t.hub.window.visible)
 	t.game.net_game.finish()
 	t.ok("%s: afterwards everybody is in our room again" % which, await t.until(func(): return t.hub.window.page == "room" and t.me.lobby.state == "open", 6.0), t.hub.window.page)
@@ -107,7 +107,7 @@ func _normal_lobby() -> void:
 	var id: int = t.me.lobby.lobby
 	var texts: Dictionary = t.me.steam.state_of(id).data
 	t.ok("a normal lobby stays one, without a word of ours", texts.game == "defilade" and not texts.keys().any(func(k): return k.begins_with("mm")), str(texts))
-	t.ok("and our window stays away", t.hub.window.page == "" and t.hub.line.number() == 0)
+	t.ok("and our window stays away", t.hub.window.page == "" and t.hub.line.number() == 0, "page '%s', number %d" % [t.hub.window.page, t.hub.line.number()])
 	t.me.lobby.leave()
 	await t.wait(0.2)
 
@@ -135,11 +135,11 @@ func _guest() -> void:
 	await t.wait(0.4)
 	host.lobby.ready_to_join_now()
 	host.lobby.playing_now()
-	t.ok("the host's start takes us along", await t.until(func(): return t.game.net_game.in_match and t.hub.window.page == ""))
+	t.ok("the host's start takes us along", await t.until(func(): return t.game.net_game.in_match() and t.hub.window.page == ""))
 	host.lobby.reopen()
 	t.ok("and back into the room", await t.until(func(): return t.hub.window.page == "room", 6.0))
 	DOOR.kick(host.lobby, t.me.number)
-	t.ok("removed: the list, and why", await t.until(func(): return t.hub.window.page == "browser" and "has removed you" in t.words()))
+	t.ok("removed: the list, and why", await t.until(func(): return t.hub.window.page == "browser" and "has removed you" in t.words()), t.hub.window.page + ": " + t.words().right(300).c_escape())
 	host.lobby.leave()
 	await t.to_menu()
 

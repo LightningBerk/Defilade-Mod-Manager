@@ -25,6 +25,7 @@ func run(main: Node) -> void:
 	way.clear()
 	t.ok("one lobby is there: into it, and a match", await _go(), " > ".join(PackedStringArray(way)))
 	print("      ", " > ".join(PackedStringArray(way)))
+	t.ok("it's the lobby that was there", host.lobby.members.size() == 2)
 
 
 func _play(host: Node) -> void:
@@ -39,7 +40,7 @@ func _go() -> bool:
 	await t.press("Modded multiplayer")
 	for n in 14:
 		await t.wait(1.2)
-		if t.game.net_game.in_match:
+		if t.game.net_game.in_match():
 			return true
 		await t.shot("newcomer-%d" % way.size())
 		var there: Array = t.stands_out()

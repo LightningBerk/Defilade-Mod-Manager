@@ -3,13 +3,14 @@ extends Node
 
 signal menu_opened
 
-const MENU := preload("res://menu.gd")
+const MENU := preload("res://scripts/ui/tester_menu.gd")
 var arena = null
 var cfg = null
 var match_over := false
 var tester_menu = null
 var net_game: Node
 var lobby: Node
+var opens_own_page := true                   # whether that comes up by itself once the menu is back
 var own_page_opened := 0                     # how often the game showed its own lobby page by itself
 var _menu_backdrop := true
 var _menu_in_match := false

@@ -41,7 +41,7 @@ func run(t: Node) -> void:
 	b.lobby.set_ready(true)
 	await t.until(func(): return a.lobby.is_ready(b.number))
 	t.ok("the match starts", a.lobby.start() == "")
-	t.ok("and runs", await t.until(func(): return a.lobby.state == "playing" and t.game.net_game.in_match and b.lobby.joinable_now()))
+	t.ok("and runs", await t.until(func(): return a.lobby.state == "playing" and t.game.net_game.in_match() and b.lobby.joinable_now()))
 	t.ok("without a menu", t.game.tester_menu == null)
 	t.game.net_game.finish()
 	t.ok("then the lobby is open again", await t.until(func(): return b.lobby.state == "open" and t.game.tester_menu != null))

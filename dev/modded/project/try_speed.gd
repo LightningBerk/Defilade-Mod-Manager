@@ -19,7 +19,7 @@ func run(main: Node) -> void:
 	await t.wait(1.0)
 	await _tell("in the room", 1.0)
 	await t.press("Start")
-	await t.until(func(): return t.game.net_game.in_match)
+	await t.until(func(): return t.game.net_game.in_match())
 	await t.wait(0.5)
 	await _tell("in a match", 0.2)
 
