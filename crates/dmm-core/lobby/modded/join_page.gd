@@ -226,6 +226,8 @@ func _is_older(mine: String, theirs: Variant) -> bool:
 func _what_it_means() -> String:
 	if _is_gone:
 		return "The list no longer has this lobby. It may be full, playing or closed. You can still try."
+	if _fit.state == "unknown" and _lobby.get("newer") == true:
+		return "This lobby was opened with a newer version of Defilade Mod Management, so its mods can't be read here. You can join all the same, and see inside."
 	if _fit.state == "unknown":
 		return "What this lobby says about its mods can't be read, so nobody knows whether you have them. You can join all the same, and see inside."
 	var out := PackedStringArray()
