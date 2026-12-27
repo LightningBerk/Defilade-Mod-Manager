@@ -19,6 +19,7 @@ var main: Node
 func go(page: String, state: String) -> bool:
 	var steam = main.me.steam
 	var mine := WORLD.mods([1, 2, 4])
+	main.companion.rest = WORLD.mods([6])
 	main.set_mods(mine)
 	match page:
 		"browser":

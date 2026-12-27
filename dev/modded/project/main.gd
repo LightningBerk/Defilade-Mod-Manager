@@ -16,6 +16,7 @@ var me: Node
 var game: Node
 var hub                                      # ours
 var robots := []
+var companion := Companion.new()             # what the hub asks of the companion's main.gd
 var failed := 0
 var done := 0
 
@@ -58,14 +59,29 @@ func begin(shared: String, who: int, called: String) -> void:
 	if script == null:
 		return
 	hub = script.new()
-	hub.setup(api)
+	hub.setup(api, companion)
 	if hub is Node:
 		add_child(hub)
+
+
+class Companion:
+	var rest := []
+	func resting() -> Array:
+		return rest
 
 
 func set_mods(list: Array) -> void:
 	if hub != null and hub.has_method("set_mods"):
 		hub.set_mods(list, "1.3.2")
+
+
+## Nobody may write on a normal lobby or leave anything behind. What a try compares before and after.
+func normal() -> Dictionary:
+	var out := {}
+	for one in [me.link, me.lobby]:
+		for line in one.get_signal_list():
+			out["%s %s" % [one.name, line.name]] = one.get_signal_connection_list(line.name).size()
+	return out
 
 
 func _page() -> void:
