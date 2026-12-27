@@ -196,6 +196,8 @@ The pop-up shows a button "Get missing mods" when `missing()` isn't empty and so
 `asking.get_missing` (signal, with that list). Afterwards `main.gd` calls `set_mods` again. The pop-up steps aside while
 another window of ours is open: `asking.aside(true)`, and `false` to come back.
 
+A lobby can also be only chosen, from the main menu. `aim(id, other_files)` names it, `ask_for(mods, title, more)` hands its list to the manager, and `here.json` has it as `aim`. After a restart for such a lobby, the manager starts the game without one and the helper joins it through the game's own way (`join` in `back.json`), because nobody outside of a lobby knows a number of somebody in it. Tried in a stand-in only (December 2026).
+
 ## In the match
 
 `main.gd` decides once a match from the lobby runs.
