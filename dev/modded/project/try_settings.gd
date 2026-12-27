@@ -13,6 +13,7 @@ func run(with) -> void:
 	var panel = t.hub.panel("settings")
 	t.ok("nothing is missing for the settings", panel.rules.problem == "", panel.rules.problem)
 	t.ok("without a last match it begins with one of the game's modes", "Conquest" in t.words())
+	t.ok("everybody finds a lobby unless the player says otherwise", "It stands in the list of Modded Multiplayer." in t.words())
 	t.ok("a set-up can be chosen", t.press_row("Conquest 1000"))
 	t.ok("and who finds it", await t.press("Friends and invited"))
 	await t.press("Create")
@@ -61,6 +62,18 @@ func _save(panel) -> void:
 	await t.key(KEY_ENTER)
 	await t.wait(0.1)
 	t.ok("a set-up is saved", panel.setups.has("our evening"))
+	var sent: String = panel.setups.as_text("Our evening")
+	var paste := _field("From a friend: click here and press Ctrl+V")
+	paste.text_changed.emit("look at this: " + sent + " , good?")
+	await t.wait(0.1)
+	t.ok("a friend's set-up is kept beside one of the same name", panel.setups.all().size() == 2 and panel.setups.all()[0].name == "Our evening 2" and panel.setups.all()[0].words == panel.setups.all()[1].words)
+	t.ok("without changing the match", panel.summary() == was)
+	panel.setups.remove("Our evening 2")
+	for bad in ["dmm-match-1:", "dmm-match-1:AAAA", "dmm-match-1:AAA", sent.left(-9), "dmm-match-1:" + Marshalls.utf8_to_base64('{"n":7,"w":{"game":"defilade","state":"playing"}}'),
+			"dmm-match-1:" + Marshalls.utf8_to_base64("[1]"), "dmm-match-1:" + "A".repeat(9000)]:
+		if panel.setups.from_text(bad).why == "":
+			t.ok("damaged text is refused: " + bad.left(40), false)
+	t.ok("damaged text adds nothing", panel.setups.all().size() == 1)
 	for game in panel.rules.row("game").choices:
 		var why: String = panel.rules.change("game", game.id)
 		t.ok("game %s: %s" % [game.text, why], (why == "") == (game.off == "") and (why != "" or panel.rules.row("game").now == game.id))

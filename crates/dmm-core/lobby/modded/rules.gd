@@ -208,13 +208,21 @@ static func called(word: String) -> String:
 	return NAMES.get(word, word.left(1) + word.substr(1).to_lower())
 
 
+# Only names that Defilade itself has now, because the word can come from a stranger's lobby.
+func _name_of(game: String) -> String:
+	if _with("infantry") and game == String(_s["modes/infantry_mode.gd"].WORD):
+		return "Infantry"
+	return called(game) if NAMES.has(game) or _games().games().has(game) else "Another game"
+
+
 func _row_game(lb) -> Dictionary:
 	var now := String(_games().shown(lb))
 	var soon: Array = _games().soon_games()
 	var choices := []
 	for word: String in _games().games():
-		choices.append(_choice(word, called(word), "Defilade hasn't opened this one yet." if soon.has(word) else ""))
-	var out := _row("game", "game", "Game", now, called(now), choices, ABOUT.get(now, ""))
+		choices.append(_choice(word, _name_of(word), "Defilade hasn't opened this one yet." if soon.has(word) else ""))
+	var out := _row("game", "game", "Game", now, _name_of(now), choices,
+		ABOUT.get("INFANTRY" if _name_of(now) == "Infantry" else now, ""))
 	if soon.has(now):
 		out.note = "Defilade hasn't opened this one yet. Choose another."
 		out.locked = true
@@ -772,7 +780,7 @@ func _words(lb, fog: int) -> Dictionary:
 	var soon := String(lb.rts_data(_games().KEY_SOON))
 	if soon != "" and _games().soon_games().has(soon):
 		game = soon
-	var out := {"game": called(game) if NAMES.has(game) else "Another game", "mode": "", "rules": []}
+	var out := {"game": _name_of(game), "mode": "", "rules": []}
 	if game == _rts().WORD or (_with("infantry") and game == _s["modes/infantry_mode.gd"].WORD):
 		if _is_breakthrough(lb):
 			out.mode = "Breakthrough"

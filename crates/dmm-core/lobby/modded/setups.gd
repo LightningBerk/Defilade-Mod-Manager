@@ -10,6 +10,8 @@ const VERSION := 1
 const MOST := 50
 const MOST_NAME := 40
 const MOST_BYTES := 1000000
+const MARK := "dmm-match-1:"
+const MOST_TEXT := 8000
 
 var problem := ""                    # why nothing can be saved, "" if it can
 
@@ -90,6 +92,47 @@ func remove(name: String) -> String:
 	if why != "":
 		_list.insert(at, was)
 	return why
+
+
+## For a message to a friend: what it is in words, and all of it behind a mark. "" if there is none of this name.
+func as_text(name: String) -> String:
+	var at := _at(name)
+	if at < 0:
+		return ""
+	var one: Dictionary = _list[at]
+	return "%s (%s) %s%s" % [one.name, _rules.words_for(one.words), MARK, Marshalls.utf8_to_base64(JSON.stringify({"n": one.name, "w": one.words}))]
+
+
+## {"name", "words", "why"} from such a message, whatever stands around it. It comes from a stranger, so only texts
+## that a lobby can have anyway get through, and nothing in it is opened or loaded.
+func from_text(text: String) -> Dictionary:
+	var out := {"name": "", "words": {}, "why": "This set-up is damaged. Ask for it once more."}
+	if text.length() > MOST_TEXT:
+		return out
+	var found := RegEx.create_from_string(MARK + "([A-Za-z0-9+/]+={0,2})").search(text)
+	if found == null or found.get_string(1).length() % 4 != 0:
+		return out
+	var json := JSON.new()
+	if json.parse(Marshalls.base64_to_raw(found.get_string(1)).get_string_from_utf8()) != OK or not json.data is Dictionary:
+		return out
+	out.words = _rules.clean(json.data.get("w"))
+	if out.words.has("map"):
+		out.name = str(json.data.get("n", "")).left(MOST_NAME)
+		out.why = ""
+	return out
+
+
+## This name, or with a number behind it if it's taken.
+func free_name(name: String) -> String:
+	name = name.strip_edges().left(MOST_NAME - 4)
+	if name == "":
+		name = "From a friend"
+	var out := name
+	var n := 2
+	while has(out):
+		out = "%s %d" % [name, n]
+		n += 1
+	return out
 
 
 func _at(name: String) -> int:

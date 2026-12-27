@@ -5,10 +5,10 @@ extends RefCounted
 const WORLD := preload("res://world.gd")
 const LIST := {
 	"browser": ["some", "none", "hundred", "slow", "no_answer", "hostile", "offline"],
-	"create": ["plain"],
+	"create": ["plain", "saved"],
 	"join": ["missing", "same", "nothing_told", "hostile"],
 	"room": ["host", "alone", "guest", "full", "door", "hostile"],
-	"settings": ["host", "guest"],
+	"settings": ["host", "guest", "waves", "front", "saved"],
 	"maps": ["host", "guest"],
 }
 
@@ -33,6 +33,8 @@ func go(page: String, state: String) -> bool:
 				main.me.steam.faults.list_ms = 6000
 			main.open_window("browser")
 		"create":
+			if state == "saved":
+				_save_some()
 			main.open_window("create")
 		"join":
 			var with := {"missing": [0, 1, 3, 4, 6], "same": [1, 2, 4], "nothing_told": [], "hostile": [0, 1]}
@@ -56,5 +58,27 @@ func go(page: String, state: String) -> bool:
 			if page != "room":
 				await main.wait(0.4)
 				main.press({"settings": "Match", "maps": "Map"}[page])
+	if page == "settings":
+		var panel = main.hub.panel("settings")
+		if state == "waves":
+			panel.rules.change("game", "DEFEND")
+			panel._open = "wave:first"
+		if state == "front":
+			panel.rules.change("game", "FRONTLINES")
+		if state == "saved":
+			_save_some()
+			panel.rules.change("tickets", 1000)
+			panel.rules.change("bots", "against")
+			main.hub.window.refresh()
+			await main.wait(0.4)
+			panel.get_parent().scroll_vertical = 99999
 	await main.wait(0.6 if state != "no_answer" else 1.5)
 	return true
+
+
+func _save_some() -> void:
+	var panel = main.hub.panel("settings")
+	var picks: Array = panel.rules.picks()
+	panel.setups.save("Our Friday evening", picks[2].words)
+	panel.setups.save("A long name for a short match", picks[1].words)
+	panel.setups.set_last(picks[3].words)

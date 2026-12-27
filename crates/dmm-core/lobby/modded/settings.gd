@@ -24,6 +24,7 @@ var _open := ""                      # the row that shows its choices, of those 
 var _saved: VBoxContainer
 var _saved_was := []
 var _name: LineEdit
+var _paste: LineEdit
 var _now := {}                       # the match as it was last seen in our own lobby
 var _held := false                   # our own lobby, before the start
 
@@ -174,14 +175,15 @@ func _draw_row(r: Dictionary, part: String, at: int, mine: bool) -> void:
 	if line.has("number") and not line.number.has_focus():
 		line.number.text = r.now if int(r.now) > 0 else ""
 	var notes := PackedStringArray([r.note] if r.note != "" else [])
-	if mine:
+	# A game that isn't open yet only says so on its own button.
+	if mine and r.key != "game":
 		for reason in _reasons(r.choices):
 			notes.append(reason)
 	line.note.text = _look.plain(" ".join(notes), 400)
 	line.note.visible = not notes.is_empty() and not (folded and _open != r.key)
 
 
-# Why some choices are grey, in words: a hint under the mouse alone wouldn't reach everybody.
+# Why some choices are grey, in words, because a hint under the mouse alone doesn't reach everybody.
 func _reasons(choices: Array) -> Array:
 	var by := {}
 	for c in choices:
@@ -222,6 +224,7 @@ func _build_row(r: Dictionary, mine: bool, folded: bool) -> Dictionary:
 			var off: String = r.choices[i].off
 			if off != "":
 				out.chips.get_child(i).disabled = true
+				out.chips.get_child(i).tooltip_text = off
 				out.chips.get_child(i).add_theme_stylebox_override("disabled", _look.box(Color(1, 1, 1, 0.02), 12, 7))
 		right.add_child(out.chips)
 		if not r.number.is_empty():
@@ -321,6 +324,10 @@ func _draw_saved(mine: bool, there: bool) -> void:
 	save.pressed.connect(_save)
 	line.add_child(save)
 	_saved.add_child(line)
+	_paste = _look.field("From a friend: click here and press Ctrl+V", setups.MOST_TEXT)
+	_paste.text_changed.connect(_pasted)
+	_paste.text_submitted.connect(func(_t): _hub.window.tell("This isn't a set-up. It begins with \"%s\"." % setups.MARK))
+	_saved.add_child(_paste)
 	for one in shape[1]:
 		var entry: HBoxContainer = _look.row(8)
 		entry.add_child(_look.two_lines(one[0], one[1]))
@@ -329,6 +336,11 @@ func _draw_saved(mine: bool, there: bool) -> void:
 			use.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			use.pressed.connect(_use.bind(one[0]))
 			entry.add_child(use)
+		var copy: Button = _look.chip("Copy")
+		copy.tooltip_text = "As text, to send it to a friend"
+		copy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		copy.pressed.connect(_copy.bind(one[0]))
+		entry.add_child(copy)
 		var drop: Button = _look.chip("Delete")
 		drop.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		drop.pressed.connect(_drop.bind(drop, one[0]))
@@ -353,6 +365,23 @@ func _use(name_of: String) -> void:
 		if one.name == name_of:
 			var why: String = rules.put(one.words)
 			_hub.window.tell(why if why != "" else "\"%s\" is set, with its map." % name_of)
+	_hub.window.refresh()
+
+
+func _copy(name_of: String) -> void:
+	DisplayServer.clipboard_set(setups.as_text(name_of))
+	_hub.window.tell("\"%s\" is copied. Paste it into Discord or a message, and your friend pastes it here." % name_of)
+
+
+# A friend's set-up is only kept. Nothing changes until somebody presses Use.
+func _pasted(text: String) -> void:
+	if not text.contains(setups.MARK):
+		return
+	_paste.text = ""
+	var got: Dictionary = setups.from_text(text)
+	var name_of: String = _look.plain(got.get("name", ""), setups.MOST_NAME)
+	var why: String = got.why if got.why != "" else setups.save(setups.free_name(name_of), got.words)
+	_hub.window.tell(why if why != "" else "Your friend's set-up is at the top of your list: %s." % rules.words_for(got.words))
 	_hub.window.refresh()
 
 
