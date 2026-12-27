@@ -1,0 +1,113 @@
+extends RefCounted
+# The page that opens a lobby, and the panel with everything about the match but the map. What the settings do in the
+# game itself was tried with the game's own lobby scripts, which aren't here.
+
+var t
+
+
+func run(with) -> void:
+	t = with
+	t.set_mods([])
+	t.open_window("create")
+	await t.wait(0.2)
+	var panel = t.hub.panel("settings")
+	t.ok("nothing is missing for the settings", panel.rules.problem == "", panel.rules.problem)
+	t.ok("without a last match it begins with one of the game's modes", "Conquest" in t.words())
+	t.ok("a set-up can be chosen", t.press_row("Conquest 1000"))
+	t.ok("and who finds it", await t.press("Friends and invited"))
+	await t.press("Create")
+	await t.until(func(): return t.me.lobby.lobby != 0 and t.hub.window.page == "room")
+	await t.wait(0.3)
+	t.ok("the lobby begins with what was chosen", "Conquest 1000" in panel.summary(), panel.summary())
+	t.ok("only for friends", t.me.steam.state_of(t.me.lobby.lobby).kind == 1)
+	await t.press("Match")
+	t.ok("Conquest 20 is one press", await t.press("Conquest 20") and "Conquest 20 " in panel.summary() + " ", panel.summary())
+	await t.wait(0.1)
+	var field := _field("Own")
+	field.grab_focus()
+	field.text = ""
+	await t.type("347")
+	t.me.lobby.changed.emit()                  # something else happens while somebody writes
+	await t.wait(0.2)
+	t.ok("what is being written stays", _field("Own") == field and field.text == "347" and field.has_focus(), field.text)
+	await t.key(KEY_ENTER)
+	await t.wait(0.1)
+	t.ok("any number of tickets", "Conquest 347" in panel.summary(), panel.summary())
+	field = _field("Own")
+	field.grab_focus()
+	field.text = "3"
+	await t.key(KEY_ENTER)
+	await t.wait(0.1)
+	t.ok("too few aren't taken, and it says so", "Conquest 347" in panel.summary() and "from 20" in t.words(), t.hub.window._news.text + "|" + str(panel.rules.change("tickets", "3")))
+	await t.press("Legacy")
+	await t.wait(0.1)
+	t.ok("Legacy has no tickets", panel.rules.row("tickets").is_empty() and t.me.link.lobby_data(t.me.lobby.lobby, "stickets") == "")
+	var legacy: Button = t.button("✓  Legacy")
+	t.ok("the pressed button keeps the focus", legacy != null and legacy.has_focus())
+	await t.press("Play against bots")
+	await t.wait(0.1)
+	t.ok("bots sit on the other side", panel.bot_at("e1") != "" and panel.bot_at("w2") == "", str(panel.rules.bots()))
+	var supply: Dictionary = panel.rules.row("supply")
+	t.ok("then their supply can be set", not supply.is_empty())
+	await _save(panel)
+	await _others(panel)
+
+
+func _save(panel) -> void:
+	var was: String = panel.summary()
+	var name_of := _field("Name")
+	name_of.grab_focus()
+	name_of.text = "Our evening"
+	await t.key(KEY_ENTER)
+	await t.wait(0.1)
+	t.ok("a set-up is saved", panel.setups.has("our evening"))
+	for game in panel.rules.row("game").choices:
+		var why: String = panel.rules.change("game", game.id)
+		t.ok("game %s: %s" % [game.text, why], (why == "") == (game.off == "") and (why != "" or panel.rules.row("game").now == game.id))
+		await t.wait(0.05)
+		for r in panel.rules.rows():
+			for c in r.choices if r.key != "game" else []:
+				# One setting can take another away, such as the armies with three sides.
+				if c.off == "" and panel.rules.row(r.key).get("choices", []).any(func(now): return now.id == c.id) and (panel.rules.change(r.key, c.id) != "" or panel.rules.row(r.key).now != c.id):
+					t.ok("%s can be %s" % [r.label, c.text], false)
+	await t.wait(0.1)
+	await t.click(t.button("Use"))
+	await t.wait(0.1)
+	t.ok("and comes back whole", panel.summary() == was, "%s, not %s" % [panel.summary(), was])
+
+
+func _others(panel) -> void:
+	var bo = t.robot("Bo")
+	bo.lobby.join(t.me.lobby.lobby)
+	await t.until(func(): return bo.lobby.lobby != 0)
+	await t.wait(0.3)
+	t.ok("no bot is put on a seat that is taken", panel.set_bot(t.me.lobby.seat_of(bo.number), "made_a") != "")
+	bo.lobby.set_ready(true)
+	await t.wait(0.2)
+	t.ok("the match starts", t.me.lobby.start() == "", t.me.lobby.can_start())
+	await t.wait(0.2)
+	t.ok("nothing changes once the match has started", panel.rules.change("fog", "0") != "" and not t.button("Conquest 20") is Button)
+	t.ok("the match is remembered", panel.setups.last() == panel.rules.take())
+	t.hub.line.leave()
+	t.game.leave_match()
+	await t.wait(1.0)
+	t.open_window("create")
+	await t.wait(0.2)
+	t.ok("and is what the next lobby begins with", "As last time" in t.words() and "Our evening" in t.words(), t.words().left(500))
+	t.hub.window.back()
+	# As a guest
+	bo.lobby.leave()
+	await t.join_robot("guest")
+	t.open_window("room")
+	await t.wait(0.3)
+	await t.press("Match")
+	await t.wait(0.1)
+	t.ok("a guest reads", "Marta chooses the match" in t.words() and t.button("Legacy") == null, t.words().left(700))
+	t.ok("and can't change anything", panel.rules.change("fog", "0") != "" and panel.set_bot("e2", "made_a") != "")
+
+
+func _field(hint: String) -> LineEdit:
+	for one in t.usable():
+		if one is LineEdit and one.placeholder_text == hint:
+			return one
+	return null
