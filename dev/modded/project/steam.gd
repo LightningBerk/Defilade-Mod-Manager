@@ -34,7 +34,7 @@ signal get_ticket_for_web_api(auth_ticket: int, result: int, ticket_size: int, t
 signal overlay_toggled(active: bool, user_initiated: bool, app_id: int)
 
 const FIRST_PLAYER := 76561198000000000      # as long as real ones, so that whoever puts one into JSON notices
-const FIRST_LOBBY := 109775240000000000
+const FIRST_LOBBY := 109775240917155840    # as Steam numbers them. The manager takes no other
 const MOST_TEXT := 8192
 const MOST_KEY := 255
 const MOST_CHAT := 4096

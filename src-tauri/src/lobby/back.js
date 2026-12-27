@@ -23,6 +23,7 @@ addEventListener("DOMContentLoaded", () => {
 
   let where = { open: false, alone: false, own: false, back: null };
   let busy = false;
+  let going = false; // Asked for, and nothing seen of it yet. They can be there before the first look.
   const BACK = ["You're back in the lobby.", "You're back. The match has already begun."];
   const IN = "You're in the lobby.";
   // What is still to do once a game that closes slowly is gone.
@@ -40,7 +41,10 @@ addEventListener("DOMContentLoaded", () => {
     held.clear();
   };
   let copy = true; // Of the saves, before the start.
-  const back = () => invoke("lobby_return", { copy });
+  const back = async () => {
+    await invoke("lobby_return", { copy });
+    going = true;
+  };
 
   // Each step can fail by itself. The bar then says where the player stands.
   const go = async (steps, done = "") => {
@@ -238,7 +242,8 @@ addEventListener("DOMContentLoaded", () => {
     if (now !== turn || !next) return;
     // The window doesn't look by itself while the game is closed.
     if (next.running !== view.running && !busy) refresh().catch(() => {});
-    const came = next.back?.step === "arrived" && where.back && where.back.step !== "arrived";
+    const came = next.back?.step === "arrived" && (going || (where.back && where.back.step !== "arrived"));
+    if (next.back) going = false;
     where = next;
     // The game knows which files others have, and the list only their versions.
     const others = new Set(where.open ? where.other_files : []);
@@ -262,6 +267,7 @@ addEventListener("DOMContentLoaded", () => {
   // "Get missing mods" in the game does here what pasting its list would do. Nothing is downloaded
   // or loaded by that. If something else is open here, it waits until that is done.
   let asked = 0;
+  let failed = 0;
   let taking = false;
   async function take() {
     const other = document.querySelector("dialog[open]:not(#missing)");
@@ -280,8 +286,12 @@ addEventListener("DOMContentLoaded", () => {
         await refresh();
         getForGame(kept, read.mods, read.lost + read.unnamed);
         await invoke("lobby_opened", { number });
+        failed = 0;
       }
     } catch (e) {
+      // It can be a moment in which something else changes the presets. The player waits for this list.
+      if (++failed < 4) asked = 0;
+      else failed = 0;
       if (!$("missing").open) say(String(e), true);
     } finally {
       taking = false;
