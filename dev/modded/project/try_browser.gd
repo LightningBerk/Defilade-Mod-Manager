@@ -2,7 +2,7 @@ extends RefCounted
 # Tries the list of modded lobbies (lobby/modded/browser*.gd) with a Steam that answers when the try says so, which the
 # shared one doesn't. Whatever needs more than the list is tried elsewhere.
 
-const ALL := 57
+const ALL := 62
 
 var done := 0
 var _t: Node
@@ -13,8 +13,16 @@ var plain: Script
 
 
 # The game's line to Steam, as far as our search uses it.
+class Api extends RefCounted:
+	var connected := true
+
+	func loggedOn() -> bool:
+		return connected
+
+
 class Link extends Node:
 	var on := true
+	var api := Api.new()
 	var answers_lost := 0
 	var lobbies := {}                # number -> {key: text}, and "people"
 	var asked := []
@@ -290,10 +298,17 @@ func _page() -> void:
 	link.give_up()
 	await _wait(3)
 	_check("no answer isn't told as no lobbies", "can't be shown" in page._empty.get_node("Head").text)
+	_check("Refresh stands out then and has the focus", page.foot()[0].main and root.gui_get_focus_owner() == hub.window._foot.get_children().filter(func(b): return b is Button)[1])
 	link.slow = false
 	await _again()
 	_check("an empty list says what to do", "No modded lobbies" in page._empty.get_node("Head").text)
-	_check("and it has the focus", root.gui_get_focus_owner() == hub.window._foot.get_children().filter(func(b): return b is Button)[2])
+	_check("the focus stays on Refresh, or Enter would open a lobby", root.gui_get_focus_owner() == hub.window._foot.get_children().filter(func(b): return b is Button)[1])
+	page.closed()
+	root.gui_release_focus()
+	page.opened()
+	hub.window._give_focus()
+	await _wait(5)
+	_check("opened with an empty list, Host stands out and has the focus", root.gui_get_focus_owner() == hub.window._foot.get_children().filter(func(b): return b is Button)[2])
 	_check("then hosting is the button that stands out", page.foot()[1].main and not page.foot()[2].main and page.foot()[2].off != "")
 	await _shot("2-none")
 
@@ -423,6 +438,22 @@ func _page() -> void:
 	await _wait(3)
 	_check("without Steam it says what to do", "Start Steam" in page._count.text)
 	link.on = true
+	page._look_now()
+	await _wait(3)
+
+	# Steam runs, but has no connection. It answers with an empty list then.
+	var there: Dictionary = link.lobbies
+	link.api.connected = false
+	await _wait(3)
+	_check("the old list stays without a connection, and nobody is sent to host or join", page._shown.size() > 3 and "isn't connected" in page._count.text and page.foot()[1].off != "" and page.foot()[2].off != "")
+	page._rows = []
+	page._look_now()
+	await _wait(3)
+	_check("without a list it says so, too, and Refresh stands out", "isn't connected" in page._empty.get_node("More").text and page.foot()[0].main and not page.foot()[1].main)
+	link.lobbies = there
+	link.api.connected = true
+	await _wait(5)
+	_check("the list comes back by itself", page._shown.size() > 3 and page._trouble == "" and page.foot()[1].off == "")
 
 	_check("mods that can't be named are only counted", page._mods_word({"mods": [], "more": 200, "count": 200}) == "200 mods")
 

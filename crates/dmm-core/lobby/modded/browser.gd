@@ -35,6 +35,7 @@ var _watched := 0                    # the lobby that the page before joining is
 var _open := false
 var _ever := false                   # an answer has come since the page was opened
 var _trouble := ""
+var _cut := false                    # Steam has no connection
 var _next := 0.0
 var _told := {}                      # what the side shows at the moment, so that it is only built anew when it changes
 var _typing := 0.0
@@ -124,10 +125,13 @@ func back() -> bool:
 
 func foot() -> Array:
 	var r := _row_of(_chosen)
+	var why: String = _search.CUT_OFF if _cut else ""
+	var bar: String = _rules.barred(r) if not r.is_empty() else "Choose a lobby first."
+	# After a failure the way on is to ask again, not to host for nobody.
 	return [
-		{"text": "Refresh", "press": _look_now, "main": false, "off": ""},
-		{"text": "Host a lobby", "press": func(): _hub.window.go("create"), "main": _shown.is_empty(), "off": ""},
-		{"text": "Join", "press": _join, "main": not r.is_empty(), "off": _rules.barred(r) if not r.is_empty() else "Choose a lobby first."},
+		{"text": "Refresh", "press": _look_now, "main": _trouble != "" and (r.is_empty() or _cut), "off": ""},
+		{"text": "Host a lobby", "press": func(): _hub.window.go("create"), "main": _shown.is_empty() and _trouble == "", "off": why},
+		{"text": "Join", "press": _join, "main": not r.is_empty() and not _cut, "off": why if why != "" else bar},
 	]
 
 
@@ -135,6 +139,9 @@ func _process(delta: float) -> void:
 	if not _open and not _is_watching():
 		return
 	_search.tick()
+	# The connection went or came back: that shows at once, not only at the next look.
+	if not _search.searching and _search.is_cut_off() != _cut:
+		_look_now()
 	if _due:
 		_put_lines()
 	_typing = maxf(_typing - delta, 0.0)
@@ -149,6 +156,7 @@ func _process(delta: float) -> void:
 
 func _look_now() -> void:
 	_next = AGAIN
+	_cut = _search.is_cut_off()
 	_search.look(_hub.mine())
 
 
@@ -181,10 +189,14 @@ func _choose_best(first: bool) -> void:
 func _on_failed(why: String) -> void:
 	if not _open:
 		return
+	var first := not _ever
 	_ever = true
 	_trouble = why
 	_next = AGAIN
 	_fill()
+	# Until now Host stood out and had the focus. Enter shouldn't open a lobby when nothing can be found.
+	if first and _field.text == "":
+		_hub.window.focus_main.call_deferred()
 
 
 # While the page between list and lobby is open, we go on looking for it: the player may be away for minutes to download,
@@ -382,7 +394,7 @@ func _say_empty() -> void:
 		more = "%s hidden. Show all brings them back." % ("One is" if _rows.size() == 1 else "%d are" % _rows.size())
 	elif _trouble != "":
 		head = "The list can't be shown"
-		more = _trouble
+		more = _trouble + (" The list comes back by itself." if _cut else "")
 	else:
 		head = "No modded lobbies right now"
 		more = "Host one and others will find it here. The list looks again by itself every few seconds."
