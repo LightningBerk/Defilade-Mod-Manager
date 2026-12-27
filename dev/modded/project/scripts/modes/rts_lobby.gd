@@ -17,7 +17,7 @@ static func ground(lb) -> int:
 	return maxi(GROUNDS.from_id(lb.rts_data(KEY_GROUND)), 0)
 
 static func size(lb) -> int:
-	return int(lb.rts_data(KEY_SIZE))
+	return int(lb.rts_data(KEY_SIZE).left(3))
 
 static func infantry(lb) -> bool:
 	return lb.map_word() == CITY.WORD
