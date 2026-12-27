@@ -40,13 +40,12 @@ func go(page: String, state: String) -> bool:
 				more = {"mm_mods": "", "mm_n": ""}
 			if state == "hostile":
 				more = {"mm_title": "[b]x[/b]\n".repeat(20), "mm_mods": "[[\"a\"]]"}
-			WORLD.put(steam, "Friday night, no rush", WORLD.mods(with[state]), 2, more)
-			main.open_window("browser")
-			if not await main.until(func(): return main.press_row("Friday") or main.press_row("")):
-				return false
+			# The row as the list hands it on. Going there by way of the list belongs to the tries.
+			var id: int = WORLD.put(steam, "Friday night, no rush", WORLD.mods(with[state]), 2, more)
+			steam.requestLobbyData(id)
 			await main.wait(0.3)
-			main.press("Join")
-			await main.wait(0.8)
+			main.open_window("browser")
+			main.hub.window.go("join", main.row_of(id))
 		"room", "settings", "maps":
 			if state in ["guest", "door", "hostile"]:
 				await main.join_robot(state)

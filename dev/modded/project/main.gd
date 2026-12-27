@@ -49,6 +49,7 @@ func begin(shared: String, who: int, called: String) -> void:
 	game = GAME.new()
 	game.lobby = me.lobby
 	add_child(game)
+	api.game = game
 	game.net_game = NET_GAME.new()
 	game.net_game.setup(game, me.lobby)
 	add_child(game.net_game)
@@ -101,9 +102,17 @@ func until(what: Callable, seconds := 4.0) -> bool:
 
 
 func open_window(page: String) -> void:
-	if hub.has_method("open"):
-		hub.open()
-	hub.window.go(page, null)
+	hub.open()
+	if hub.window.page != page:
+		hub.window.go(page)
+
+
+## A lobby as browser.gd hands it to the page before joining.
+func row_of(id: int) -> Dictionary:
+	var read := func(key: String) -> String: return me.link.lobby_data(id, key)
+	var about: Dictionary = hub.told.read(read) if hub.told != null and hub.told.has_method("read") else {}
+	return {"id": id, "title": read.call("mm_title"), "host": read.call("host"), "people": me.link.member_count(id), "places": int(read.call("places")), "state": read.call("state"),
+		"locked": read.call("lock") != "", "removed": false, "same_game": true, "build": read.call("build"), "mods": about.get("mods", []), "more": about.get("more", 0), "told": about}
 
 
 ## All buttons, fields and so on that somebody could use now.

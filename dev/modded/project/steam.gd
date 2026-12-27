@@ -456,6 +456,10 @@ func _send() -> void:
 			return true)
 		for o in of_it:
 			_mine.append([rev] + o)
+			# Steam tells the one who wrote it, too.
+			_later(_fault("delay_ms", 60), func() -> void:
+				if _in.has(id):
+					lobby_data_update.emit(1, id, id if o[1] == 0 else me))
 
 
 func _look_at(id: int) -> void:

@@ -2,6 +2,7 @@ extends RefCounted
 # Stands in for what DefiladeSE gives each mod, as far as our companion uses it.
 
 var folder := ""                             # where the scripts lie, as in the game's mods folder
+var game: Node                               # game.gd
 var online := false
 var said := []                               # what the player was told
 var warned := []
@@ -58,3 +59,6 @@ func log_warn(text: String) -> void:
 
 func log_error(text: String) -> void:
 	warned.append(text)
+
+func get_game() -> Node:
+	return game
