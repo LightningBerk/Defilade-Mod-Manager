@@ -38,7 +38,7 @@ function mod(folder, id, { version = "1.0", label = "", page = 0, more = "" } = 
   if (page) fs.writeFileSync(join(to, "dmm-source.json"), JSON.stringify({ mod_id: page, size: 1, version }));
 }
 
-function pc(place, program) {
+function pc(place, program, pack) {
   const steam = join(place, "Steam/steamapps");
   const game = join(steam, "common/Defilade");
   const roaming = join(steam, "compatdata/5246700/pfx/drive_c/users/steamuser/AppData/Roaming");
@@ -48,7 +48,7 @@ function pc(place, program) {
   fs.symlinkSync("Godot", join(roaming, "godot"));
   fs.copyFileSync(env.DMM_TEMPLATE, join(game, program));
   fs.chmodSync(join(game, program), 0o755);
-  fs.copyFileSync(join(env.DMM_TRY, "game.pck"), join(game, `${program.replace(/\.exe$/, "")}.pck`));
+  fs.copyFileSync(join(env.DMM_TRY, pack), join(game, `${program.replace(/\.exe$/, "")}.pck`));
   if (program !== "Defilade.exe") for (const f of ["Defilade.exe", "Defilade.pck"]) fs.writeFileSync(join(game, f), "");
   fs.cpSync(env.DMM_EXTENDER, join(game, "mods/DefiladeSE"), { recursive: true });
   fs.writeFileSync(join(game, "libsentry.windows.release.x86_64.dll"), "the game's own");
@@ -144,7 +144,7 @@ class Screen {
 
 // ---- An evening: a host who waits in a lobby, and somebody who has never seen any of it ----
 
-async function evening(name, { host: hosts, me: mine, settings = {} }, way) {
+async function evening(name, { host: hosts, me: mine, settings = {}, pack = "game.pck" }, way) {
   console.log(name);
   current = name.replace(/\W+/g, "-");
   const place = join(env.DMM_TRY, name.replace(/\W+/g, "-"));
@@ -153,8 +153,8 @@ async function evening(name, { host: hosts, me: mine, settings = {} }, way) {
   const bin = join(place, "bin");
   for (const d of [steam, temp, bin, join(place, "me/Downloads"), join(place, "me/config")]) fs.mkdirSync(d, { recursive: true });
   fs.copyFileSync(new URL("steam.sh", import.meta.url), join(bin, "xdg-open"));
-  const host = pc(join(place, "host"), "hostgame");
-  const me = pc(join(place, "me"), "Defilade.exe");
+  const host = pc(join(place, "host"), "hostgame", pack);
+  const me = pc(join(place, "me"), "Defilade.exe", pack);
   fs.writeFileSync(join(me.game, "mods/DefiladeSE/dmm-loader.dll"), LOADER);
   fs.writeFileSync(join(host.game, "libsentry.windows.release.x86_64.dll"), LOADER);
   hosts(host);
@@ -162,7 +162,7 @@ async function evening(name, { host: hosts, me: mine, settings = {} }, way) {
   fs.writeFileSync(join(place, "me/config/settings.json"), JSON.stringify({ game_dir: me.game, check_updates: false, multiplayer_mods: true, ...settings }));
   spawnSync(env.DMM_PUT, [host.game], { stdio: "inherit" });
   const vars = { DMM_STEAM: steam, DMM_PORT: String(port + 20000), TMPDIR: temp };
-  const hosting = spawn(join(host.game, "hostgame"), ["--headless"], { env: { ...env, ...vars, DMM_ROLE: "host", XDG_DATA_HOME: host.roaming }, stdio: ["ignore", fs.openSync(join(place, "host.log"), "w"), "inherit"] });
+  const hosting = spawn(join(host.game, "hostgame"), pack === "game.pck" ? ["--headless"] : ["--rendering-driver", "opengl3", "--audio-driver", "Dummy"], { env: { ...env, ...vars, DMM_ROLE: "host", XDG_DATA_HOME: host.roaming }, stdio: ["ignore", fs.openSync(join(place, "host.log"), "w"), "inherit"] });
   const manager = new Window();
   const screen = new Screen(steam);
   const home = join(place, "me");
@@ -248,6 +248,29 @@ async function enter({ manager, screen }) {
   check("Play", await manager.press("Play"));
   if (!await screen.press("Join Ana's lobby", 60)) throw new Error("The game didn't open");
   check("the question comes", await screen.shows("May these mods be on in this lobby's matches?"));
+}
+
+// What the game asked the manager for, and what the manager knows of it.
+async function why({ manager, me }) {
+  const files = ["here", "wanted", "opened", "state"].map((name) => {
+    const file = join(me.mods, name === "state" ? "dmm_live" : "dmm_lobby", `${name}.json`);
+    return `${name}: ${fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "none"}`;
+  });
+  const knows = await manager.run(`return Promise.all([invoke("lobby_here", { preset: "" }), invoke("lobby_wanted", { seen: 0 })]).then((all) => JSON.stringify([...all, view.running, view.live, document.body.inert, [...document.querySelectorAll("dialog[open]")].map((d) => d.id)]), String)`).catch(String);
+  return [...files, `the manager: ${knows}`, await manager.text()].join("\n        ");
+}
+
+// From the main menu to the page before joining, for a lobby whose mods aren't all here.
+async function choose({ manager, screen, hostRuns }) {
+  check("the host's lobby is open", await until(hostRuns, 30));
+  check("Play", await manager.press("Play"));
+  if (!await screen.press("MODDED MULTIPLAYER", 60)) throw new Error("The game didn't open, or has no button of ours");
+  check("the lobby is in the list", await screen.shows("Snow night"), await screen.seen());
+  await screen.picture(`${current}-list`);
+  await screen.press("Snow night");
+  await screen.press("JOIN");
+  check("the page says what is missing", await screen.shows("stays off for everyone", 5) || await screen.shows("may run for the others", 1), await screen.seen());
+  await screen.picture(`${current}-page`);
 }
 
 async function match({ screen, tell }, on, off = []) {
@@ -590,7 +613,7 @@ const ways = {
     all.fromSteam();
     if (!await all.screen.press("Join Ana's lobby", 60)) throw new Error("The game didn't open");
     check("the question comes in the chat", await all.screen.shows("[Y]", 40), await all.screen.seen());
-    await wait(1500);
+    await wait(3500); // An answer sooner than anybody could read is asked back.
     await all.screen.order("say y");
     await wait(4000);
     await all.screen.picture(`${current}-chat`);
@@ -622,6 +645,42 @@ const ways = {
     check("is told that something is missing", await all.screen.shows("missing", 5), await all.screen.seen());
     await match(all, ["Snow"], ["Rain"]);
     check("and in the match why it is off", await all.screen.shows("Heavy Rain isn't part of that", 5), await all.screen.seen());
+  }],
+
+  "Gets the mods of a lobby in the list": [{
+    pack: "modded.pck",
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async (all) => {
+    const { screen, manager } = all;
+    await choose(all);
+    check("the list goes to the manager", await screen.press("GET THEM FIRST"), await screen.seen());
+    await manager.run(`dispatchEvent(new Event("focus"))`);
+    check("which shows it", await until(async () => (await manager.text()).includes("Get the mods for Lobby Snow night"), 3), await why(all));
+    const presses = await follow({ ...all, files: { 77: ["rain"] } });
+    check("the buttons that stand out lead into the lobby", presses !== null && presses <= 9, `${presses} presses`);
+    check("and everybody has agreed", await until(() => all.hostRuns() === "yes 2", 10), all.hostRuns());
+  }],
+
+  "Restarts into a lobby from the list": [{
+    pack: "modded.pck",
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => { mod(pc.mods, "roads", { page: 79 }); mod(pc.mods, "snow", { page: 78 }); },
+  }, async (all) => {
+    const { screen, manager, me } = all;
+    await choose(all);
+    check("the list goes to the manager", await screen.press("GET THEM FIRST"), await screen.seen());
+    await manager.run(`dispatchEvent(new Event("focus"))`);
+    check("the manager shows the list", await until(async () => (await manager.text()).includes("Get the mods for Lobby Snow night"), 15), await why(all));
+    await manager.drop([all.download("rain", 77)]);
+    check("a restart is offered", await manager.press("Restart into the lobby", 15), await manager.text());
+    check("the manager says when it is done", await until(async () => (await manager.text("#message")).includes("You're in the lobby."), 60), await manager.text());
+    check("the lobby's own mods are on", ["rain", "snow"].every((id) => fs.existsSync(join(me.mods, id))) && !fs.existsSync(join(me.mods, "roads")), fs.readdirSync(me.mods).join());
+    check("the question comes", await screen.shows("May these mods be on in this lobby's matches?"), await screen.seen());
+    // The room behind it has a button of its own that stands out: Ready, once or before the question as well.
+    const more = await follow(all);
+    check("one press is enough then, and one for Ready", more >= 1 && more <= 3, `${more} presses`);
+    check("and everybody has agreed", await until(() => all.hostRuns() === "yes 2", 10), all.hostRuns());
   }],
 
   "Closes the manager while a mod waits": [{

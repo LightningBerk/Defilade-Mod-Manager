@@ -14,11 +14,13 @@ const QUICK := preload("res://scripts/core/quick_match.gd")
 const STAMP := preload("res://scripts/core/build_stamp.gd")
 const GAMES := preload("res://scripts/core/lobby_games.gd")
 const SEATS: Array[String] = ["w1", "w2", "e1", "e2", "w3", "e3", "w4", "e4", "w5", "e5", "x1", "x2", "y1", "y2"]
+const KEY_FRONT_SEATS := "flay"
 const MAX_MEMBERS := 4
 const KEPT_LINES := 8
 const NO_WAY_IN := {2: "Made-up Steam: that lobby is gone.", 3: "Made-up Steam: nobody is let in there.", 4: "Made-up Steam: no place left there.", 10: "Made-up Steam: that lobby is closed to you."}
 
 static var i = null
+static var front_three_on := true
 var link: Node = null
 var lobby := 0
 var owner_id := 0
@@ -38,7 +40,7 @@ var quick = null
 var hosting := {}
 var _pending := 0
 var _makes := 0
-var _honoured := {}                          # who -> the seat they asked for last, so that each wish counts once
+var _honoured := {}                             # who -> the seat they asked for last, so that each wish counts once
 var _wait := 0.0
 
 
@@ -254,6 +256,10 @@ func seats_now() -> Array[String]:
 	return GAMES.seats_of(self)
 
 
+func _arbitrate() -> void:
+	_share_seats()
+
+
 ## The owner's copy: everybody who is in gets the seat they asked for, or the first free one.
 func _share_seats() -> void:
 	if not i_am_owner():
@@ -287,10 +293,6 @@ func _share_seats() -> void:
 		link.set_member_limit(lobby, maxi(MAX_MEMBERS, there.size()))
 	if before != seats:
 		changed.emit()
-
-
-func _arbitrate() -> void:
-	_share_seats()
 
 
 func _seats_text() -> String:
@@ -338,7 +340,7 @@ func take_seat(seat: String) -> void:
 
 func name_of(id: int) -> String:
 	var called: String = members.get(id, {}).get("name", "")
-	return called if called != "" else "a player"
+	return called if called != "" else "a player"         # our room waits for more than this
 
 
 func is_ready(id: int) -> bool:
@@ -387,6 +389,14 @@ func rts() -> bool:
 	return map_word() == "SKIRMISH RTS"
 
 
+func front_game() -> bool:
+	return not rts()
+
+
+func sandbox() -> bool:
+	return false
+
+
 func hunt() -> bool:
 	return false
 
@@ -395,8 +405,28 @@ func royale() -> bool:
 	return false
 
 
-func front_game() -> bool:
-	return not rts()
+func ai_seats() -> PackedStringArray:
+	return PackedStringArray()
+
+
+func assault() -> bool:
+	return false
+
+
+func conquest() -> bool:
+	return _word("cq") == "1"
+
+
+func set_conquest(yes: bool) -> void:
+	set_rts_data("cq", "1" if yes else "0")
+
+
+func front_seats() -> int:
+	return 3 if _word(KEY_FRONT_SEATS) == "3" else 2
+
+
+func step_front_seats() -> void:
+	set_rts_data(KEY_FRONT_SEATS, "2" if front_seats() == 3 else "3")
 
 
 func fog_level() -> int:

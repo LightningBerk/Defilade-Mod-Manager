@@ -9,6 +9,7 @@ dev/modded/run.sh <Godot> pictures <folder> room     # pictures of all states of
 dev/modded/run.sh <Godot> states                     # which pages and states there are
 dev/modded/run.sh <Godot>                            # all tries
 dev/modded/run.sh <Godot> whole                      # those with this in their name
+SIZE=1280x720 dev/modded/run.sh <Godot> browser <folder>   # in another size, with the pictures a try takes on its way
 ```
 
 | File in `project/` | |
@@ -23,3 +24,16 @@ dev/modded/run.sh <Godot> whole                      # those with this in their 
 **Nothing here is the game's.** The scripts in `scripts/` have names from the game that ours call, and our own code in them. When a part calls
 something new, add it there with made-up values: never copy anything, no lists of maps, modes or rules either. What passes here can still fail in
 the game: it shows that our side is right, not how the game reacts. A script with a mistake counts as a failure, whatever the try says.
+
+| Try | What it goes through |
+| --- | --- |
+| `game` | The made-up game itself |
+| `whole` | Menu, list, opening a lobby, others who come, match, rematch, leaving, a normal lobby that stays untouched, joining, being removed |
+| `broken` | Lobbies full of nonsense, Steam that refuses or doesn't answer, a host whose PC crashes |
+| `two` | Two copies in two programs, one of them killed in between |
+| `unmodded` | Friends without the manager, also as the lobby's owner |
+| `newcomer` | Somebody who only presses the button that stands out |
+| `keys` | Every page without a mouse |
+| `speed` | What our scripts cost in a frame |
+
+They look for words on buttons. Who changes such a word changes it here, too.
