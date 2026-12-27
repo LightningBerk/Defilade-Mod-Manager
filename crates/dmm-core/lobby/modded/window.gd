@@ -55,6 +55,9 @@ func _build() -> void:
 	_slot = MarginContainer.new()
 	_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_slot.clip_contents = true
+	# Room for the frame around whatever has the focus at the edge.
+	for side in ["left", "right", "top", "bottom"]:
+		_slot.add_theme_constant_override("margin_" + side, 4)
 	_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	all.add_child(_slot)
 	all.add_child(_look.rule())
@@ -86,6 +89,7 @@ func _show(to: String, arg = null) -> void:
 		_pages[page].hide()
 	page = to
 	_foot_was = []
+	tell("")                         # it was about what was there before
 	visible = true
 	next.show()
 	next.opened(arg)
@@ -184,10 +188,12 @@ func redraw_foot() -> void:
 	wanted.append_array(_pages[page].foot())
 	var shape := wanted.map(func(b): return [b.text, b.get("main", false)])
 	if shape != _foot_was:
+		# Before the first one goes, because then the others move up.
 		var had := -1
 		for b in _foot.get_children():
 			if b.has_focus():
 				had = b.get_index()
+		for b in _foot.get_children():
 			_foot.remove_child(b)
 			if b != _news:
 				b.queue_free()
@@ -200,7 +206,7 @@ func redraw_foot() -> void:
 			if one.text == "Back":
 				_foot.add_child(_news)
 		if had >= 0:
-			_foot.get_child(mini(had, _foot.get_child_count() - 1)).grab_focus()
+			(_foot.get_child(mini(had, _foot.get_child_count() - 1)) as Control).grab_focus()
 		_foot_was = shape
 	var buttons := _foot.get_children().filter(func(b): return b is Button)
 	for i in wanted.size():
@@ -221,11 +227,24 @@ func _give_focus() -> void:
 	var now := get_viewport().gui_get_focus_owner()
 	if now != null and _root.is_ancestor_of(now):
 		return
-	var first := _first(_pages[page])
+	# A page whose main button matters more than what stands in it has `wants_foot`.
+	var first: Control = null if _pages[page].has_method("wants_foot") and _pages[page].wants_foot() == true else _first(_pages[page])
 	if first == null:
-		first = _first(_foot)
+		focus_main()
 	if first != null:
 		first.grab_focus()
+
+
+## The button at the foot that stands out, or else the last one there.
+func focus_main() -> void:
+	var buttons := _foot.get_children().filter(func(b): return b is Button)
+	var best: Button = null
+	for i in buttons.size():
+		if not buttons[i].disabled and (best == null or _foot_was[i][1] or not best.get_meta("main", false)):
+			best = buttons[i]
+			best.set_meta("main", _foot_was[i][1])
+	if best != null:
+		best.grab_focus()
 
 
 func _first(node: Node) -> Control:
@@ -250,9 +269,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if page == "" or not event.is_pressed():
 		return
 	if event.keycode == KEY_ESCAPE and not event.is_echo():
-		if is_typing():
-			get_viewport().gui_get_focus_owner().release_focus()
-			_give_focus.call_deferred()
+		# Out of a field with something in it first. Never into another field, or nobody gets out of here.
+		if is_typing() and get_viewport().gui_get_focus_owner().text != "":
+			focus_main()
 		else:
 			back()
 	# F keys go on, for F9 and pictures of the screen. The rest would reach the menu below.

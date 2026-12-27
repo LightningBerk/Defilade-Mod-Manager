@@ -17,6 +17,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 - `dev/keys/run.sh`: tries that helper in a real Godot with DefiladeSE.
 - `dev/catchup/run.sh`: tries "Get missing mods" of the lobby helper in Godot, alone and with the real pop-up on a made-up Steam, without DefiladeSE.
 - `crates/dmm-core/lobby`, `dev/consent`: asks everybody in a lobby whether mods may be on. In development and in no release. `docs/lobby-consent.md` has the rules and how to try it; keep it true.
+- `crates/dmm-core/lobby/modded`, `dev/modded`: Modded Multiplayer, a menu of its own for modded lobbies of the normal modes (the user's wish, December 2026). In development and in no release. Read `docs/modded-multiplayer.md` before changing it, and keep it true.
 - `dev/live/run.sh`: tries the helper in `crates/dmm-core/live` the same way: Load now, the order of mods that clash, and what pages send and get.
 - `dev/live/order.sh`: loads and takes out mods that clash, at random, with the manager's own code against two running stand-ins. What they change has to come to the same as after a restart, or a restart has to be advised.
 - `dev/lobby/run.sh`: tries mods in agreed lobbies, see below.

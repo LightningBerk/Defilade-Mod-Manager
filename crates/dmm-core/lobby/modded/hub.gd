@@ -87,19 +87,22 @@ func set_mods(list: Array, of_loader := "") -> void:
 
 ## {"running", "resting"}, see compare.gd.
 func mine() -> Dictionary:
-	if main == null:
-		return {"running": _mods, "resting": []}
-	return part("compare").mine_of(_mods, main._listed, main._resting, main._private)
+	var from_main := {}
+	for name_of in ["_listed", "_resting", "_private"]:
+		var has = main.get(name_of) if main != null else null
+		from_main[name_of] = has if has is Dictionary else {}
+	return part("compare").mine_of(_mods, from_main["_listed"], from_main["_resting"], from_main["_private"])
 
 
 ## "Get missing mods" (catchup.gd), or null.
 func catchup() -> Node:
-	return main._catchup if main != null else null
+	return main.get("_catchup") if main != null else null
 
 
 ## The key of DefiladeSE's menu.
 func menu_key() -> int:
-	return main._asking.menu_key() if main != null and main._asking != null else KEY_F9
+	var asking = main.get("_asking") if main != null else null
+	return asking.menu_key() if asking != null else KEY_F9
 
 
 # --- The game's menu ------------------------------------------------------------------------------------
@@ -197,8 +200,14 @@ func _give_back() -> void:
 	if is_instance_valid(_hidden) and not _hidden.is_queued_for_deletion():
 		_hidden.show()
 		if is_instance_valid(_button) and _button.is_visible_in_tree():
-			_button.grab_focus.call_deferred()
+			_focus_button.call_deferred()
 	_hidden = null
+
+
+# A moment later, because the menu has only just come back. The button can be gone again by then.
+func _focus_button() -> void:
+	if is_instance_valid(_button) and _button.is_visible_in_tree():
+		_button.grab_focus()
 
 
 func _on_left(why: String) -> void:
@@ -238,6 +247,10 @@ func let_go() -> void:
 		var menu := _menu()
 		if menu != null and menu.get("_buttons") is Array:
 			menu.get("_buttons").erase(_button)
+			# Without a focus the arrow keys would do nothing.
+			var above = menu.get("_lobby_btn")
+			if menu.visible and is_instance_valid(above) and above is Button and above.is_visible_in_tree():
+				above.grab_focus()
 		if _button.get_parent() != null:
 			_button.get_parent().remove_child(_button)
 		_button.queue_free()
