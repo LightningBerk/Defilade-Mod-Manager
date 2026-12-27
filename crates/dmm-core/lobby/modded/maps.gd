@@ -10,7 +10,7 @@ extends MarginContainer
 # For other parts: words_of(get) for a lobby in a list, picture(get, wide) for its details.
 
 const NEEDS := {
-	"core/lobby_games.gd": ["FRONTLINES", "KEY_FRONT", "game", "game_of", "fronts_of", "front_generated", "generated", "map_rows", "map_name", "map_line",
+	"core/lobby_games.gd": ["FRONTLINES", "KEY_FRONT", "game", "games", "game_of", "fronts_of", "front_generated", "generated", "map_rows", "map_name", "map_line",
 		"infantry_rules", "picture", "generators", "generator_of", "step_generator", "_roll_first", "GEN_AUTUMN", "MAP_DOOR"],
 	"modes/rts_lobby.gd": ["WORD", "KEY_GROUND", "KEY_SIZE", "KEY_GEN", "KEY_IGEN", "ground", "grounds", "size", "gen", "want", "infantry"],
 	"modes/sandbox_ground.gd": ["Ground", "NAME", "NOTE", "PICTURE", "sizes", "first_size", "size_words", "id_of", "from_id", "offered"],
@@ -182,6 +182,11 @@ func words_of(get: Callable) -> Dictionary:
 	elif kind == game.infantry_mode.WORD:
 		code = _text(get, game.rts_lobby.KEY_IGEN, 60)
 	else:
+		# The game's other modes say it themselves, but only for a word that the game knows
+		if word in game.lobby_games.games():
+			var listed := Listed.new(word, get)
+			out.map = _said(String(game.lobby_games.map_name(listed)))
+			out.detail = String(game.lobby_games.map_line(listed)).left(100).trim_suffix(".")
 		return out
 	code = hub.part("maps_book").only_code(code)
 	out.map = "Generated map"
@@ -388,6 +393,7 @@ func _step(row: Callable, by: int) -> void:
 
 ## A code that somebody typed, pasted or kept. The answer is for the player, "" if it is taken.
 func use_code(text: String) -> String:
+	_note = ""
 	if not _can():
 		return _shut()
 	var code: String = hub.part("maps_book").code_in(text)
@@ -1169,30 +1175,34 @@ func _focus(box: Node, key: String) -> void:
 
 # ---------------------------------------------------------------- a lobby that is only a word
 
-# What the game's own picture() asks of a lobby
+# What the game's own functions for the map's name, line and picture ask of a lobby. `get` gives the lobby's texts.
 class Listed extends RefCounted:
 	var _word: String
+	var _get: Callable
 
-	func _init(word: String) -> void:
+	func _init(word: String, get := Callable()) -> void:
 		_word = word
+		_get = get
 
 	func map_word() -> String:
 		return _word
 
-	func rts_data(_key: String) -> String:
-		return ""
+	func rts_data(key: String) -> String:
+		var got = _get.call(key) if _get.is_valid() else ""
+		return got if got is String and got.length() <= 300 else ""
 
 	func i_am_owner() -> bool:
 		return false
 
 	func hunt_ground() -> int:
-		return -1
+		var got := rts_data("hground")
+		return int(got) if got.length() < 4 and got.is_valid_int() else -1
 
 	func royale_river() -> bool:
-		return false
+		return rts_data("rground") == "desertriver"
 
 	func royale_desert() -> bool:
-		return false
+		return royale_river() or rts_data("rground") == "desert"
 
 
 # ---------------------------------------------------------------- a picture that comes when it is drawn

@@ -153,6 +153,8 @@ func _host() -> void:
 		panel._use_typed()
 		await t.wait(0.05)
 		t.ok("'%s' is refused in words" % text.left(10), panel._note != "" and lb.rts_data("sgen") == before and not PREVIEW.rolling(), panel._note)
+	panel.use_code("nothing")
+	t.ok("asked by another part, no old message stays", panel._note == "", panel._note)
 	t.ok("a city isn't taken for a skirmish", "infantry mode" in panel.use_code("W1U-01111-ABC"))
 	t.ok("a good code is", panel.use_code("look: a1-00001101100-abd") == "")
 	await _still()
@@ -286,10 +288,11 @@ func _lists() -> void:
 		str(says.call({"map": "SKIRMISH RTS", "sgen": "W2-00103101100-4ZK2"})))
 	t.ok("one of the game's, with its size", says.call({"map": "SKIRMISH RTS", "sground": "field", "ssize": "1"}).detail == "Wide, 600 m")
 	t.ok("one of Frontlines", says.call({"map": "MADE UP SNOW"}).map == "Made Up Snow", str(says.call({"map": "MADE UP SNOW"})))
+	t.ok("a mode with a map of its own says something, too", says.call({"map": GAMES.OTHER}).map != "" and says.call({"map": GAMES.OTHER}).detail != "")
 	var fine := true
-	for map in ["SKIRMISH RTS", "MADE UP SNOW", "MADE UP GENERATOR", "MADE UP CITY FIGHT", "", "x".repeat(9000), "[url=a]b[/url]", "\u202e"]:
+	for map in ["SKIRMISH RTS", "MADE UP SNOW", "MADE UP GENERATOR", "MADE UP CITY FIGHT", GAMES.OTHER, "", "x".repeat(9000), "[url=a]b[/url]", "\u202e"]:
 		for value in ["", "-1", "99999999999999999999", "W2-1C4T", "W0-00000000000-1", "é".repeat(8000), "field", "soon", "{}", "[b]", "W2U-99999-ZZZZZZZZZZZZ"]:
-			var got: Dictionary = says.call({"map": map, "sground": value, "ssize": value, "sgen": value, "igen": value})
+			var got: Dictionary = says.call({"map": map, "sground": value, "ssize": value, "sgen": value, "igen": value, "hground": value, "rground": value})
 			fine = fine and str(got.map).length() < 60 and str(got.detail).length() < 120 and not "[" in str(got)
 	t.ok("nothing strange comes out of strange lobbies", fine)
 	var from := Time.get_ticks_usec()
