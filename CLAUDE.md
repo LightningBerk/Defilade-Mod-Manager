@@ -54,7 +54,7 @@ Asked for by the user in December 2026: mods that hold back online should run in
 - In a normal lobby `asking.gd` asks everybody. The host's window decides, the others follow what it leaves beside its player, and the battle's own process gets it in a file (`docs/lobby-consent.md`, "In the match"). That process has no lobby, so without a fresh file it hears the truth. Without a lobby, a yes can only come from a second copy on the same PC, through cards in the folder for temporary files, bound to the connection's number.
 - `lobby_mods` in a mod's `mod.json`: `visual`, `host`, `everyone` or `never`. Nothing means `everyone`. The Undead counts as `never`.
 - `lobby/parts.gd` asks about one mode of a mod (`lobby_parts` in `mod.json`), only while the host wants it: Gods Eye View in The Scenario Box. The rules are in `docs/lobby-consent.md`, "One part of a mod". What such a mode does is said in our own words, never the mod's.
-- `dev/lobby/run.sh` tries it with copies of a made-up game, by address and from a lobby with the battle in a process of its own. Not tried in the real game (December 2026).
+- `dev/lobby/late.sh` tries somebody who comes in while a match runs. `dev/lobby/run.sh` tries it with copies of a made-up game, by address and from a lobby with the battle in a process of its own. Not tried in the real game (December 2026).
 
 ## How Defilade modding works
 
