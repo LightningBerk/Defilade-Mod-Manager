@@ -169,5 +169,5 @@ func run(to: Node) -> void:
 	t.me.steam.requestLobbyData(big)
 	await t.wait(0.3)
 	hub.window.go(PAGE, t.row_of(big))
-	t.ok("sixty mods to get", await says("Mod number 59"))
+	t.ok("sixty mods to get, in the host's order", await says("(60)") and "Mod number 0" in t.words())
 	await t.shot("join-sixty")
