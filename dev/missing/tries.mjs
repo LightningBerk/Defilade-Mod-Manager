@@ -35,6 +35,8 @@ const begins = {
   "the way back follows a preset with another name": "lobbylacks",
   "two copies of a mod are one line": "twice",
   "a list doesn't turn on a mod with warnings unasked": "risky",
+  "a lobby from the list, with mods that need a restart": "lobbychosen",
+  "a lobby from the list, with a mod for a closed game": "lobbychosen",
   "an update asks about the mods that have to come back with it": "lobbyrisky",
 };
 
@@ -340,6 +342,30 @@ const tries = {
     await t.click("[data-focus='find roads']");
     await t.page.waitForTimeout(100);
     t.is((await t.calls("find_on_nexus")).length, 1);
+  },
+  "a lobby from the list, with mods that need a restart": async (t) => {
+    await t.paste(listOf("Lobby Snow night", SIGHT, ["night", "Night Battles", "0.4.0", 7]));
+    await t.use();
+    await t.click("#missing-on");
+    await t.has("#missing-back", "Restart into the lobby");
+    await t.has("div:has(> #missing-back)", "starts again and takes you into the lobby");
+    await t.hasNot("div:has(> #missing-back)", "back in");
+    await t.hasNot("div:has(> #missing-back)", "Your seat");
+    await t.picture("chosen-restart");
+    await t.click("#missing-back");
+    await t.has("#message", "You're in the lobby", 9000);
+  },
+  "a lobby from the list, with a mod for a closed game": async (t) => {
+    await t.page.evaluate(() => { window.inDownloads = []; });
+    await t.paste(listOf("Lobby Snow night", ["night", "Night Battles", "9.9", 7]));
+    await t.use();
+    await t.picture("chosen-other-version");
+    await t.page.evaluate(() => { closeGame(); return invoke("lobby_leave", { preset: getting.preset }).then(refresh); });
+    await t.page.keyboard.press("Escape");
+    await t.has("#lobby-back", "for the lobby you chose", 9000);
+    await t.has("#lobby-back", "Go to the lobby");
+    await t.hasNot("#lobby-back", "Go back");
+    await t.picture("chosen-closed");
   },
   "after a restart nothing needs a restart": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, ["night", "Night Battles", "0.4.0", 7]));
