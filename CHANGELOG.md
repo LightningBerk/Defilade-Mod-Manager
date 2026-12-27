@@ -2,6 +2,10 @@
 
 Only versions that players could download are listed, newest first. The manager shows this file under **Options**, **What's new**. A version starts with `## 1.2.3`, with `(2026-12-31)` after it once it is out, and each change is one line.
 
+## 0.6.2
+
+- Scenarios for The Scenario Box install like any mod, and are marked as an addon for it. Open one to see how many scenarios it adds. The manager says when The Scenario Box is missing or older than the version they were made with.
+
 ## 0.6.1 (2026-12-27)
 
 - Ready for Defilade v0.1.275, which can get a solo battle ready while you are still choosing it. Mods and settings you change in that moment count too.

@@ -172,7 +172,9 @@ A list holds only names, versions and Nexus page numbers. It can't install anyth
 
 ### Scenarios and open lobbies
 
-With our mod The Scenario Box installed, the **Scenarios** tab shows two lists. That mod works without the manager too.
+Scenarios made with our mod The Scenario Box can be shared as mods. Add such a `.zip` like any other and turn it on. The list marks it as **Scenario Box addon**, and its details say how many scenarios it brings, and whether The Scenario Box is missing or older than the version they were made with.
+
+With The Scenario Box installed, the **Scenarios** tab shows two lists. That mod works without the manager too.
 
 - **Scenarios:** the ones you made, the ones you added, and those that came with the mod, each with the mods it needs. **Play** turns on what is off, after the usual warnings, and starts Defilade with that scenario chosen. You start the battle there.
 - **Open lobbies:** what players had open when your game last looked, how many are in, and which mods each one needs. The manager can't look by itself, because Steam shows lobbies only to the game. So the list says how old it is. While Defilade is at its main menu, **Look again** makes the game look once.
