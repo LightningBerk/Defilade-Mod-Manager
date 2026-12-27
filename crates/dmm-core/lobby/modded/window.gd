@@ -235,11 +235,16 @@ func _give_focus() -> void:
 		first.grab_focus()
 
 
-## The rightmost button is the one that people most likely want.
+## The button at the foot that stands out, or else the last one there.
 func focus_main() -> void:
-	var buttons := _foot.get_children().filter(func(b): return b is Button and not b.disabled)
-	if not buttons.is_empty():
-		buttons.back().grab_focus()
+	var buttons := _foot.get_children().filter(func(b): return b is Button)
+	var best: Button = null
+	for i in buttons.size():
+		if not buttons[i].disabled and (best == null or _foot_was[i][1] or not best.get_meta("main", false)):
+			best = buttons[i]
+			best.set_meta("main", _foot_was[i][1])
+	if best != null:
+		best.grab_focus()
 
 
 func _first(node: Node) -> Control:
