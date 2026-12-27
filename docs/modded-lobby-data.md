@@ -13,6 +13,7 @@ answer (`docs/lobby-consent.md`), never this one: this is an advertisement, writ
 | `mm_mods` | `[[id, name, version, print, kind, asks, page], ..., more]`, at most 7,000 bytes, in load order. The fields are those of `dmm_mods`. `more`: how many had no room, only there if there are any. More fields behind the seventh are ignored |
 | `mm_n` | How many mods in all, so that there is a number even if the list can't be read |
 | `mm_se` | The version of DefiladeSE there |
+| `mm_by` | The Steam number of the owner whose mods these are. If the lobby has another owner by now, one without the manager, nobody could write the list anew, and the room says so |
 
 **Room.** Steam takes 8,192 bytes for one value (its documentation names the limit, the number is from its published headers). About 65 mods fit in full. After that names are cut to 24 letters, then
 versions go, then the names of mods that only the host needs or that only change how things look, then all names. If it's still too long, such mods are left out before those that everybody

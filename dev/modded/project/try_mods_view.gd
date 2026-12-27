@@ -9,6 +9,9 @@ func run(t: Node) -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 100
 	t.add_child(layer)
+	var back: ColorRect = hub.look.shade()
+	back.color.a = 1.0
+	layer.add_child(back)
 	var scroll: ScrollContainer = hub.look.scroll()
 	scroll.position = Vector2(20, 20)
 	scroll.size = Vector2(500, 600)
@@ -47,6 +50,12 @@ func run(t: Node) -> void:
 	t.ok("where it was turned off", "in the F9 menu" in t.words())
 	t.ok("nothing sticks out", view.get_combined_minimum_size().x <= 500, str(view.get_combined_minimum_size()))
 	await t.shot("mods_view")
+	scroll.size.x = 290
+	await t.wait(0.1)
+	t.ok("fits beside the browser's list in a small window", view.get_combined_minimum_size().x <= 280 and "Foot Soldier" in t.words() and "in the F9 menu" in t.words(), str(view.get_combined_minimum_size()))
+	await t.shot("mods_view_narrow")
+	scroll.size.x = 500
+	await t.wait(0.1)
 
 	var many := range(200).map(func(n): return WORLD.mod(0).merged({"id": "m%d" % n, "name": "W".repeat(60), "version": "9".repeat(24)}, true))
 	var from := Time.get_ticks_usec()
