@@ -1,0 +1,59 @@
+extends RefCounted
+# What each page can be looked at with. The first of each page is what most people will see.
+#   <page> <state>
+
+const WORLD := preload("res://world.gd")
+const LIST := {
+	"browser": ["some", "none", "hundred", "slow", "no_answer", "hostile", "offline"],
+	"create": ["plain"],
+	"join": ["missing", "same", "nothing_told", "hostile"],
+	"room": ["host", "alone", "guest", "full", "door", "hostile"],
+	"settings": ["host", "guest"],
+	"maps": ["host", "guest"],
+}
+
+var main: Node
+
+
+## Puts everything there and goes to the page. True when it could.
+func go(page: String, state: String) -> bool:
+	var steam = main.me.steam
+	var mine := WORLD.mods([1, 2, 4])
+	main.set_mods(mine)
+	match page:
+		"browser":
+			match state:
+				"some": WORLD.many(steam, 7)
+				"hundred", "slow": WORLD.many(steam, 100)
+				"hostile": WORLD.hostile(steam)
+				"no_answer": main.me.steam.faults.no_list = true
+				"offline": main.me.steam.faults.offline = true
+			if state == "slow":
+				main.me.steam.faults.list_ms = 6000
+			main.open_window("browser")
+		"create":
+			main.open_window("create")
+		"join":
+			var with := {"missing": [0, 1, 3, 4, 6], "same": [1, 2, 4], "nothing_told": [], "hostile": [0, 1]}
+			var more := {}
+			if state == "nothing_told":
+				more = {"mm_mods": "", "mm_n": ""}
+			if state == "hostile":
+				more = {"mm_title": "[b]x[/b]\n".repeat(20), "mm_mods": "[[\"a\"]]"}
+			# The row as the list hands it on. Going there by way of the list belongs to the tries.
+			var id: int = WORLD.put(steam, "Friday night, no rush", WORLD.mods(with[state]), 2, more)
+			steam.requestLobbyData(id)
+			await main.wait(0.3)
+			main.open_window("browser")
+			main.hub.window.go("join", main.row_of(id))
+		"room", "settings", "maps":
+			if state in ["guest", "door", "hostile"]:
+				await main.join_robot(state)
+			else:
+				await main.host_with({"alone": 0, "full": 3}.get(state, 2))
+			main.open_window("room")
+			if page != "room":
+				await main.wait(0.4)
+				main.press({"settings": "Match", "maps": "Map"}[page])
+	await main.wait(0.6 if state != "no_answer" else 1.5)
+	return true
