@@ -125,13 +125,13 @@ func tab_says(text: String) -> bool:
 
 
 func _in_the_room() -> void:
-	t.ok("room: it counts what the host has now, not what the list said", await tab_says("Mods (1 to sort out)"), tab())
+	t.ok("room: it counts what the host has now, not what the list said", await tab_says("Mods: 1 to get"), tab())
 	await t.press("Mods")
 	t.ok("room: and names it", await lists("Tank Expansion Pack") and await lists_no("Warhammer"))
 	i_have([1, 2, 4, 6])
 	t.ok("room: here now", await tab_says("Mods"), tab())
 	host_has([1, 6, 0, 3])
-	t.ok("room: the host turns on two more", await tab_says("Mods (2 to sort out)"), tab())
+	t.ok("room: the host turns on two more", await tab_says("Mods: 2 to get"), tab())
 	t.ok("room: the tab stays open and shows them", await lists("Foot Soldier"))
 	for one in t.usable():
 		if one is BaseButton and "Foot Soldier" in t.text_of(one):
@@ -139,8 +139,8 @@ func _in_the_room() -> void:
 			break
 	t.ok("room: a press shows more of one", await shows("Copy page address"), t.words().right(400))
 	i_have([1, 2, 4, 6, 0])
-	await tab_says("Mods (1 to sort out)")
-	t.ok("room: it stays open while others come", await shows("Copy page address") and tab().to_lower() == "mods (1 to sort out)", tab())
+	await tab_says("Mods: 1 to get")
+	t.ok("room: it stays open while others come", await shows("Copy page address") and tab().to_lower() == "mods: 1 to get", tab())
 	await t.shot("changes-3-room")
 	t.ok("room: Ready", await t.press("Ready") and await t.until(func(): return host.lobby.is_ready(t.me.number)))
 	host_has([1])
@@ -151,7 +151,7 @@ func _in_the_room() -> void:
 		await t.wait(0.04)
 	host_has([0, 3, 6])
 	i_have([1, 6])
-	t.ok("room: after much to and fro it is right", await tab_says("Mods (2 to sort out)"), tab())
+	t.ok("room: after much to and fro it is right", await tab_says("Mods: 2 to get"), tab())
 
 
 func _new_host() -> void:

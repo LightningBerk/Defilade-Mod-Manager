@@ -1068,13 +1068,11 @@ func _draw_mods() -> void:
 	view.show_mods(found, compared)
 	_mods_note.text = _hub.told.stale(found, _line.owner_number()) if _hub.told.has_method("stale") else ""
 	_mods_note.visible = _mods_note.text != ""
-	var left := 0
-	for row in compared.get("rows", []):
-		if row.state in ["missing", "other", "off"]:
-			left += 1
+	# In the same words as in the list of lobbies.
+	var left: bool = compared.get("state", "") in ["get", "load"]
 	for tab in _tabs.get_children():
 		if tab.get_meta("tab") == "mods_view":
-			tab.text = ("Mods (%d to sort out)" % left if left > 0 else "Mods").to_upper()
+			tab.text = ("Mods: %s" % compared.word if left else "Mods").to_upper()
 
 
 # --- Ready, start, leave -------------------------------------------------------------------------
