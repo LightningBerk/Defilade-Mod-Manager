@@ -136,7 +136,7 @@ func _build() -> void:
 func _add_row(row: Dictionary) -> void:
 	var look = hub.look
 	var m: Dictionary = row.mod
-	var button: Button = look.list_row(54 if _narrow else 44)
+	var button: Button = look.list_row(50 if _narrow else 44)
 	var line = look.row(10)
 	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	line.offset_left = 14
@@ -146,7 +146,9 @@ func _add_row(row: Dictionary) -> void:
 		word = "Yours has other files"
 	var tone: Color = look.WARN if row.state in TODO else look.SOFT
 	if _narrow:
-		line.add_child(look.two_lines(m.name, "  ·  ".join(PackedStringArray([word, m.version.left(12)].filter(func(t): return t != ""))), tone))
+		var two = look.two_lines(m.name, "  ·  ".join(PackedStringArray([word, m.version.left(12)].filter(func(t): return t != ""))), tone)
+		two.get_child(0).add_theme_font_size_override("font_size", look.px(16))
+		line.add_child(two)
 	else:
 		_fill_wide(line, m, word, tone)
 	button.add_child(line)
@@ -193,7 +195,7 @@ func _details(row: Dictionary) -> Control:
 static func facts(row: Dictionary, kind: String) -> Array:
 	var m: Dictionary = row.mod
 	var have: Dictionary = row.get("have") if row.get("have") is Dictionary else {}
-	var out := [kind + "."]
+	var out := [kind + "."] if STATES.has(row.state) else []   # the row itself says it otherwise
 	match row.state:
 		"missing":
 			out.append("You don't have this mod. You can join all the same, but it may stay off then.")
