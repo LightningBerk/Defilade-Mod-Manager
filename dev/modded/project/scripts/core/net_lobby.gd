@@ -429,6 +429,30 @@ func royale() -> bool:
 	return false
 
 
+func ai_seats() -> PackedStringArray:
+	return PackedStringArray()
+
+
+func assault() -> bool:
+	return false
+
+
+func conquest() -> bool:
+	return _word("cq") == "1"
+
+
+func set_conquest(yes: bool) -> void:
+	set_rts_data("cq", "1" if yes else "0")
+
+
+func front_seats() -> int:
+	return 3 if _word(KEY_FRONT_SEATS) == "3" else 2
+
+
+func step_front_seats() -> void:
+	set_rts_data(KEY_FRONT_SEATS, "2" if front_seats() == 3 else "3")
+
+
 func fog_level() -> int:
 	return int(_word("fog")) if _word("fog") != "" else 1
 
