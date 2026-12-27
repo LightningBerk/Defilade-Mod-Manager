@@ -249,9 +249,7 @@ func _build_head() -> void:
 	_about.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_about.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(_about)
-	_status = _look.label("", 15, _look.SOFT, 560)
-	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_status.size_flags_horizontal = SIZE_EXPAND_FILL
+	_status = _look.paragraph("", 3, 15, _look.SOFT, 560)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	head.add_child(_status)
 	_name_edit = _look.field("Name of the lobby", TITLE_MOST)
@@ -1057,7 +1055,7 @@ func _draw_status(people: Array) -> void:
 		# Otherwise it stands beside the button that can't be pressed.
 		if _line.joinable():
 			text = _match_words()
-			kind = "good"
+			kind = "warn" if _hub.matches.state().get("warn", false) == true else "text"
 	elif _moving != 0:
 		text = "Choose a seat for %s. Whoever sits there gets theirs." % _look.plain(_name_of(_moving), NAME_MOST)
 	elif _line.i_am_owner():
