@@ -101,6 +101,14 @@ func _press(key: String) -> bool:
 	return true
 
 
+# The larger picture, if it is open
+func _large() -> Control:
+	for b in panel.get_children():
+		if b is Button and b.top_level and not b.is_queued_for_deletion():
+			return b
+	return null
+
+
 func _still() -> void:
 	await t.until(func(): return not PREVIEW.rolling())
 	await t.wait(0.05)
@@ -145,6 +153,28 @@ func _host() -> void:
 	t.ok("another kind of land brings lakes", _by("lakes:Two") != null and _by("biome:Winter") == null)
 	await _press("generator:%s" % "Made Up Classic")
 	await _still()
+
+	# The larger picture, pressed while the map is still being drawn, and with the mouse
+	await _press("size:Medium")
+	await _still()
+	PREVIEW.takes_ms = 600
+	var stood: Rect2 = panel._big.get_global_rect()
+	await _press("size:Large")
+	t.ok("Enlarge stays where it is while a map is drawn", panel._big.is_visible_in_tree() and panel._big.get_global_rect() == stood, "%s, %s" % [stood, panel._big.get_global_rect()])
+	t.ok("a click on it then counts", await t.click(panel._big))
+	t.ok("but waits for the new map", PREVIEW.rolling() and _large() == null)
+	await _still()
+	t.ok("and opens with it", await t.until(func(): return _large() != null) and panel._there()[1] == "3", panel._there())
+	t.ok("without having moved", panel._big.get_global_rect() == stood, str(panel._big.get_global_rect()))
+	await t.key(KEY_ESCAPE)
+	t.ok("Escape closes it", await t.until(func(): return _large() == null))
+	await _press("size:Medium")
+	await t.click(panel._big)
+	await _press("size:Large")
+	await _still()
+	await t.wait(0.1)
+	t.ok("whoever chooses on doesn't get it in the way", _large() == null)
+	PREVIEW.takes_ms = 150
 
 	# Codes
 	for text in ["", "hello", "W2-1-1-1", "[url=x]W2[/url]", "W2-" + "9".repeat(5000)]:
@@ -260,6 +290,7 @@ func _host() -> void:
 	await t.wait(0.4)
 	t.ok("closed, it draws nothing more", GEN.asked == laid)
 	await _open()
+	t.ok("open again, there are maps to compare", await t.until(func(): return _by("many:5") != null and not _by("many:5").disabled))
 	await t.shot("maps-many")
 	holder.size = Vector2(640, 600)
 	await _press("land")
@@ -283,11 +314,15 @@ func _guest() -> void:
 	await _open()
 	t.ok("a guest sees the map", await t.until(func(): return panel._code.text == "W2-00003101100-ABD") and await t.until(func(): return panel._shot.texture != null), panel._code.text)
 	t.ok("and only what was chosen", _by("size:Medium") != null and _by("size:Large") == null and _by("many") == null)
+	t.ok("reads who chooses it", panel._why.text == "Marta chooses the map.", panel._why.text)
+	t.ok("and never the game's own word for a mode", panel._name.text.begins_with("Made Up Town") or panel._name.text == "Generated map", panel._name.text)
 	t.ok("can't change it", not panel._code.editable and not panel._roll.visible and panel.use_code("W2-00003101100-ABE") != "" and panel.next_round("new") != "")
 	panel._toggle_kept()
 	t.ok("but can save it", panel.book.has("W2-00003101100-ABD"))
 	host.set_rts_data("sgen", "D1-00003101100-ABD")
 	t.ok("and sees it change", await t.until(func(): return "Desert" in panel._line.text), panel._line.text)
+	host.set_rts_data("sgen", "")
+	t.ok("without a map it says so", await t.until(func(): return panel._name.text == "Generated map" and "isn't there yet" in panel._line.text), panel._name.text + ": " + panel._line.text)
 	for text in ["x", "[b]W2[/b]", "9".repeat(4000), "W2-99999999999-ZZZZZZ", "W2-00003101100-" + "\u202e", ""]:
 		host.set_rts_data("sgen", text)
 		host.set_rts_data("ssize", text)
@@ -308,7 +343,7 @@ func _lists() -> void:
 		str(says.call({"map": "SKIRMISH RTS", "sgen": "W2-00103101100-4ZK2"})))
 	t.ok("one of the game's, with its size", says.call({"map": "SKIRMISH RTS", "sground": "field", "ssize": "1"}).detail == "Wide, 600 m")
 	t.ok("one of Frontlines", says.call({"map": "MADE UP SNOW"}).map == "Made Up Snow", str(says.call({"map": "MADE UP SNOW"})))
-	t.ok("a mode with a map of its own says something, too", says.call({"map": GAMES.OTHER}).map != "" and says.call({"map": GAMES.OTHER}).detail != "")
+	t.ok("a mode with a map of its own says something, too", says.call({"map": GAMES.OTHER}).map == "" and says.call({"map": GAMES.OTHER}).detail != "")
 	var fine := true
 	for map in ["SKIRMISH RTS", "MADE UP SNOW", "MADE UP GENERATOR", "MADE UP CITY FIGHT", GAMES.OTHER, "", "x".repeat(9000), "[url=a]b[/url]", "\u202e"]:
 		for value in ["", "-1", "99999999999999999999", "W2-1C4T", "W0-00000000000-1", "é".repeat(8000), "field", "soon", "{}", "[b]", "W2U-99999-ZZZZZZZZZZZZ"]:

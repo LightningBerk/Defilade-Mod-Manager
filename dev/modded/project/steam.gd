@@ -117,6 +117,10 @@ func isSteamRunning() -> bool:
 	return true
 
 
+func loggedOn() -> bool:
+	return not _fault("offline", false)
+
+
 func steamInitEx(_app := 0, _embed := false) -> Dictionary:
 	return {"status": 0, "verbal": "Steam is made up"}
 

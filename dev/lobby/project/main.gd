@@ -50,6 +50,14 @@ func _ready() -> void:
 	print("%s: %s" % [who, "All good." if failed == 0 else "%d failed." % failed])
 	get_tree().quit(mini(failed, 1))
 
+func _late() -> void:
+	var part: Node = load("res://late.gd").new()
+	part.main = self
+	add_child(part)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--me="):
+			await part.play(int(arg.trim_prefix("--me=")))
+
 func _random() -> void:
 	var players = load("res://random.gd").new()
 	players.main = self

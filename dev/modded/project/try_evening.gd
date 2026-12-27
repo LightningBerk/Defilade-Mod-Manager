@@ -89,7 +89,7 @@ func _as_guest() -> void:
 	await in_room()
 	# Bigger Squads (4) is needed by the host alone.
 	# What the host has from the match on, what we have by its end, and what is left to do then.
-	var rounds := [[[0, 1, 6], [1, 6], "mods (1 to sort out)"], [[0, 1, 6], [0, 1, 6], "mods"], [[], [0], "mods"], [[3, 4], [], "mods (1 to sort out)"]]
+	var rounds := [[[0, 1, 6], [1, 6], "mods: 1 to get"], [[0, 1, 6], [0, 1, 6], "mods"], [[], [0], "mods"], [[3, 4], [], "mods: 1 to get"]]
 	for n in rounds.size():
 		var which := "guest, match %d: " % (n + 1)
 		t.hub.line.set_ready(true)

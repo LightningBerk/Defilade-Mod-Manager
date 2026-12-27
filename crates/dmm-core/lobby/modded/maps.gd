@@ -60,6 +60,7 @@ const OURS := ["Map", "Size", "Biome", "Edge", "River", "Parks", "Industry", "Ou
 const MADE_OF := ["seed", "urban", "autumn_v2", "valleys", "borgo", "mall"]
 const CHANGED := "An update of the game changed how maps are chosen. The host can still choose one on the game's own lobby page."
 
+const GENERATED := "Generated map"
 const MANY := 6                      # maps to compare
 const THROWS := 16                   # dice for one map, as many as the game takes
 const REST_MS := 90                  # between two pieces of work, so that the menu goes on moving
@@ -98,6 +99,7 @@ var _name: Label
 var _line: Label
 var _roll: Button
 var _big: Button
+var _big_waits := false              # pressed while a map was being drawn. Whatever is chosen after that ends it
 var _star: Button
 var _code_row: Control
 var _code: LineEdit
@@ -136,6 +138,9 @@ func opened(_arg = null) -> void:
 	_lb = hub.line.raw()
 	_shown = {}
 	refresh()
+	# Closing let go of the maps to compare, so there are six new ones
+	if _built and off == "" and is_instance_valid(_lb) and _tab == "many" and _many.is_empty():
+		_start_many()
 
 
 func closed() -> void:
@@ -144,6 +149,7 @@ func closed() -> void:
 		_drawer.forget(self)
 	_asked = ""
 	_note = ""
+	_big_waits = false
 
 
 func refresh() -> void:
@@ -189,21 +195,28 @@ func words_of(get: Callable) -> Dictionary:
 		# The game's other modes say it themselves, but only for a word that the game knows
 		if word in game.lobby_games.games():
 			var listed := Listed.new(word, get)
-			out.map = _said(String(game.lobby_games.map_name(listed)))
+			out.map = _own_name(listed)
 			out.detail = String(game.lobby_games.map_line(listed)).left(100).trim_suffix(".")
 		return out
 	code = hub.part("maps_book").only_code(code)
-	out.map = "Generated map"
+	out.map = GENERATED
 	if code == "":
 		return out
 	if not _words.has(code):
 		if _words.size() > 400:
 			_words.clear()
 		var s = game.map_gen.from_code(code)
-		_words[code] = {} if s == null else {"map": _said(game.infantry_mode.map_name(s)) if s.urban else "Generated map",
+		_words[code] = {} if s == null else {"map": _said(game.infantry_mode.map_name(s)) if s.urban else GENERATED,
 			"detail": _summary(s), "code": s.code()}
 	out.merge(_words[code], true)
 	return out
+
+
+# What the game calls the map of a mode that has one of its own. A mode that the game has no such name for gives its
+# internal word, which says nothing to players.
+func _own_name(lb) -> String:
+	var name := String(game.lobby_games.map_name(lb))
+	return _said(name) if name.to_lower() != String(lb.map_word()).to_lower() else ""
 
 
 ## The picture of a listed lobby's map. It comes a moment later, and only while it is on the screen.
@@ -274,10 +287,17 @@ func _kind() -> String:
 ## Why the map can't be changed on this PC right now, or "".
 func _shut() -> String:
 	if not hub.line.i_am_owner():
-		return "The host chooses the map."
+		return "%s chooses the map." % _host()
 	if String(game.lobby_host.busy(_lb)) != "" or hub.line.phase() != "open":
 		return "The map can be changed again after the match."
 	return ""
+
+
+func _host() -> String:
+	for one in hub.line.people():
+		if one.owner and str(one.name) != "":
+			return hub.look.plain(one.name, 40)
+	return "The host"
 
 
 func _can() -> bool:
@@ -354,6 +374,7 @@ func _move_on(number: int) -> void:
 # ---------------------------------------------------------------- changing it
 
 func _choose(s) -> void:
+	_big_waits = false
 	if s == null or not _can():
 		return
 	if _small_only():
@@ -375,6 +396,7 @@ func _new_map() -> void:
 
 
 func _choose_ground(id) -> void:
+	_big_waits = false
 	if not _can():
 		return
 	_note = ""
@@ -396,6 +418,7 @@ func _choose_size(n: int) -> void:
 
 
 func _choose_generator(n: int) -> void:
+	_big_waits = false
 	if not _can():
 		return
 	var all: Array = game.lobby_games.generators()
@@ -414,6 +437,7 @@ func _choose_generator(n: int) -> void:
 
 # One of the game's own rows, a step on or back.
 func _step(row: Callable, by: int) -> void:
+	_big_waits = false
 	if not _can() or not row.is_valid():
 		return
 	game.step_way.way = by
@@ -424,6 +448,7 @@ func _step(row: Callable, by: int) -> void:
 
 ## A code that somebody typed, pasted or kept. The answer is for the player, "" if it is taken.
 func use_code(text: String) -> String:
+	_big_waits = false
 	_note = ""
 	if not _can():
 		return _shut()
@@ -668,19 +693,21 @@ func _build() -> void:
 	_shot = Shot.new()
 	_shot.arrived.connect(func(_got): refresh.call_deferred())
 	_left.add_child(_shot)
-	_name = look.label("", 20, look.INK)
-	_left.add_child(_name)
-	_line = look.paragraph("", 3, 14, look.SOFT)
-	_left.add_child(_line)
+	# Right below the picture and with the one whose word changes last, so that no button moves away from under the
+	# pointer while the words about the map get longer or shorter
 	var acts := HFlowContainer.new()
 	acts.add_theme_constant_override("h_separation", 8)
 	acts.add_theme_constant_override("v_separation", 6)
 	_left.add_child(acts)
 	_roll = _button("New map", _new_map, "Another map with the same settings")
 	_big = _button("Enlarge", _show_big, "The picture as large as the window")
-	_star = _button("Save", _toggle_kept, "Keeps this map on your PC, for later matches")
-	for b in [_roll, _star, _big]:
+	_star = _button("Save map", _toggle_kept, "Keeps this map on your PC, for later matches")
+	for b in [_roll, _big, _star]:
 		acts.add_child(b)
+	_name = look.label("", 20, look.INK)
+	_left.add_child(_name)
+	_line = look.paragraph("", 3, 14, look.SOFT)
+	_left.add_child(_line)
 	_code_row = VBoxContainer.new()
 	_left.add_child(_code_row)
 	var line := HBoxContainer.new()
@@ -776,8 +803,9 @@ func _show_left() -> void:
 	var code := _there()
 	var drawing: bool = game.map_gen_preview.rolling() and _want() != null
 	var can := _can()
-	var what := String(game.lobby_games.map_name(_lb)) if (code == "" and not drawing) or game.map_gen_preview._cache.has(code) else ""
+	var what := ""
 	if code != "":
+		what = String(game.map_gen_preview._cache.get(code, {}).get("name", ""))
 		if what == "" and Drawer.drawn.has(_key(code)):
 			what = String(Drawer.drawn[_key(code)].name)
 		_shot.high(_wide)
@@ -785,20 +813,26 @@ func _show_left() -> void:
 	elif not drawing:
 		_shot.high(_wide * 9.0 / 16.0)
 		_shot.show_texture(_game_picture(String(_lb.map_word()), game.rts_lobby.ground(_lb) if _kind() == "skirmish" else -1))
+	elif _kind() == "other":
+		what = _own_name(_lb)
+	var words := words_of(hub.line.data)
+	# Until its name is known it is called the same as in the list of lobbies
+	_name.text = _said(what) if what != "" and _kind() != "city" else (GENERATED if drawing else String(words.map))
 	_shot.modulate.a = 0.45 if drawing else 1.0
-	_name.text = _said(what) if what != "" else ("Generated map" if code != "" or drawing else "")
 	var s = _want()
 	if drawing:
 		_line.text = "Drawing the map: %s ..." % _summary(s)
 	elif s != null and code != "":
 		_line.text = _summary(s) + "."
+	elif words.map == GENERATED:
+		_line.text = "The map isn't there yet."
 	else:
 		_line.text = String(game.lobby_games.map_line(_lb))
 	_roll.visible = s != null and _shut() == ""
 	_roll.disabled = not can
-	_big.visible = code != ""
+	_big.visible = code != "" or drawing
 	_star.visible = code != ""
-	_star.text = "SAVED" if book.has(code) else "SAVE"
+	_star.text = "SAVED" if book.has(code) else "SAVE MAP"
 	_star.set_meta("tip", "Takes this map out of your saved ones" if book.has(code) else "Keeps this map on your PC, for later matches")
 	_code_row.visible = code != "" or (_shut() == "" and _kind() != "other")
 	_code.editable = _shut() == ""
@@ -808,6 +842,10 @@ func _show_left() -> void:
 	_note_label.text = _note if _note != "" else book.trouble
 	_note_label.visible = _note_label.text != ""
 	_note_label.add_theme_color_override("font_color", hub.look.WARN if _note_warns or _note == "" else hub.look.SOFT)
+	if _big_waits and not drawing:
+		_big_waits = false
+		if code != "" and is_visible_in_tree():
+			_show_big.call_deferred()
 
 
 func _show_use() -> void:
@@ -872,6 +910,7 @@ func _show_tabs() -> void:
 
 
 func _open_tab(name: String) -> void:
+	_big_waits = false
 	_tab = name
 	if name == "many" and _want() != null and (_many.is_empty() or _many_from != book.recipe(_want().code())):
 		_start_many(false)
@@ -1113,7 +1152,7 @@ func _show_kept() -> void:
 		return
 	var had := _focused(_body)
 	_empty(_body)
-	for part in [["Saved maps", book.kept, "Press Save below a map that you like, and it is here for every later match."],
+	for part in [["Saved maps", book.kept, "Press Save map below a map that you like, and it is here for every later match."],
 			["Played lately", book.played, "Generated maps that you play here are listed on their own."]]:
 		_body.add_child(hub.look.heading(part[0]))
 		var fits := _fitting(part[1])
@@ -1133,13 +1172,16 @@ func _show_kept() -> void:
 # ---- the larger picture
 
 func _show_big() -> void:
+	# Pressed while a map is being drawn, it means that one, and opens once it is there
+	if game.map_gen_preview.rolling():
+		_big_waits = true
+		return
 	var code := _there()
 	if code == "":
 		return
 	var back := Button.new()
 	back.flat = true
 	back.focus_mode = Control.FOCUS_ALL
-	back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	back.top_level = true
 	back.z_index = 50
 	var shade := ColorRect.new()

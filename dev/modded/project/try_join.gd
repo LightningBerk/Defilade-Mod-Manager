@@ -77,6 +77,7 @@ func run(to: Node) -> void:
 	hub.window.go(PAGE, t.row_of(id))
 	t.ok("the page opens with the lobby's name", hub.window.page == PAGE and await says("Friday night"))
 	t.ok("it names what is missing", "Warhammer 40,000: Dark Millennium" in t.words() and "You don't have it" in t.words())
+	t.ok("in the list's words, with its host", "1 to get" in t.words() and "Hosted by Marta" in t.words(), t.words())
 	t.ok("and what comes of it", "stays off for everyone" in t.words())
 	t.ok("joining is possible all the same", t.button("Join anyway") != null)
 	t.ok("the manager hears which lobby this is", await t.until(func(): return file("here.json").get("aim") == str(id)))
