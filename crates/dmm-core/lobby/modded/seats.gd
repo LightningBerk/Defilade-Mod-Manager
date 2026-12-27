@@ -20,6 +20,7 @@ var problem := ""
 
 var _watched                         # the game's own way to notice that a host has gone away, while it looks at our page
 var _watched_before = null
+var _page: Control
 
 var _hub
 var _line
@@ -117,6 +118,7 @@ func watch(page: Control) -> void:
 	_watched = away
 	_watched_before = away.page
 	away.page = page
+	_page = page
 
 
 func unwatch() -> void:
@@ -124,6 +126,7 @@ func unwatch() -> void:
 		_watched.page = _watched_before if is_instance_valid(_watched_before) else null
 	_watched = null
 	_watched_before = null
+	_page = null
 
 
 # --- Taking a seat -------------------------------------------------------------------------------
@@ -151,6 +154,10 @@ func take(seat: String) -> void:
 
 ## From the page, in every frame while it is open.
 func tick(delta: float) -> void:
+	# The game's own page is made anew when something changes, and puts itself there.
+	if is_instance_valid(_watched) and _watched.page != _page:
+		_watched_before = _watched.page
+		_watched.page = _page
 	if _wish == "":
 		return
 	_wish_in -= delta
