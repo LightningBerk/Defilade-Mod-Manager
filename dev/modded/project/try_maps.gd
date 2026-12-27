@@ -101,6 +101,14 @@ func _press(key: String) -> bool:
 	return true
 
 
+# The larger picture, if it is open
+func _large() -> Control:
+	for b in panel.get_children():
+		if b is Button and b.top_level and not b.is_queued_for_deletion():
+			return b
+	return null
+
+
 func _still() -> void:
 	await t.until(func(): return not PREVIEW.rolling())
 	await t.wait(0.05)
@@ -145,6 +153,28 @@ func _host() -> void:
 	t.ok("another kind of land brings lakes", _by("lakes:Two") != null and _by("biome:Winter") == null)
 	await _press("generator:%s" % "Made Up Classic")
 	await _still()
+
+	# The larger picture, pressed while the map is still being drawn, and with the mouse
+	await _press("size:Medium")
+	await _still()
+	PREVIEW.takes_ms = 600
+	var stood: Rect2 = panel._big.get_global_rect()
+	await _press("size:Large")
+	t.ok("Enlarge stays where it is while a map is drawn", panel._big.is_visible_in_tree() and panel._big.get_global_rect() == stood, "%s, %s" % [stood, panel._big.get_global_rect()])
+	t.ok("a click on it then counts", await t.click(panel._big))
+	t.ok("but waits for the new map", PREVIEW.rolling() and _large() == null)
+	await _still()
+	t.ok("and opens with it", await t.until(func(): return _large() != null) and panel._there()[1] == "3", panel._there())
+	t.ok("without having moved", panel._big.get_global_rect() == stood, str(panel._big.get_global_rect()))
+	await t.key(KEY_ESCAPE)
+	t.ok("Escape closes it", await t.until(func(): return _large() == null))
+	await _press("size:Medium")
+	await t.click(panel._big)
+	await _press("size:Large")
+	await _still()
+	await t.wait(0.1)
+	t.ok("whoever chooses on doesn't get it in the way", _large() == null)
+	PREVIEW.takes_ms = 150
 
 	# Codes
 	for text in ["", "hello", "W2-1-1-1", "[url=x]W2[/url]", "W2-" + "9".repeat(5000)]:
@@ -260,6 +290,7 @@ func _host() -> void:
 	await t.wait(0.4)
 	t.ok("closed, it draws nothing more", GEN.asked == laid)
 	await _open()
+	t.ok("open again, there are maps to compare", await t.until(func(): return _by("many:5") != null and not _by("many:5").disabled))
 	await t.shot("maps-many")
 	holder.size = Vector2(640, 600)
 	await _press("land")

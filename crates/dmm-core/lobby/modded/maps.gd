@@ -99,6 +99,7 @@ var _name: Label
 var _line: Label
 var _roll: Button
 var _big: Button
+var _big_waits := false              # pressed while a map was being drawn. Whatever is chosen after that ends it
 var _star: Button
 var _code_row: Control
 var _code: LineEdit
@@ -137,6 +138,9 @@ func opened(_arg = null) -> void:
 	_lb = hub.line.raw()
 	_shown = {}
 	refresh()
+	# Closing let go of the maps to compare, so there are six new ones
+	if _built and off == "" and is_instance_valid(_lb) and _tab == "many" and _many.is_empty():
+		_start_many()
 
 
 func closed() -> void:
@@ -145,6 +149,7 @@ func closed() -> void:
 		_drawer.forget(self)
 	_asked = ""
 	_note = ""
+	_big_waits = false
 
 
 func refresh() -> void:
@@ -369,6 +374,7 @@ func _move_on(number: int) -> void:
 # ---------------------------------------------------------------- changing it
 
 func _choose(s) -> void:
+	_big_waits = false
 	if s == null or not _can():
 		return
 	if _small_only():
@@ -390,6 +396,7 @@ func _new_map() -> void:
 
 
 func _choose_ground(id) -> void:
+	_big_waits = false
 	if not _can():
 		return
 	_note = ""
@@ -411,6 +418,7 @@ func _choose_size(n: int) -> void:
 
 
 func _choose_generator(n: int) -> void:
+	_big_waits = false
 	if not _can():
 		return
 	var all: Array = game.lobby_games.generators()
@@ -429,6 +437,7 @@ func _choose_generator(n: int) -> void:
 
 # One of the game's own rows, a step on or back.
 func _step(row: Callable, by: int) -> void:
+	_big_waits = false
 	if not _can() or not row.is_valid():
 		return
 	game.step_way.way = by
@@ -439,6 +448,7 @@ func _step(row: Callable, by: int) -> void:
 
 ## A code that somebody typed, pasted or kept. The answer is for the player, "" if it is taken.
 func use_code(text: String) -> String:
+	_big_waits = false
 	_note = ""
 	if not _can():
 		return _shut()
@@ -683,10 +693,8 @@ func _build() -> void:
 	_shot = Shot.new()
 	_shot.arrived.connect(func(_got): refresh.call_deferred())
 	_left.add_child(_shot)
-	_name = look.label("", 20, look.INK)
-	_left.add_child(_name)
-	_line = look.paragraph("", 3, 14, look.SOFT)
-	_left.add_child(_line)
+	# Right below the picture and with the one whose word changes last, so that no button moves away from under the
+	# pointer while the words about the map get longer or shorter
 	var acts := HFlowContainer.new()
 	acts.add_theme_constant_override("h_separation", 8)
 	acts.add_theme_constant_override("v_separation", 6)
@@ -694,8 +702,12 @@ func _build() -> void:
 	_roll = _button("New map", _new_map, "Another map with the same settings")
 	_big = _button("Enlarge", _show_big, "The picture as large as the window")
 	_star = _button("Save map", _toggle_kept, "Keeps this map on your PC, for later matches")
-	for b in [_roll, _star, _big]:
+	for b in [_roll, _big, _star]:
 		acts.add_child(b)
+	_name = look.label("", 20, look.INK)
+	_left.add_child(_name)
+	_line = look.paragraph("", 3, 14, look.SOFT)
+	_left.add_child(_line)
 	_code_row = VBoxContainer.new()
 	_left.add_child(_code_row)
 	var line := HBoxContainer.new()
@@ -818,7 +830,7 @@ func _show_left() -> void:
 		_line.text = String(game.lobby_games.map_line(_lb))
 	_roll.visible = s != null and _shut() == ""
 	_roll.disabled = not can
-	_big.visible = code != ""
+	_big.visible = code != "" or drawing
 	_star.visible = code != ""
 	_star.text = "SAVED" if book.has(code) else "SAVE MAP"
 	_star.set_meta("tip", "Takes this map out of your saved ones" if book.has(code) else "Keeps this map on your PC, for later matches")
@@ -830,6 +842,10 @@ func _show_left() -> void:
 	_note_label.text = _note if _note != "" else book.trouble
 	_note_label.visible = _note_label.text != ""
 	_note_label.add_theme_color_override("font_color", hub.look.WARN if _note_warns or _note == "" else hub.look.SOFT)
+	if _big_waits and not drawing:
+		_big_waits = false
+		if code != "" and is_visible_in_tree():
+			_show_big.call_deferred()
 
 
 func _show_use() -> void:
@@ -894,6 +910,7 @@ func _show_tabs() -> void:
 
 
 func _open_tab(name: String) -> void:
+	_big_waits = false
 	_tab = name
 	if name == "many" and _want() != null and (_many.is_empty() or _many_from != book.recipe(_want().code())):
 		_start_many(false)
@@ -1155,13 +1172,16 @@ func _show_kept() -> void:
 # ---- the larger picture
 
 func _show_big() -> void:
+	# Pressed while a map is being drawn, it means that one, and opens once it is there
+	if game.map_gen_preview.rolling():
+		_big_waits = true
+		return
 	var code := _there()
 	if code == "":
 		return
 	var back := Button.new()
 	back.flat = true
 	back.focus_mode = Control.FOCUS_ALL
-	back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	back.top_level = true
 	back.z_index = 50
 	var shade := ColorRect.new()
