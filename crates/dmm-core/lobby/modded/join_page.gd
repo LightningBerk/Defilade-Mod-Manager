@@ -76,6 +76,11 @@ func back() -> bool:
 	return false
 
 
+## What the player is here for is at the foot, so the keyboard begins there.
+func wants_foot() -> bool:
+	return true
+
+
 ## The list was read again. Whoever has it hands the newer row over.
 func update(lobby: Dictionary) -> void:
 	if not _lobby.is_empty() and lobby.get("id") == _lobby.id:
