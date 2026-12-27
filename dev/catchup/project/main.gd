@@ -282,6 +282,38 @@ func _ready() -> void:
 	Lobby.i.lobby = 7
 	await _wait()
 	_check("another lobby closes it", not is_instance_valid(window._miss))
+	# A lobby that was only chosen in the list of modded lobbies.
+	Lobby.i.lobby = 0
+	await _wait()
+	window.aim(109775241234567899, ["late"])
+	await _wait()
+	_check("the manager hears which lobby was chosen", _got("here.json").aim == "109775241234567899" and _got("here.json").lobby == "" and _got("here.json").other_files == ["late"])
+	_check("the mods for it are handed over", window.ask_for([HOST[0], HOST[2]], "Snow night", 2) == "" and "Snow night" in _got("wanted.json").text and "And 2 more" in _got("wanted.json").text)
+	_check("not taken yet", not window.is_taken())
+	_put("opened.json", {"number": _got("wanted.json").number})
+	_check("then the manager has it", window.is_taken())
+	Lobby.i.lobby = 7
+	await _wait()
+	_check("in another lobby the chosen one doesn't count", not _got("here.json").has("aim"))
+	Lobby.i.lobby = 0
+	window.aim(0)
+	await _wait()
+	_check("nor once the page is closed", not _got("here.json").has("aim"))
+	var tries: int = Lobby.i.asked.size()
+	_put("back.json", {"number": 1010, "lobby": "109775241234567899", "seat": "", "join": true})
+	await _wait()
+	_check("after a restart for it, the game is asked to join once", Lobby.i.asked.slice(tries) == [109775241234567899])
+	await _wait()
+	_check("and only once", Lobby.i.asked.size() == tries + 1)
+	Lobby.i._pending = 0
+	Lobby.i.status = "No room left."
+	await _wait()
+	_check("the player hears if that didn't work", is_instance_valid(window._miss) and "aren't in the lobby yet" in _texts(window._miss))
+	Lobby.i.lobby = 109775241234567899
+	await _wait()
+	_check("in after all", not is_instance_valid(window._miss))
+	Lobby.i.lobby = 0
+	await _wait()
 	var kept = Lobby.i
 	Lobby.i = null
 	_put("back.json", {"number": 1004, "lobby": "109775241234567890", "seat": ""})

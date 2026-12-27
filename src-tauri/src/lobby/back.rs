@@ -93,6 +93,8 @@ pub struct Where {
     other_files: Vec<String>,
     /// The running game is in a lobby whose match hasn't begun.
     open: bool,
+    /// The player has only chosen that lobby from the list and isn't in it yet.
+    chosen: bool,
     /// Nobody else is in that lobby.
     alone: bool,
     /// Somebody who is restarting and means to come back to it, or nothing.
@@ -113,6 +115,8 @@ struct Way {
     was: String,
     /// The lobby may still be there.
     open: bool,
+    /// The player has never been in it.
+    first: bool,
     own: bool,
     /// Steam updated the game meanwhile.
     updated: bool,
@@ -143,7 +147,9 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
     let seen = Seen::of(&game);
     let (mut ways, file) = left.ways(&app)?;
     let running = seen.running || seen.guarded;
-    let lobby = seen.here.as_ref().filter(|p| running && !p.begun);
+    let chosen = catchup::aim(&game).filter(|_| seen.here.is_none());
+    let lobby = seen.here.as_ref().or(chosen.as_ref());
+    let lobby = lobby.filter(|p| running && !p.begun);
     let lobby = lobby.map(|p| (p.people == 1, p.own, p.clone()));
     let last = ways.back.clone();
     if seen.running {
@@ -175,6 +181,7 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
                 mods: mods.map(|m| m.into_iter().map(wanted).collect()),
                 was: was.map_or(String::new(), |_| back.was.clone()),
                 open: back.open(),
+                first: back.first_time(),
                 own: back.own,
                 updated: back.updated(&game),
             }
@@ -189,6 +196,7 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
             vec![]
         },
         open: lobby.is_some(),
+        chosen: lobby.is_some() && chosen.is_some(),
         alone: lobby.as_ref().is_some_and(|l| l.0),
         away: lobby.as_ref().map_or(String::new(), |l| l.2.away.clone()),
         own: lobby.as_ref().is_some_and(|l| l.1),
@@ -254,7 +262,10 @@ pub fn lobby_return(
             back.send(&game, now());
         } else {
             back.send(&game, now());
-            crate::open_link(link)?;
+            // The helper joins a lobby that the player has only chosen, so Steam has nothing to do.
+            if !back.first_time() {
+                crate::open_link(link)?;
+            }
         }
         ways.keep(Some(back), &file);
         return Ok(LeftOut::default());
