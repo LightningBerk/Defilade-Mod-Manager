@@ -1,7 +1,8 @@
 # What a modded lobby says about its mods
 
 For people who work on this. **In development and in no release** (feature `lobby-mods`). Tried outside the game only, never with
-the real Steam (December 2026). The code is `crates/dmm-core/lobby/modded/told.gd`, its tests `dev/modded/project/try_told.gd` and `try_told_lobby.gd`.
+the real Steam (December 2026). The code is `crates/dmm-core/lobby/modded/told.gd`, its tests `dev/modded/project/try_told.gd`, `try_told_lobby.gd`,
+`try_changes.gd` (joining while mods change on both sides) and `try_evening.gd` (one lobby over many matches).
 
 Somebody who looks for a lobby isn't in it yet. Steam gives them the lobby's own data and nothing that lies beside its players, so the
 mods have to be there. Only the lobby's owner can write it. After joining, what counts is the list beside each player and everybody's

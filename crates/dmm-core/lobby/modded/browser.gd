@@ -13,7 +13,7 @@ const NARROW := 1180.0               # a page less wide than this gives that par
 const ROW_H := 52.0
 const NAMED := 2                     # mods named in a line of the list
 const PICTURE := 112.0               # side of the map's picture
-const AT_ONCE := 14                  # so many new lines in a frame, about as many as can be seen
+const BUILDING := 4000               # so many microseconds in a frame go into lines, or the picture would stop for a moment
 const KEEP_FILE := "user://dmm_modded_list.json"
 const MOST_KEPT := 4096
 # Widths of the columns that don't grow.
@@ -315,17 +315,17 @@ func _fill(anew := false) -> void:
 	_hub.window.redraw_foot()
 
 
-# Building a hundred lines at once would stop the picture for a moment, so what is further down follows in the next frames.
+# What doesn't fit into this frame follows in the next ones, so the list fills from the top.
 func _put_lines() -> void:
 	_due = false
-	var made := 0
+	var from := Time.get_ticks_usec()
 	for i in _shown.size():
 		var r: Dictionary = _shown[i]
 		if not _lines.has(r.id):
-			if made == AT_ONCE:
+			# The first one is there at once, because it may be chosen by itself.
+			if i > 0 and Time.get_ticks_usec() - from > BUILDING:
 				_due = true
 				return
-			made += 1
 			_lines[r.id] = _new_line(r.id)
 			_list.add_child(_lines[r.id])
 		var line: Button = _lines[r.id]
@@ -468,7 +468,9 @@ func _write_line(line: Button, r: Dictionary) -> void:
 func _write(line: Button, cell: String, upper: String, lower: String, colour: Color) -> void:
 	var box := line.get_node("Cells/" + cell)
 	box.get_node("Upper").text = upper
-	box.get_node("Upper").add_theme_color_override("font_color", colour)
+	# Setting a colour lays the words out anew, also if it is the same one.
+	if box.get_node("Upper").get_theme_color("font_color") != colour:
+		box.get_node("Upper").add_theme_color_override("font_color", colour)
 	box.get_node("Lower").text = lower
 	box.get_node("Lower").visible = lower != ""
 
