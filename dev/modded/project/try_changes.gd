@@ -42,8 +42,17 @@ func shows(text: String, seconds := 2.0) -> bool:
 	return await t.until(func(): return text.to_lower() in t.words().to_lower(), seconds)
 
 
-func gone(text: String, seconds := 2.0) -> bool:
-	return await t.until(func(): return not text.to_lower() in t.words().to_lower(), seconds)
+## What the room's Mods tab lists. The chat and the line above the seats name mods, too, also those that were turned off.
+func in_tab() -> String:
+	return t.text_of(t.hub.window.page_of("room")._panels.mods_view)
+
+
+func lists(text: String) -> bool:
+	return await t.until(func(): return text in in_tab(), 2.0)
+
+
+func lists_no(text: String) -> bool:
+	return await t.until(func(): return in_tab() != "" and not text in in_tab(), 2.0)
 
 
 func row() -> String:
@@ -118,12 +127,12 @@ func tab_says(text: String) -> bool:
 func _in_the_room() -> void:
 	t.ok("room: it counts what the host has now, not what the list said", await tab_says("Mods (1 to sort out)"), tab())
 	await t.press("Mods")
-	t.ok("room: and names it", await shows("Tank Expansion Pack") and not "Warhammer" in t.words())
+	t.ok("room: and names it", await lists("Tank Expansion Pack") and await lists_no("Warhammer"))
 	i_have([1, 2, 4, 6])
 	t.ok("room: here now", await tab_says("Mods"), tab())
 	host_has([1, 6, 0, 3])
 	t.ok("room: the host turns on two more", await tab_says("Mods (2 to sort out)"), tab())
-	t.ok("room: the tab stays open and shows them", await shows("Foot Soldier"))
+	t.ok("room: the tab stays open and shows them", await lists("Foot Soldier"))
 	for one in t.usable():
 		if one is BaseButton and "Foot Soldier" in t.text_of(one):
 			await t.click(one)
@@ -135,7 +144,7 @@ func _in_the_room() -> void:
 	await t.shot("changes-3-room")
 	t.ok("room: Ready", await t.press("Ready") and await t.until(func(): return host.lobby.is_ready(t.me.number)))
 	host_has([1])
-	t.ok("room: the host turns them off again", await tab_says("Mods") and await gone("Foot Soldier"), tab())
+	t.ok("room: the host turns them off again", await tab_says("Mods") and await lists_no("Foot Soldier"), tab())
 	for n in 12:
 		host_has([[0, 3], [1, 6], [0, 1, 6, 3], []][n % 4])
 		i_have([[1], [0, 3], [1, 2, 4, 6], [0]][(n * 3) % 4])
@@ -153,11 +162,11 @@ func _new_host() -> void:
 	t.ok("new host: it's us", await t.until(func(): return t.hub.line.i_am_owner()))
 	var told := func() -> Array: return t.hub.told.read(func(key): return guest.link.lobby_data(id, key)).mods.map(func(m): return m.id)
 	t.ok("new host: the lobby names our mods", await t.until(func(): return told.call() == ["gore", "tank_pack"], 4.0), str(told.call()))
-	t.ok("new host: nothing left to sort out", await tab_says("Mods") and await gone("Warhammer"), tab())
+	t.ok("new host: nothing left to sort out", await tab_says("Mods") and await lists_no("Warhammer"), tab())
 	t.ok("new host: and no word of an old list", not "last host" in t.words())
 	i_have([1, 6, 4])
 	t.ok("new host: the others hear of a new mod", await t.until(func(): return told.call() == ["gore", "tank_pack", "bigger_squads"], 4.0), str(told.call()))
-	t.ok("new host: and we see it", await shows("Bigger Squads"))
+	t.ok("new host: and we see it", await lists("Bigger Squads"))
 	# Steam hands the lobby to Jun, who doesn't have the manager.
 	t.hub.line.leave()
 	await t.until(func(): return guest.lobby.i_am_owner())
