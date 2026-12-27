@@ -21,7 +21,8 @@ If you use the `.zip` version from Nexus Mods on Windows, delete that program af
 
 ## New since 0.6.0
 
-- **Change mods while you play.** Turn mods on, take them out and update them at Defilade's main menu, or in a lobby before the match starts, without a restart. This is new and has hardly been tried in the real game. If something looks odd, restart Defilade.
+- **Ready for Defilade v0.1.275** and DefiladeSE 1.3.2.
+- **Change mods while you play.** Turn mods on, take them out and update them at Defilade's main menu, or in a lobby before the match starts, without a restart. In the real game, 12 popular mods were turned on, taken out and updated this way, one at a time. It hasn't been tried in a match with other players yet. If something looks odd, restart Defilade.
 - **A closer look at mods before you add them.** The check follows a mod's scripts step by step, and warns about password windows and look-alike names.
 - **More to go on after a game.** The manager tells you when your mods were changed, or when program files turned up next to Defilade. It can stop a frozen game, and start again without your newest mods.
 - **Less work with many mods.** Select several at once, get everything a list needs from one window, and go back to a mod's earlier version.
