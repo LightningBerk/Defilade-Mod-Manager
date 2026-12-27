@@ -15,8 +15,8 @@ const STAMP := preload("res://scripts/core/build_stamp.gd")
 const GAMES := preload("res://scripts/core/lobby_games.gd")
 const SEATS: Array[String] = ["w1", "w2", "e1", "e2", "w3", "e3", "w4", "e4", "w5", "e5", "x1", "x2", "y1", "y2"]
 const MAX_MEMBERS := 4
-const CHAT_KEEP := 8
-const WHY_NOT := {2: "That game has closed.", 3: "That game is not taking players now.", 4: "That game is full.", 10: "You cannot join that game."}
+const KEPT_LINES := 8
+const NO_WAY_IN := {2: "Made-up Steam: that lobby is gone.", 3: "Made-up Steam: nobody is let in there.", 4: "Made-up Steam: no place left there.", 10: "Made-up Steam: that lobby is closed to you."}
 
 static var i = null
 var link: Node = null
@@ -38,7 +38,7 @@ var quick = null
 var hosting := {}
 var _pending := 0
 var _makes := 0
-var _wants := {}                             # who -> the seat they asked for last, so that each wish counts once
+var _wished := {}                             # who -> the seat they asked for last, so that each wish counts once
 var _wait := 0.0
 
 
@@ -48,12 +48,12 @@ func setup(with: Node) -> void:
 	for seat in SEATS:
 		seats[seat] = 0
 	link.lobby_created.connect(_on_created)
-	link.lobby_joined.connect(_on_joined)
-	link.lobby_chat_update.connect(_on_chat_update)
-	link.lobby_data_update.connect(_on_data_update)
+	link.lobby_joined.connect(_came_in)
+	link.lobby_chat_update.connect(_people_moved)
+	link.lobby_data_update.connect(_texts_moved)
 	link.lobby_message.connect(_on_message)
 	link.join_requested.connect(func(id: int, _friend: int) -> void: join(id))
-	link.persona_state_change.connect(func(_id: int, _what: int) -> void: _read_members())
+	link.persona_state_change.connect(func(_id: int, _what: int) -> void: _look_at_people())
 
 
 func on() -> bool:
@@ -79,7 +79,7 @@ func host(is_public := true) -> void:
 		return
 	public = is_public
 	_makes += 1
-	status = "Opening a lobby ..."
+	status = "Making up a lobby"
 	changed.emit()
 	link.create_lobby(is_public, MAX_MEMBERS)
 
@@ -90,7 +90,7 @@ func join(id: int) -> void:
 	if lobby != 0:
 		leave()
 	_pending = id
-	status = "Joining ..."
+	status = "On the way in"
 	changed.emit()
 	link.join_lobby(id)
 
@@ -99,7 +99,7 @@ func leave() -> void:
 	if lobby != 0:
 		link.leave_lobby(lobby)
 	_pending = 0
-	_clear()
+	_empty_all()
 	status = ""
 	changed.emit()
 
@@ -108,14 +108,10 @@ func _making() -> bool:
 	return _makes > 0
 
 
-func _quick_let_go() -> bool:
-	return true
-
-
 func _on_created(result: int, id: int) -> void:
 	_makes = maxi(_makes - 1, 0)
 	if result != 1:
-		status = "Steam could not open a lobby (%d)." % result
+		status = "No lobby came from the made-up Steam (answer %d)." % result
 		failed.emit(status)
 		changed.emit()
 		return
@@ -133,15 +129,15 @@ func _on_created(result: int, id: int) -> void:
 	_put("map", GAMES.first_front())
 	link.set_member_data(lobby, "want", "w1")
 	link.set_member_data(lobby, "ready", "1")
-	_read_members()
+	_look_at_people()
 	_share_seats()
 
 
-func _on_joined(id: int, _permissions: int, _locked: bool, response: int) -> void:
+func _came_in(id: int, _permissions: int, _locked: bool, response: int) -> void:
 	if response != 1:
 		if _pending == id:
 			_pending = 0
-			status = WHY_NOT.get(response, "Could not join that game. Try again.")
+			status = NO_WAY_IN.get(response, "Made-up Steam: getting in failed.")
 			failed.emit(status)
 			changed.emit()
 		return
@@ -154,13 +150,13 @@ func _on_joined(id: int, _permissions: int, _locked: bool, response: int) -> voi
 	lobby = id
 	status = ""
 	link.set_member_data(lobby, "ready", "0")
-	_read_lobby()
-	_read_members()
+	_look_at_texts()
+	_look_at_people()
 	if not _thrown_out():
 		changed.emit()
 
 
-func _clear() -> void:
+func _empty_all() -> void:
 	lobby = 0
 	owner_id = 0
 	host_id = 0
@@ -169,7 +165,7 @@ func _clear() -> void:
 	colours.clear()
 	lines.clear()
 	door = {}
-	_wants.clear()
+	_wished.clear()
 	for seat in SEATS:
 		seats[seat] = 0
 
@@ -177,7 +173,7 @@ func _clear() -> void:
 func _thrown_out() -> bool:
 	if i_am_owner() or not DOOR.kicked(self, link.my_id):
 		return false
-	var words := "The host removed you from %s's game." % name_of(owner_id)
+	var words := "%s has removed you." % name_of(owner_id)
 	leave()
 	status = words
 	failed.emit(words)
@@ -187,22 +183,22 @@ func _thrown_out() -> bool:
 
 # --- What Steam tells ----------------------------------------------------------------------------
 
-func _on_chat_update(id: int, _who: int, _maker: int, _how: int) -> void:
+func _people_moved(id: int, _who: int, _maker: int, _how: int) -> void:
 	if id == lobby and id != 0:
-		_read_lobby()
-		_read_members()
+		_look_at_texts()
+		_look_at_people()
 		_share_seats()
 		changed.emit()
 
 
-func _on_data_update(_success: int, id: int, _who: int) -> void:
+func _texts_moved(_success: int, id: int, _who: int) -> void:
 	if id != lobby or id == 0:
 		return
 	var was := state
-	_read_lobby()
+	_look_at_texts()
 	if _thrown_out():
 		return
-	_read_members()
+	_look_at_people()
 	_share_seats()
 	if not i_am_owner() and state != was and DOOR.lets_sit(self, link.my_id):
 		if state == "starting":
@@ -216,12 +212,12 @@ func _on_message(id: int, who: int, text: String, _kind: int) -> void:
 	if id != lobby or not DOOR.lets_sit(self, who):
 		return
 	lines.append([name_of(who), text.left(120)])
-	while lines.size() > CHAT_KEEP:
-		lines.pop_front()
+	if lines.size() > KEPT_LINES:
+		lines = lines.slice(-KEPT_LINES)
 	changed.emit()
 
 
-func _read_lobby() -> void:
+func _look_at_texts() -> void:
 	owner_id = link.owner_of(lobby)
 	state = _word("state") if _word("state") != "" else "open"
 	host_id = int(_word("host_id"))
@@ -232,7 +228,7 @@ func _read_lobby() -> void:
 			seats[part.get_slice(":", 0)] = int(part.get_slice(":", 1))
 
 
-func _read_members() -> void:
+func _look_at_people() -> void:
 	if lobby == 0:
 		return
 	var now := {}
@@ -258,10 +254,6 @@ func seats_now() -> Array[String]:
 	return GAMES.seats_of(self)
 
 
-func _arbitrate() -> void:
-	_share_seats()
-
-
 ## The owner's copy: everybody who is in gets the seat they asked for, or the first free one.
 func _share_seats() -> void:
 	if not i_am_owner():
@@ -276,8 +268,8 @@ func _share_seats() -> void:
 		if not DOOR.lets_sit(self, id):
 			continue
 		var want: String = members[id].want
-		if want != "" and _wants.get(id, "") != want:
-			_wants[id] = want
+		if want != "" and _wished.get(id, "") != want:
+			_wished[id] = want
 			if want in there and seats[want] == 0:
 				if seat_of(id) != "":
 					seats[seat_of(id)] = 0
@@ -330,15 +322,15 @@ func ai_seat(_seat: String) -> bool:
 
 func take_seat(seat: String) -> void:
 	if lobby != 0 and seat in seats_now() and seats[seat] == 0:
-		_wants.erase(link.my_id)
+		_wished.erase(link.my_id)
 		link.set_member_data(lobby, "want", seat)
-		_read_members()
+		_look_at_people()
 		_share_seats()
 
 
 func name_of(id: int) -> String:
 	var called: String = members.get(id, {}).get("name", "")
-	return called if called != "" else "a player"
+	return called if called != "" else "somebody"
 
 
 func is_ready(id: int) -> bool:
@@ -348,7 +340,7 @@ func is_ready(id: int) -> bool:
 func set_ready(yes: bool) -> void:
 	if lobby != 0:
 		link.set_member_data(lobby, "ready", "1" if yes else "0")
-		_read_members()
+		_look_at_people()
 
 
 func say(text: String) -> void:
@@ -420,14 +412,14 @@ func fit_members() -> void:
 
 func can_start() -> String:
 	if lobby == 0:
-		return "Not in a lobby."
+		return "There is no lobby yet."
 	if not i_am_owner():
-		return "Only the host starts the match."
+		return "Starting is up to the owner."
 	if my_seat() == "":
-		return "Take a seat first."
+		return "You have no seat yet."
 	for seat in SEATS:
 		if seats[seat] != 0 and not is_ready(seats[seat]):
-			return "Waiting for %s to be ready." % name_of(seats[seat])
+			return "%s has not said ready yet." % name_of(seats[seat])
 	return ""
 
 
