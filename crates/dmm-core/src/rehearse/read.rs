@@ -114,6 +114,10 @@ pub struct Class {
     pub classes: Vec<Rc<Class>>,
     /// The variables that all objects of the class share, constants among them.
     pub shared: Vec<Name>,
+    pub signals: Vec<Name>,
+    /// Variables that call a function when they are read or changed, and that function. `true`
+    /// for reading.
+    pub accessors: Vec<(Name, bool, Name)>,
     /// Lines nobody could make sense of.
     pub unread: Vec<usize>,
 }
@@ -529,7 +533,8 @@ impl Reader {
                 Ok(())
             }
             "signal" => {
-                self.name()?;
+                let name = self.name()?;
+                class.signals.push(name);
                 if self.eat("(") {
                     self.with(true, |r| {
                         while !r.eat(")") {
@@ -642,7 +647,9 @@ impl Reader {
                 self.at += 1;
                 // `: =` is the same as `:=`.
                 if !self.is("=") {
-                    self.kind_of()?;
+                    let line = self.line();
+                    let kind = self.kind_of()?;
+                    value = starts_as(&kind).map(|kind| Expr { line, kind });
                 }
             }
             if self.eat("=") {
@@ -679,8 +686,10 @@ impl Reader {
             if !matches!(&*which, "set" | "get") {
                 return Err(Lost);
             }
+            let reads = &*which == "get";
             if self.eat("=") {
-                self.name()?;
+                let func = self.name()?;
+                class.accessors.push((var.clone(), reads, func));
             } else {
                 let (mut params, mut rest) = (Vec::new(), false);
                 if self.eat("(") {
@@ -688,7 +697,8 @@ impl Reader {
                 }
                 self.want(":")?;
                 let body = self.block()?;
-                let name = format!("{var}.{which}").into();
+                let name: Name = format!("{var}.{which}").into();
+                class.accessors.push((var.clone(), reads, name.clone()));
                 class.funcs.push(Rc::new(Func {
                     name,
                     params,
@@ -707,11 +717,11 @@ impl Reader {
         }
     }
 
-    /// A type, which doesn't matter here.
-    fn kind_of(&mut self) -> Read<()> {
-        self.name()?;
+    /// The name of a type. Only what it starts as matters here.
+    fn kind_of(&mut self) -> Read<Name> {
+        let mut name = self.name()?;
         while self.eat(".") {
-            self.name()?;
+            name = self.name()?;
         }
         if self.eat("[") {
             self.with(true, |r| {
@@ -722,7 +732,7 @@ impl Reader {
                 r.want("]")
             })?;
         }
-        Ok(())
+        Ok(name)
     }
 
     fn function(&mut self, name: Name) -> Read<Func> {
@@ -748,7 +758,13 @@ impl Reader {
         let (mut out, mut rest) = (Vec::new(), false);
         while !self.eat(")") {
             rest = self.eat("...");
-            out.push(self.variable()?);
+            let start = self.at;
+            let (name, value) = self.variable()?;
+            // Without `=` it has no value of its own, whatever its type is.
+            let given = self.tokens[start..self.at]
+                .iter()
+                .any(|t| matches!(t.tok, Tok::Sign("=" | ":=")));
+            out.push((name, value.filter(|_| given)));
             if !self.eat(",") && !self.is(")") {
                 return Err(Lost);
             }
@@ -1199,6 +1215,20 @@ impl Reader {
         }
         Ok(out)
     }
+}
+
+/// What a variable of this type holds before anybody gives it a value. `None` for objects.
+fn starts_as(kind: &str) -> Option<Kind> {
+    Some(match kind {
+        "int" => Kind::Int(0),
+        "float" => Kind::Float(0.0),
+        "bool" => Kind::Bool(false),
+        "String" | "StringName" | "NodePath" => Kind::Text("".into()),
+        "Array" => Kind::Array(Vec::new()),
+        "Dictionary" => Kind::Dict(Vec::new()),
+        k if k.starts_with("Packed") && k.ends_with("Array") => Kind::Array(Vec::new()),
+        _ => return None,
+    })
 }
 
 /// `+=` and the like, but not `==`.
