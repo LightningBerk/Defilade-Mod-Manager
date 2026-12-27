@@ -4,6 +4,7 @@ extends RefCounted
 const DOOR := preload("res://scripts/core/lobby_door.gd")
 const EVIL := "[b]x[/b]\n\u202eevil [img]res://x.png[/img]"
 
+const WORLD := preload("res://world.gd")
 var t: Node
 
 
@@ -115,12 +116,26 @@ func _as_guest() -> void:
 	t.ok("and is ready", await t.until(func(): return host.lobby.is_ready(t.me.number)))
 	await t.press("Not ready")
 	t.ok("or not", await t.until(func(): return not host.lobby.is_ready(t.me.number)))
-	if _room()._words_now().values().any(func(w): return w != ""):      # once those panels are there
-		await t.press("Ready")
-		host.lobby.set_map_word("MADE UP SAND")
-		t.ok("what changes after that is said", await t.until(func(): return _room()._banner.visible, 12.0))
-		await t.press("All right")
-		t.ok("until it was read", not _room()._banner.visible)
+	await t.press("Ready")
+	host.lobby.set_map_word("MADE UP SAND")
+	t.ok("what changes after that is said", await t.until(func(): return _room()._banner.visible, 12.0))
+	await t.press("All right")
+	t.ok("until it was read", not _room()._banner.visible)
+	# The host's mods.
+	_host_mods(host, [1, 2])
+	await t.until(func(): return _room()._quiet_for > 3.0 or _room()._changed_for < 0.0, 12.0)
+	await _press_if_there("All right")
+	_host_mods(host, [1, 6])
+	var want := "Mods turned on: %s  ·  Mods turned off: %s" % [WORLD.mod(6).name, WORLD.mod(2).name]
+	t.ok("other mods of the host are said to whoever is ready", await t.until(func(): return want in _room()._banner_text.text and _room()._banner.visible, 12.0), _room()._banner_text.text)
+	t.ok("and in the chat", await t.until(func(): return WORLD.mod(6).name in _chat(), 12.0), _chat())
+	t.ok("who stays ready", host.lobby.is_ready(t.me.number))
+	await t.press("All right")
+	host.link.set_lobby_data(lobby.lobby, "mm_mods", "[[")
+	await t.wait(0.5)
+	t.ok("a list that can't be read isn't mods that went", not _room()._banner.visible, _room()._banner_text.text)
+	_host_mods(host, [1, 6])
+	await t.wait(0.3)
 	# The host moves this player, then goes: nobody may be back on the seat they once asked for.
 	host.lobby.seats.e2 = 0
 	host.lobby.seats.w2 = t.me.number
@@ -132,3 +147,14 @@ func _as_guest() -> void:
 	await t.wait(0.5)
 	t.ok("who sits where stays", lobby.my_seat() == "w2", lobby.my_seat())
 	t.ok("and can do what a host can", t.button("Rename") != null and t.button("Start") != null)
+
+
+func _host_mods(host: Node, which: Array) -> void:
+	var texts := WORLD.texts("", WORLD.mods(which))
+	for key in ["mm_mods", "mm_n"]:
+		host.link.set_lobby_data(host.lobby.lobby, key, texts[key])
+
+
+func _press_if_there(words: String) -> void:
+	if t.button(words) != null:
+		await t.press(words)
