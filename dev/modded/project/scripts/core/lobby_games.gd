@@ -7,15 +7,18 @@ const RTS := preload("res://scripts/modes/rts_lobby.gd")
 const CITY := preload("res://scripts/modes/infantry_mode.gd")
 const WAY := preload("res://scripts/ui/step_way.gd")
 const KEY_FRONT := "fmap"
+const KEY_SOON := "soon"
+const DEFEND := preload("res://scripts/modes/front_defend.gd")
+const LATER := "MADE UP LATER"              # a game that is only announced
 const MAP_DOOR := {"WORD": "MADE UP GENERATOR"}
 const GEN_AUTUMN := "MADE UP AUTUMN"
 const OTHER := "MADE UP HOLDOUT"             # a mode that ours don't know, with a row of its own
 
 static func games() -> Array[String]:
-	return [FRONTLINES, SKIRMISH, CITY.WORD, OTHER] as Array[String]
+	return [FRONTLINES, SKIRMISH, CITY.WORD, DEFEND.LOBBY_WORD, OTHER, LATER] as Array[String]
 
 static func soon_games() -> Array[String]:
-	return [] as Array[String]
+	return [LATER] as Array[String]
 
 static func soon(_lobby) -> String:
 	return ""
@@ -35,17 +38,29 @@ static func game_of(word: String) -> String:
 static func game(lobby) -> String:
 	return game_of(lobby.map_word())
 
+static func listed(map: String, kind: String) -> String:
+	return DEFEND.LOBBY_WORD if is_front_word(map) and kind == "defend" else game_of(map)
+
+static func shown(lobby) -> String:
+	return listed(lobby.map_word(), lobby.rts_data("fmode"))
+
+static func next_game(lobby) -> void:
+	var to: String = games()[posmod(games().find(shown(lobby)) + WAY.way, games().size())]
+	lobby.set_map_word(first_front() if to in [FRONTLINES, DEFEND.LOBBY_WORD] else to, true)
+	lobby.set_rts_data("fmode", "defend" if to == DEFEND.LOBBY_WORD else "")
+	_roll_first(lobby)
+
+static func step_front_mode(lobby) -> void:
+	lobby.set_rts_data("fmode", "" if lobby.rts_data("fmode") == "infantry" else "infantry")
+
 static func map_name(lobby) -> String:
 	return lobby.map_word().capitalize()
 
 static func seats_of(lobby) -> Array[String]:
-	var out: Array[String] = []
-	var each := clampi(int(lobby._word("slay").get_slice(",", 1)), 0, 5) if lobby.rts() else 2
-	for at in each if each > 0 else 2:
-		out.append("w%d" % (at + 1))
-	for at in each if each > 0 else 2:
-		out.append("e%d" % (at + 1))
-	return out
+	var lay := Vector2i(2, lobby.front_seats())
+	if lobby.rts():
+		lay = RTS.layout(lobby)
+	return RTS.PLACES.seats(lay.x, lay.y)
 
 # --- The map -------------------------------------------------------------------------------------
 

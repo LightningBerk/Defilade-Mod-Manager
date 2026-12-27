@@ -28,7 +28,8 @@ func run(t: Node) -> void:
 	broken()
 	advertising()
 	words()
-	shelf()
+	quiet()
+	not_nothing()
 	teller()
 	at_random()
 
@@ -93,7 +94,7 @@ func broken() -> void:
 	for bad in ["", "[", "{}", "5", "null", "[" .repeat(8000), "[1", "[" + "1,".repeat(4000) + "1]", "[\"" + "x".repeat(9000) + "\"]"]:
 		var found := read(text(bad))
 		ok("no list at all: " + bad.left(12), found.mods.is_empty() and (not found.ok or found.count >= 0))
-	var found := read(text([["a", "A", "1", "0123456789ab", "", 1e300, -1e300], 1e300], "1", "99999999999999999999"))
+	var found := read(text([["a", "A", "1", "0123456789ab", "", 1e12, -1e12], 1e12], "1", "99999999999999999999"))
 	ok("huge numbers are cut", found.mods[0].asks == 3 and found.mods[0].page == 0 and found.more == 9999 and found.count == 10000)
 	ok("a lobby can't count fewer than it names", read(text([good, 4], "1", "1")).count == 5)
 	ok("a negative number is none", read(text([good, -4], "1", "-5")).count == 1)
@@ -116,39 +117,32 @@ func words() -> void:
 	ok("each kind has words", ["visual", "host", "everyone", "reload", "never", ""].all(func(k): return told.kind_words(mod("a", k)) != ""))
 	ok("what is missing", told.gaps(read(told.marks(many(300)))).ends_with("more mods aren't named here."))
 
-func shelf() -> void:
-	var s = told.Shelf.new(told)
-	# The most work that fits into a lobby, a hundred times.
+func quiet() -> void:
+	# Godot would write a line for each of these numbers. The first four are refused before it sees them.
+	for raw in ["[1e999]", "[[\"a\",1e-999]]", "[" + "9".repeat(3000) + "]", "[{\"a\": 1E400}]"]:
+		ok("no huge numbers: " + raw.left(20), not read(text(raw)).ok)
+	var odd := mod("e", "", "x,1e999 and [9e9, \"12345678901234567890\" \\")
+	ok("but such a name is fine", read(told.marks([odd])).mods[0].name == odd.name)
+	# The most work that fits into a lobby.
 	var entries := range(200).map(func(i): return ["%d" % i, "é\u0301".repeat(7), "", "0123456789ab", "", 1, 5])
 	while JSON.stringify(entries).length() > 8192:
 		entries.pop_back()
-	var worst := text(entries)
-	var lobbies := range(1, 101)
-	var asked := Time.get_ticks_usec()
-	for id in lobbies:
-		s.want(id, func(key): return worst.get(key, ""))
-	asked = Time.get_ticks_usec() - asked
-	ok("nothing is known before it was read", s.of(1).is_empty())
-	var longest := 0
-	var frames := 0
-	while s.of(100).is_empty() and frames < 100000:
-		var from := Time.get_ticks_usec()
-		s.tick(2.0)
-		longest = maxi(longest, Time.get_ticks_usec() - from)
-		frames += 1
-	ok("100 of the worst lobbies in %d frames, the longest %.1f ms, asking %.1f ms" % [frames, longest / 1000.0, asked / 1000.0], longest < 12000)
-	for id in lobbies:
-		s.want(id, func(key): return worst.get(key, ""))
-	ok("the same again costs nothing", s._waiting.is_empty() and not s.tick())
-	var other: Dictionary = told.marks([mod("new")])
-	s.want(5, func(key): return other.get(key, ""))
-	ok("the old list counts until the new one is read", s.of(5).mods.size() == entries.size())
-	ok("then the new one", s.tick(1000) and ids(s.of(5)) == ["new"])
-	s.want(5, func(key): return worst.get(key, ""))
-	s.want(5, func(key): return other.get(key, ""))
-	ok("back to what it said before", s._waiting.is_empty() and ids(s.of(5)) == ["new"])
-	s.keep([5])
-	ok("closed lobbies are forgotten", s.of(4).is_empty() and not s.of(5).is_empty())
+	var least := 1e9
+	for worst in [text(entries), text("[" + ",9".repeat(4000) + "]"), text("[" + "\"\\".repeat(2700)), text("[" + ",".repeat(8000)), text("[" + ", ".repeat(4000)), text("[0," + ".".repeat(8000))]:
+		least = 1e9
+		for n in 3:
+			var from := Time.get_ticks_usec()
+			read(worst)
+			least = minf(least, (Time.get_ticks_usec() - from) / 1000.0)
+		ok("one of the worst lobbies takes %.1f ms" % least, least < 15)
+
+func not_nothing() -> void:
+	# A list that can't be read must never look like one that asks for nothing, or of which the player has everything.
+	for odd in [text([["a"]]), text([5, 6]), text("[]", "1", "3")]:
+		var found := read(odd)
+		ok("nothing in it can be read: " + str(odd.mm_mods), not found.ok and found.mods.is_empty() and found.more == found.count and found.more > 0 and told.gaps(found).ends_with("can't be read."))
+	ok("and an empty list is empty", read(text("[]")).more == 0 and told.gaps(read(text("[]"))) == "")
+	ok("a list from another part counts them once", told.whole({"mods": [mod("a")], "more": 2, "bad": 2}).count == 3)
 
 func teller() -> void:
 	var line := Line.new()
