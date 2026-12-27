@@ -876,6 +876,10 @@ func answer_of(id: int) -> Variant:
 		return _said(_mine)
 	match _way(id):
 		"popup":
+			# Whoever leaves can be without any text a moment before they are gone from the lobby. Until the next look
+			# that takes nothing back, or everybody's mods would go off for a frame.
+			if line.mark_of(id, HAS) == "":
+				return _said(_people[id].get("said", []))
 			return _read_answer(id, line.mark_of(id, SAID))
 		"chat":
 			if _asker == line.me():

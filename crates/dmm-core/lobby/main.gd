@@ -595,7 +595,11 @@ func _marks_of(id: int) -> Array:
 
 # Asked while the answers are being read, so a yes that was just taken back must not count for a moment longer.
 func _still_fits(id: int) -> bool:
-	return _fit.has(id) and _fit[id] == _marks_of(id)
+	if not _fit.has(id):
+		return false
+	var now := _marks_of(id)
+	# Somebody who leaves has no texts any more, a moment before they are gone from the lobby. That takes nothing back.
+	return now == _fit[id] or now == ["", "", ""]
 
 func _fits(id: int) -> bool:
 	var consent = _asking.consent
