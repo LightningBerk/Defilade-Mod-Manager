@@ -108,6 +108,7 @@ var _broken := ""
 var _asking: Node
 # Its "Get missing mods".
 var _catchup: Node
+var _modded: Node                    # Modded Multiplayer, its own menu and list of lobbies (modded/hub.gd)
 # In the battle's process: what its window said last.
 var _word := {}
 var _word_file := ""
@@ -199,6 +200,11 @@ func _mod_init(api) -> void:
 		_part_sign = _api.load_script("part_sign.gd").new()
 		add_child(_part_sign)
 		_tell_mods()
+		if DisplayServer.get_name() != "headless":
+			_modded = _api.load_script("modded_hub.gd").new()
+			_modded.setup(_api, self)
+			add_child(_modded)
+			_modded.set_mods(_asking.consent.my_mods(), _asking.consent.loader)
 	_write_state()
 
 func _exit_tree() -> void:
@@ -211,6 +217,12 @@ func _mod_unload() -> void:
 	if _se.has_signal("mods_changed") and _se.is_connected("mods_changed", _look_at_list):
 		_se.disconnect("mods_changed", _look_at_list)
 	# While the game closes, we are out of the tree already, and what is below us goes with us.
+	# It keeps nothing. The next one finds the lobby by its label.
+	if _modded != null and is_inside_tree():
+		_modded.let_go()
+		remove_child(_modded)
+		_modded.queue_free()
+	_modded = null
 	if _asking != null and is_inside_tree():
 		var off = _se.config.get("disabled_mods") if _se.get("config") is Dictionary else null
 		if off is Array and KEEP in off:
@@ -694,6 +706,8 @@ func _tell_mods() -> void:
 	_asked = _parts.with(_mods, _asked) if _parts != null else _mods
 	if _asking != null:
 		_asking.set_mods(_asked.keys().map(func(id): return _asked[id].merged({"id": id, "asks": asks_for_all(id, _asked[id], [])}, true)))
+	if _modded != null:
+		_modded.set_mods(_asking.consent.my_mods(), _asking.consent.loader)
 
 # The player can want a part of a mod or not at any time, and another PC can become the host.
 func _look_at_parts() -> void:
