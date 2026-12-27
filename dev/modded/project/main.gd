@@ -90,6 +90,7 @@ func normal() -> Dictionary:
 
 
 func _page() -> void:
+	await until(func(): return button("Modded multiplayer") != null)      # our window takes its font from there
 	var states = STATES.new()
 	states.main = self
 	var page: String = args.get("page", "browser")
