@@ -8,6 +8,7 @@ extends RefCounted
 
 signal changed                       # anything here may be different now
 signal keep(answers: Dictionary)      # what `take_up` wants back if the game goes and comes back. {}: nothing
+signal noted(text: String)            # for the log, without names or numbers
 signal asks_in_chat(code: String)    # on the asker: another question for people without the companion
 
 const RULES := "2"
@@ -224,6 +225,15 @@ func asks_me() -> bool:
 	return question != "" and line.phase() == "open" and _people.has(line.owner()) and not _waits_for_unknown() and (mine() == null or no_was_for_more()) and is_calm() and can_agree()
 
 
+## Whether this player opened the lobby and everything in the question is on here with the same files, and they
+## haven't said no to anything in this lobby.
+func only_mine() -> bool:
+	if question == "" or line.owner() != line.me() or _mine.any(func(a): return not a.said):
+		return false
+	var here := _mods.map(func(m): return _key(m))
+	return _known[question].mods.keys().all(func(k): return k in here)
+
+
 ## Whether this player said no when there were more mods than now. That no still counts, but it may
 ## have been about the one that is gone, so they get to see the question once more.
 func no_was_for_more() -> bool:
@@ -436,7 +446,7 @@ static func _version(text: String) -> Array:
 func people() -> Array:
 	var out := []
 	for id in _owner_first():
-		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "more": _more(id), "why": _why_unreadable(id)})
+		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "words": _people[id].get("words", ""), "asked": was_asked(id) != "", "more": _more(id), "why": _why_unreadable(id)})
 	return out
 
 
@@ -521,8 +531,10 @@ func _find_all() -> Array:
 	return out.values()
 
 
-## `said`: "yes", "no", or "" to take it back. `code`: the question it was an answer to.
-func heard_in_chat(id: int, said: String, code: String) -> void:
+## `words`: what they wrote, for this player to see. `said`: "yes", "no", or "" to take it back. `code`: the question it was an answer to.
+func heard_in_chat(id: int, said: String, code: String, words := "") -> void:
+	if _people.has(id):
+		_people[id].words = plain(words, 24)
 	if said == "":
 		_chat.erase(id)
 	elif said in ["yes", "no"] and _known.has(code) and _people.has(id):
@@ -573,6 +585,7 @@ func _take_over() -> void:
 			_remember(_chat.get_or_add(id, []), false, code, {})
 		elif "%d=y" % id in list:
 			_remember(_chat.get_or_add(id, []), true, code, {})
+			noted.emit("A yes from chat was taken over from the player who asked before.")
 		if ["y", "n", "a"].any(func(what: String) -> bool: return "%d=%s" % [id, what] in list):
 			_asked_there[id] = code
 

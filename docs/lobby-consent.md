@@ -13,7 +13,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   says that an answer doesn't change them.
   Nobody is asked either while the match is set to run on the PC of somebody without the companion, because then nothing can be
   on. The pop-up and its small button say so, and how to change it. Earlier answers hold again after that.
-- **A yes** is a press on Agree in the pop-up, or a yes in chat. Nothing else is: closing the pop-up, pressing Ready,
+- **A yes** is a press on Agree in the pop-up, or a yes in chat, and whoever opened the lobby has said yes to a question that is only about
+  mods that are on at their own PC. They can take it back with the small button. Nothing else is: closing the pop-up, pressing Ready,
   taking a seat, having agreed yesterday or having the manager isn't one.
 - **A no** leaves the mods off. Everybody can still play, and the pop-up has a calm line for it, no reproach.
 - **No answer** is never a yes. There is no time limit, the host can start whenever they like, and then the mods stay off.
@@ -102,7 +103,12 @@ player mods stay off.
 - For a front that is defended, the game's lobby page has no chat. Then nothing is written, and the pop-up says why somebody
   can't be asked. If that can't be told, the chat is taken to be there.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
-  chat box on their own PC, but only if they come from the asker.
+  chat box on their own PC, but only if they come from the asker. The asker goes on seeing them: when they were hidden there
+  too, it looked to the host as if nobody had been asked (first evening with a real player, 27 December 2026).
+- A "Y" or a line that names the mods counts whenever it comes. A plain "yes" counts within 45 seconds of a line of ours, and
+  "ok", "sure" and the like only after we have asked back, because people also say that to each other.
+- The pop-up shows the asker what somebody wrote as their answer. DefiladeSE's log says when the question was in the chat and what kind
+  of line each yes was, without names, numbers or the words themselves.
 
 What is known about each mod comes from the manager, in `lobby.json`: at Play for everything in `mods`, and again whenever the
 manager's window looks and something there has changed. `scripts` in it says which files it is about. `main.gd` compares that

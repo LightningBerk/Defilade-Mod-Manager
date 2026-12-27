@@ -11,6 +11,7 @@ extends RefCounted
 
 signal say(text: String)                           # one line for the lobby's chat, at most LONGEST letters
 signal answered(id: int, said: String, code: String)      # "yes" or "no", and the question that was answered
+signal noted(text: String)                         # for the log, without names, numbers or what people wrote
 signal asked(ids: Array, code: String)            # they have the whole question in front of them now
 
 const TAG := "[Mods]"
@@ -29,7 +30,8 @@ const MOST_PAST := 50
 const REMIND := 60.0
 const REMIND_SOONEST := 20.0        # the lobby's page shows the last 8 lines. Once ours have gone, it's said earlier
 const OUT_OF_SIGHT := 6
-const TOO_SOON := 1.0               # nobody reads that fast, so it was meant for an older question
+const TOO_SOON := 2.5               # nobody reads and types that fast, so it was meant for something else
+const FRESH := 45.0                 # so long after a line of ours a "yes" is taken as the answer to it. Later we ask back
 const EARLY := 60.0                 # so long an answer waits for the question that it came before
 const CONFIRM_GAP := 5.0
 const ASKS_AGAIN := 15.0            # a second "y" so long after we confirmed the first asks whether it counts
@@ -50,6 +52,7 @@ const NEWS_GAP := 15.0
 const NEWS_AFTER := 3.0
 const NAME_LONGEST := 16
 const MOD_LONGEST := 24
+const WORDS_LONGEST := 24
 ## In place of the usual line, for a part of a mod that lets its host do more than the name tells.
 const TELLS := {
 	"scenario_box/gods_eye": [" With Gods Eye View the host sees the whole map and can add, move and remove units on every side.",
@@ -71,6 +74,8 @@ const NO := "nyet,nahi,không,ไม่,ไม่เอา,ไม่ครับ
 	+ "不,不是,不要,不行,不可以,不用,不想,不要了,不用了,不了,不用了谢谢,不用谢谢,不要mod,不要模组,結構です,不同意,我不同意,拒绝,我拒绝,いいえ,いや,だめ,ダメ,嫌,嫌だ,同意しません,아니,아니요,아니오,ㄴ,싫어,싫어요,안돼,안돼요"
 const NOT := "not,dont,cant,wont,cannot,doesnt,wouldnt,didnt,nicht,pas"
 const NO_AS_NOT := ["не", "ні", "nie", "não", "nao", "non", "ne"]
+# What people also say to each other all the time. Alone it counts only once we have asked back.
+const CASUAL := "ok,okay,okey,okej,k,sure,fine,ок,окей,ага,vale,tamam,好,好的,可以,うん,응,ㅇ,ㅇㅋ"
 const FILLER := "please,pls,plz,thanks,thank,you,thx,ty,man,bro,mate,dude,sir,guys,to,the,mod,mods,modded,with,me,by,i,im,am,do,it,its,is,thats,that,for,of" \
 	+ ",would,id,ill,like,love,want,really,rather,these,those,this,them,all,any,use,have,give,my,can,may,are,very,much,się,sie,danke,bitte,merci,gracias,obrigado,grazie,dzięki,спасибо" \
 	+ ",a,an,lol,haha,hell,fuck,fucking,damn,boss,will,just,ich,will,möchte,yo,quiero,je,veux,eu,quero,chcę,chce,хочу,надо,я"
@@ -240,7 +245,7 @@ func people(list: Array) -> void:
 			_people[id].name = shown
 			continue
 		_people_at = _now
-		_people[id] = {"name": shown, "came": _now, "past": [], "wants": false, "code": "", "asked_at": 0.0, "saw": [], "battle": false, "said": "", "since": 0, "reminded": false,
+		_people[id] = {"name": shown, "came": _now, "past": [], "wants": false, "code": "", "asked_at": 0.0, "saw": [], "battle": false, "said": "", "since": 0, "reminded": false, "reminded_at": -FRESH, "words": "",
 			"confirm": false, "confirms": 0, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hint_at": 0.0, "hinted_at": -HINT_GAP,
 			"part": false, "help": false, "helps": 0, "helped_at": -HELP_GAP, "early": {}, "half": false, "lang": "", "fewer": 0}
 	for id in _people.keys():
@@ -277,6 +282,7 @@ func heard(id: int, text: String) -> void:
 	if not _people.has(id):
 		return
 	var p: Dictionary = _people[id]
+	p.words = clean(text, WORDS_LONGEST)
 	if line.says in ["", "what"] and _asks_about_one(text):
 		line.says = "help"
 	if ENOUGH.has(clean(text, LONGEST).to_lower().rstrip(".!")) and p.said == "" and p.code != "":
@@ -333,6 +339,11 @@ func missed(id: int, text: String) -> void:
 		_people[id].reminded = false
 
 
+## What they wrote last, for the pop-up of whoever asks. While an answer is handed out, it is that answer.
+func words(id: int) -> String:
+	return _people[id].words if _people.has(id) else ""
+
+
 func _weigh(id: int, line: Dictionary, alone: bool) -> void:
 	var p: Dictionary = _people[id]
 	match line.says:
@@ -344,7 +355,12 @@ func _weigh(id: int, line: Dictionary, alone: bool) -> void:
 			if line.two_ways != "" and p.hinted_at < p.asked_at and (p.lang == "" or p.lang != TWO_WAYS[line.two_ways]):
 				_hint(id)
 				return
-			if _now - p.asked_at >= TOO_SOON and (line.sure or alone):
+			# Whoever didn't notice the question, as on another page, may say "ok" to somebody they talk to.
+			var asked_back: bool = p.hinted_at >= p.asked_at
+			var fresh: bool = _now - maxf(maxf(p.asked_at, p.hinted_at), maxf(p.reminded_at, maxf(p.confirmed_at, p.helped_at))) <= FRESH
+			if _now - p.asked_at >= TOO_SOON and (line.sure or (alone and fresh and (asked_back or not line.casual))):
+				noted.emit("An answer in chat counted as yes: %s." % ("it named the mods or was a clear answer to the question" if line.sure
+					else "a yes after we had asked back" if asked_back else "a plain yes soon after the question"))
 				_take(id, "yes")
 			else:
 				_hint(id)
@@ -421,6 +437,7 @@ func _take_early() -> void:
 func _give_up() -> void:
 	_late = _sent
 	_sent = {}
+	noted.emit("Steam didn't bring back a line for the chat.")
 	_late.rest = _out.filter(func(o: Dictionary) -> bool: return o.kind in ["ask", "asked"])
 	_out = _out.filter(func(o: Dictionary) -> bool: return not o.kind in ["ask", "asked"])
 	_lost += 1
@@ -516,6 +533,7 @@ func _plan() -> void:
 	if not silent.is_empty():
 		for id in silent:
 			_people[id].reminded = true
+			_people[id].reminded_at = _now
 		_in_words("remind", silent, ": would you like to consent to the mods (%s)? Type [Y] or [N].")
 
 
@@ -712,6 +730,7 @@ func _arrived() -> void:
 		elif early.half:
 			_hint(id, HINT_LATER)
 	if o.kind == "asked":
+		noted.emit("The question about mods is in the chat, for %d." % o.ids.size())
 		asked.emit(o.ids, o.code)
 
 
@@ -784,7 +803,7 @@ static func is_ours(text: String) -> bool:
 ## about the mods, "what" for a short question that may be about ours, and "" for everything else.
 static func read(text: String) -> Dictionary:
 	if _words.is_empty():
-		var lists := {"yes": YES, "no": NO, "not": NOT, "filler": FILLER, "soft": SOFT, "sure": SURE, "about": ABOUT, "perhaps": PERHAPS, "what": WHAT, "approves": APPROVES, "still_no": STILL_NO, "polite": POLITE}
+		var lists := {"yes": YES, "no": NO, "not": NOT, "filler": FILLER, "soft": SOFT, "sure": SURE, "about": ABOUT, "perhaps": PERHAPS, "what": WHAT, "approves": APPROVES, "still_no": STILL_NO, "polite": POLITE, "casual": CASUAL}
 		for lang in LANGUAGES:
 			lists[lang] = LANGUAGES[lang][0]
 		for part in lists:
@@ -793,7 +812,7 @@ static func read(text: String) -> Dictionary:
 				all[_short(w)] = true
 			_words[part] = all
 	if text.length() > LONGEST:
-		return {"says": "", "sure": false, "lang": "", "letter": false, "two_ways": "", "about": false}
+		return {"says": "", "sure": false, "lang": "", "letter": false, "two_ways": "", "about": false, "casual": false}
 	var plain := clean(_narrow(text).to_lower(), LONGEST)
 	for m in "'’`´":
 		plain = plain.replace(m, "")
@@ -807,7 +826,7 @@ static func read(text: String) -> Dictionary:
 	for m in MARKS:
 		plain = plain.replace(m, " ")
 	var words := Array(plain.split(" ", false)).filter(func(w: String) -> bool: return not _is_laughter(w)).map(func(w: String) -> String: return w if w in AGAINST else _short(w))
-	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain), "letter": not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w)), "two_ways": "", "about": words.any(func(w: String) -> bool: return _words.about.has(w))}
+	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain), "letter": not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w)), "two_ways": "", "about": words.any(func(w: String) -> bool: return _words.about.has(w)), "casual": false}
 	var easy := whole.replace(",", "")
 	if LOST.has(easy):
 		out.says = "help"
@@ -820,6 +839,7 @@ static func read(text: String) -> Dictionary:
 			if TWO_WAYS.has(w):
 				out.two_ways = w
 	out.sure = out.sure and out.says == "yes"
+	out.casual = out.says == "yes" and not out.sure and words.all(func(w: String) -> bool: return not _words.yes.has(w) or _words.casual.has(w))
 	return out
 
 
