@@ -126,7 +126,7 @@ func shelf() -> void:
 	var lobbies := range(1, 101)
 	var asked := Time.get_ticks_usec()
 	for id in lobbies:
-		s.want(id, func(key): return worst[key])
+		s.want(id, func(key): return worst.get(key, ""))
 	asked = Time.get_ticks_usec() - asked
 	ok("nothing is known before it was read", s.of(1).is_empty())
 	var longest := 0
@@ -138,14 +138,14 @@ func shelf() -> void:
 		frames += 1
 	ok("100 of the worst lobbies in %d frames, the longest %.1f ms, asking %.1f ms" % [frames, longest / 1000.0, asked / 1000.0], longest < 12000)
 	for id in lobbies:
-		s.want(id, func(key): return worst[key])
+		s.want(id, func(key): return worst.get(key, ""))
 	ok("the same again costs nothing", s._waiting.is_empty() and not s.tick())
 	var other: Dictionary = told.marks([mod("new")])
-	s.want(5, func(key): return other[key])
+	s.want(5, func(key): return other.get(key, ""))
 	ok("the old list counts until the new one is read", s.of(5).mods.size() == entries.size())
 	ok("then the new one", s.tick(1000) and ids(s.of(5)) == ["new"])
-	s.want(5, func(key): return worst[key])
-	s.want(5, func(key): return other[key])
+	s.want(5, func(key): return worst.get(key, ""))
+	s.want(5, func(key): return other.get(key, ""))
 	ok("back to what it said before", s._waiting.is_empty() and ids(s.of(5)) == ["new"])
 	s.keep([5])
 	ok("closed lobbies are forgotten", s.of(4).is_empty() and not s.of(5).is_empty())
@@ -157,7 +157,7 @@ func teller() -> void:
 	ok("nothing to say yet", line.writes == 0)
 	t.set_mods([mod("a")], "1.3.2")
 	t.tick(1.0, line)
-	ok("a new lobby says it at once", line.steam == told.marks([mod("a")], "1.3.2"))
+	ok("a new lobby says it at once", line.steam == told.marks([mod("a")], "1.3.2", 1))
 	var before := line.writes
 	for n in 100:
 		t.set_mods([mod("a")], "1.3.2")
@@ -190,7 +190,7 @@ func teller() -> void:
 	t.set_mods([mod("a")])
 	for n in 40:
 		t.tick(100.0 + n * 0.1, line)
-	ok("a slow Steam isn't asked over and over", line.writes == 3)
+	ok("a slow Steam isn't asked over and over", line.writes == 4)
 	line.late = false
 	line.steam.erase("mm_mods")
 	t.tick(110.0, line)
@@ -208,6 +208,6 @@ func at_random() -> void:
 			var at := randi_range(0, t.length())
 			m[key] = t.left(at) + ["", "[", "]", ",", "\"", "9", "null", "-", "{", "\\u0000", "é"].pick_random() + t.substr(at + randi_range(0, 3))
 		var found := read(m)
-		fine = fine and found.size() == 7 and found.count >= found.mods.size() and found.mods.all(func(x): return x.size() == 8 and x.name != "") and told.line(found) != ""
+		fine = fine and found.size() == 8 and found.count >= found.mods.size() and found.mods.all(func(x): return x.size() == 8 and x.name != "") and told.line(found) != ""
 		told.gaps(found)
 	ok("5000 lists with something broken in them", fine)
