@@ -20,6 +20,12 @@ const CLIENT := 2
 const LIVE := 4                      # `stage` there: in the match
 const STUCK := 4.0                   # seconds with the menu up until a match that is gone counts as over
 const MOST := 160                    # letters of what the game gives as a reason
+const MODS_THEN := {                 # by what `coming_in` in main.gd says
+	"ask": "Answer the question about its mods first, or they go off for everybody when you join.",
+	"no": "You said no to its mods. They go off for everybody if you join.",
+	"lacks": "You don't have all of its mods. They go off for everybody if you join.",
+	"yes": "You said yes to its mods, so they stay on when you join.",
+}
 
 signal changed
 
@@ -170,15 +176,23 @@ func _find_step(lb, menu) -> void:
 				_tried = true
 				_say("joining", _short(s.last_status) if str(s.last_status) != "" else "Connecting to %s ..." % _name(lb, host))
 			elif _was_in:
-				_say("can_go_in", "You are out of the match. It is still running.")
+				_can_go_in("You are out of the match. It is still running.")
 			elif _tried and str(s.last_reason) != "":
-				_say("can_go_in", "You didn't get in: " + _short(s.last_reason), true)
+				_can_go_in("You didn't get in: " + _short(s.last_reason), true)
 			else:
-				_say("can_go_in", "The match is running.")
+				_can_go_in("The match is running.")
 		"ready", "playing" when host != me:
 			_say("open", "%s ran the match and has left the lobby." % _name(lb, host))
 		_:
 			_ended(lb, s, host, me)
+
+
+# What going in would do to the mods of those who play. It only says so: whoever wants to can go in anyway.
+func _can_go_in(text: String, warn := false) -> void:
+	var how: String = _hub.main.coming_in() if _hub.main != null and _hub.main.has_method("coming_in") else ""
+	if MODS_THEN.has(how):
+		text += " " + MODS_THEN[how]
+	_say("can_go_in", text, warn or how in ["no", "lacks"])
 
 
 # The lobby is open again. What the player should know depends on whether they were in the match.

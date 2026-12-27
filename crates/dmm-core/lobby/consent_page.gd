@@ -280,6 +280,8 @@ func _tell_news() -> void:
 	var text := PackedStringArray()
 	if starting:
 		text.append("The match is starting.")
+	if consent.is_coming_late():
+		text.append("The match is running with these mods. If you go in without a yes, they go off for everybody.")
 	if consent.question != "":
 		var new: Dictionary = consent.news(_shown) if consent.mine() == null or consent.no_was_for_more() else {}
 		if not new.is_empty():

@@ -96,7 +96,12 @@ class Frame extends CanvasLayer:
 			page = to
 			visible = to != ""
 
+class Main:
+	var how := ""
+	func coming_in() -> String: return how
+
 class Hub:
+	var main := Main.new()
 	var line := Line.new()
 	var look := Look.new()
 	var window := Frame.new()
@@ -333,6 +338,14 @@ func way_late() -> void:
 	pcs[2].enter()
 	pass_time()
 	check("can go in", step(2) == "can_go_in" and text(2) == "The match is running.")
+	var said := {}
+	for how in ["ask", "no", "lacks", "yes"]:
+		pcs[2].hub.main.how = how
+		pass_time()
+		said[text(2)] = true
+		check("%s: they can go in and read what it does" % how, step(2) == "can_go_in" and "mods" in text(2) and pcs[2].part.state().warn == (how in ["no", "lacks"]))
+	check("each in its own words", said.size() == 4)
+	pcs[2].hub.main.how = ""
 	pcs[0].close("")
 	steam.state = "open"
 	pass_time()

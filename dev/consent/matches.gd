@@ -277,6 +277,7 @@ func _helper(pc: PC, game: Game, asks := true) -> Node:
 		main._asking.line = pc.consent.line
 		main._asking.consent = pc.consent
 		pc.consent.outside = main._is_outside
+		pc.consent.coming_late = main._could_fit
 	return main
 
 # Out of the lobby at once. Whoever ran the battle ends it for all, as a crash does.
@@ -584,7 +585,8 @@ func test_somebody_only_in_the_lobby() -> void:
 			ok("they stay on in every moment while somebody only sits in the lobby", never_off)
 			ok("and nobody is bothered", told(5).size() + told(3).size() == said)
 			if mods != null:
-				ok("nobody asks them now", not pcs[8].consent.asks_me())
+				var same: bool = mods.any(func(m): return m.id == "maps" and m.print == mod("maps").print)
+				ok("only who has all that runs is asked", pcs[8].consent.asks_me() == same and pcs[8].window.main.coming_in() == ("ask" if same else "lacks"))
 				ok("a mod of theirs hears nothing from us", pcs[8].window.main._state == "off")
 			go(3)
 			run(late + 1.0)
@@ -608,6 +610,47 @@ func test_somebody_only_in_the_lobby() -> void:
 			run(8)
 			if mods != null:
 				ok("after the match they are asked like everybody", pcs[8].consent.people().size() == 3 and pcs[5].consent.people().size() == 3)
+	slowest = 0.0
+
+# Whoever comes late and says yes before they go in changes nothing for the others, not for a moment.
+func test_somebody_late_says_yes_first() -> void:
+	for late in [0.0, 1.0]:
+		slowest = late
+		start({5: [mod("maps"), mod("rules", "host")], 3: [mod("maps"), mod("looks", "visual")]})
+		run(late * 2)
+		all_agree()
+		run(late * 2)
+		match_of()
+		run(late * 2)
+		come(8, [mod("maps"), mod("hats", "visual"), mod("odd", "")])
+		var never_off := [true]
+		var watch := func(seconds: float) -> void:
+			for n in int(seconds / STEP):
+				tick()
+				never_off[0] = never_off[0] and on("maps", 5) and on("maps", 3) and on_in_battle("maps") and on_in_battle("rules")
+		watch.call(3.0 + late * 3)
+		ok("they are asked in the lobby", pcs[8].consent.asks_me() and pcs[8].window.main.coming_in() == "ask")
+		ok("the others aren't", not pcs[5].consent.asks_me() and not pcs[3].consent.asks_me())
+		ok("yes", pcs[8].consent.answer(true, pcs[8].consent.question))
+		watch.call(1.0 + late * 3)
+		ok("they read that it's fine", pcs[8].window.main.coming_in() == "yes")
+		join(8)
+		watch.call(30.0)
+		ok("nothing goes off, not for a moment", never_off[0])
+		ok("and at them it is on as well", on("maps", 8))
+		ok("but not what nobody was asked about", not on("hats", 8) and not on("odd", 8))
+		_unlink(8)
+		_leave_match(pcs[8])
+		watch.call(3.0)
+		pcs[8].consent.answer(false, pcs[8].consent.question)
+		watch.call(3.0)
+		ok("a no from the lobby afterwards changes nothing either", never_off[0])
+		join(8)
+		run(2.0 + late * 3)
+		ok("with that no in the match it does", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
+		over()
+		run(3.0 + late * 3)
+		ok("afterwards their other mods are back in the question", pcs[8].consent.shows("hats") and pcs[8].consent.shows("odd"))
 	slowest = 0.0
 
 # Two of them, the match's own people change places, and mods are loaded anew: the count alone would let somebody in.
@@ -1193,6 +1236,7 @@ func _reload(pc: PC, mods: Array) -> void:
 	var got: bool = game.main._take_over(true)
 	assert(got)
 	pc.consent.outside = game.main._is_outside
+	pc.consent.coming_late = game.main._could_fit
 	game.main._look_at_mods()
 	was.free()
 

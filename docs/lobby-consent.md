@@ -56,8 +56,11 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   and somebody can put a mod into the folder by hand. "Reload Mods" there asks nobody again.
 - A mod that is switched on during a match isn't part of what everybody agreed to. It hears the truth until the match is over,
   and the others' mods go on. One that is switched off is off at once.
-- During a match nobody is asked. Whoever gets into the match then has no answer, so nothing is agreed while they are there.
-  Whoever only comes into the lobby doesn't count until then, see "In the match".
+- During a match nobody who plays is asked. Whoever comes into the lobby then doesn't count until they go into the match, see
+  "In the match". If they have the companion and every mod that needs all players, the pop-up asks them before they go in, and
+  only them. It is the question that the others agreed to, so mods that only they have stay off at them until the lobby is
+  open again. With a yes nothing goes off when they go in, not for a moment. They can go in without an answer or with a no.
+  Then nothing is agreed while they are there, as with anybody else who has no answer.
 - Whoever stands at the game's password door isn't in the lobby yet: not counted, not asked, not shown a list.
 - Someone with a changed companion can lie. This helps honest people agree. It is no protection against cheating.
 
