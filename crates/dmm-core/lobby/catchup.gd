@@ -169,6 +169,9 @@ func _look_back(here: Dictionary, now: int) -> void:
 	if here.lobby != "" or here.match or _in_since != 0:
 		# Another lobby or a battle, or they were in and have left again.
 		_close_miss()
+		# They chose something else, and mustn't be taken to the old one when they leave it.
+		if here.lobby != "" and _in_since == 0:
+			_in_since = now
 		return
 	if _back.join:
 		_join_first(now)

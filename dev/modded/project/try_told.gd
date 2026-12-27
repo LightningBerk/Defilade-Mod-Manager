@@ -70,7 +70,7 @@ func long_lists() -> void:
 		ok("%d mods: %d named, %d bytes" % [n, found.mods.size(), marks.mm_mods.to_utf8_buffer().size()], marks.mm_mods.to_utf8_buffer().size() <= 7000 and found.ok and found.bad == 0 and found.count == n and found.mods.size() + found.more == n)
 	ok("50 mods with long names all keep a name", read(told.marks(many(50))).mods.all(func(m): return m.name.begins_with("A mod with")))
 	var wide := read(told.marks(many(45, "everyone", "战".repeat(60))))
-	ok("names in Chinese take three times the room and are cut first", wide.mods.size() == 45 and wide.mods[0].name.length() == 24)
+	ok("names in Chinese take three times the room and are cut first", wide.mods.size() == 45 and wide.mods[0].name.length() == 24 and wide.mods[0].name.ends_with("…"))
 	var found := read(told.marks(many(150, "visual") + [mod("needed_1"), mod("needed_2", "")]))
 	ok("what players need is named even at the end of a long list", ids(found).slice(-2) == ["needed_1", "needed_2"])
 
@@ -169,6 +169,13 @@ func teller() -> void:
 	for n in 10:
 		t.tick(40.0 + n, line)
 	ok("only the owner writes", line.steam.mm_n == "6")
+	line.id = 0
+	line.steam = {}
+	line.boss = 1
+	t.tick(50.0, line)
+	line.id = 7
+	t.tick(50.01, line)
+	ok("the next lobby says it in its first moment", line.steam.get("mm_n") == "1")
 	line.boss = 1
 	t.tick(60.0, line)
 	ok("a new owner tells of their own mods", line.steam.mm_n == "1")

@@ -54,7 +54,7 @@ func states() -> void:
 	fit = Compare.compare(null, mine)
 	check("a list that can't be read", [fit.state, fit.speaks, fit.rows], ["unknown", true, []])
 	check("no mods at all", Compare.compare([], {}).state, "none")
-	check("too long to name them all", [Compare.compare([], {}, 3).state, Compare.compare([], {}, 3).speaks], ["same", true])
+	check("too long to name them all", [Compare.compare([], {}, 3).state, Compare.compare([], {}, 3).speaks], ["unknown", true])
 
 func own_mods() -> void:
 	var mine: Dictionary = Compare.mine_of([mod("runs", "", 0), mod("asks", "", 1), mod("secret", "", 0), mod("sees", "visual", 0), mod("scenario_box/gods_eye", "host", 1)], {}, {}, {"secret": true})

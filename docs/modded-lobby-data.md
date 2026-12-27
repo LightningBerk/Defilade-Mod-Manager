@@ -15,7 +15,7 @@ answer (`docs/lobby-consent.md`), never this one: this is an advertisement, writ
 | `mm_se` | The version of DefiladeSE there |
 | `mm_by` | The Steam number of the owner whose mods these are. If the lobby has another owner by now, one without the manager, nobody could write the list anew, and the room says so |
 
-**Room.** Steam takes 8,192 bytes for one value (its documentation names the limit, the number is from its published headers). About 65 mods fit in full. After that names are cut to 24 letters, then
+**Room.** Steam takes 8,192 bytes for one value (its documentation names the limit, the number is from its published headers). About 65 mods fit in full. After that names are cut to 24 letters (with … at the end), then
 versions go, then the names of mods that only the host needs or that only change how things look, then all names. If it's still too long, such mods are left out before those that everybody
 needs. How much Steam takes for a lobby as a whole isn't documented, and nobody has tried it with a full list.
 

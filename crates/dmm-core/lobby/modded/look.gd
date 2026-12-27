@@ -27,6 +27,7 @@ const FROM_MENU := {"INK": "INK", "DIM": "SOFT", "ACCENT": "ACCENT", "WARN": "WA
 var _rules: Script
 var _base: Font
 var _fonts := {}
+var _fonts_before := []
 var _tag := {}
 
 
@@ -51,25 +52,35 @@ func px(size: float) -> int:
 func use_font(font: Font) -> void:
 	while font is FontVariation and font.base_font != null:
 		font = font.base_font
+	if font == _base:
+		return
 	_base = font
-	_fonts.clear()
+	# What is on the screen already takes the new one too. It still measures itself with the old one for a moment.
+	for key in _fonts:
+		_fonts_before.append(_fonts[key].base_font)
+		_fill(_fonts[key], key[0])
 
 
 func font(weight := 450, spacing := 0) -> Font:
 	var key := [weight, spacing]
 	if not _fonts.has(key):
 		var made := FontVariation.new()
-		if _base != null and not _base is SystemFont:
-			made.base_font = _base
-			made.variation_opentype = {_tag.weight: weight, _tag.size: 20}
-		else:
-			var system := SystemFont.new()
-			system.font_names = ["Inter", "Segoe UI", "Helvetica Neue", "Noto Sans"]
-			system.font_weight = weight
-			made.base_font = system
+		_fill(made, weight)
 		made.spacing_glyph = spacing
 		_fonts[key] = made
 	return _fonts[key]
+
+
+func _fill(made: FontVariation, weight: int) -> void:
+	if _base != null and not _base is SystemFont:
+		made.base_font = _base
+		made.variation_opentype = {_tag.weight: weight, _tag.size: 20}
+	else:
+		var system := SystemFont.new()
+		system.font_names = ["Inter", "Segoe UI", "Helvetica Neue", "Noto Sans"]
+		system.font_weight = weight
+		made.base_font = system
+		made.variation_opentype = {}
 
 
 ## Makes text from others fit to show, by the same rules as the question about mods: one line, nothing invisible,
@@ -115,7 +126,8 @@ func gap(height := 0.0, width := 0.0) -> Control:
 func rule() -> ColorRect:
 	var made := ColorRect.new()
 	made.color = LINE
-	made.custom_minimum_size.y = 1
+	# In a small window everything is drawn smaller, and a line of 1 would fall between two pixels.
+	made.custom_minimum_size.y = 2
 	made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return made

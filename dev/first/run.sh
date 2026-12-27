@@ -10,6 +10,7 @@ root=$here/../..
 cargo build -q --manifest-path "$root/Cargo.toml" --features lobby-mods
 cargo build -q --manifest-path "$root/Cargo.toml" -p dmm-core --features lobby-mods --example lobby_mods
 dir=$(mktemp -d)
+[ -z "${4:-}" ] || mkdir -p "$4"
 [ -n "${KEEP:-}" ] && echo "$dir" || trap 'rm -rf "$dir"' EXIT
 cp -r "$here/../lobby/project" "$dir/project"
 cp -r "$here"/project/* "$dir/project"

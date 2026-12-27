@@ -13,6 +13,8 @@ func run(t: Node) -> void:
 	var id: int = hub.line.number()
 	var seen := func() -> Dictionary: return told.read(func(key): return bo.link.lobby_data(id, key))
 	var names := func() -> Array: return seen.call().mods.map(func(m): return m.id)
+	await t.until(func(): return t.me.link.lobby_data(id, "mm_mods") != "")      # Bo asks only once
+	await t.wait(0.3)
 	bo.link.ask_lobbies("x", [["str", "game", "dmm_modded"]], func(_l): pass)
 	t.ok("whoever only looks for lobbies reads its mods", await t.until(func(): return names.call() == ["warhammer", "gore"], 3), str(names.call()))
 	t.ok("just as they are here", seen.call().mods == WORLD.mods([0, 1]) and seen.call().loader == "1.3.2")
