@@ -302,7 +302,8 @@ func _fill(anew := false) -> void:
 		_ticks[name].button_pressed = _rules.get(name)
 		_ticks[name].get_node("Mark").queue_redraw()
 	_games.text = "Game:  %s" % (_rules.game if _rules.game != "" else "all")
-	_games.disabled = _rules.game == "" and _rules.games(_rows).is_empty()
+	# There is nothing to choose from before the first lobby says what it plays.
+	_games.visible = _rules.game != "" or not _rules.games(_rows).is_empty()
 	for by in _heads:
 		_heads[by].button_pressed = _rules.sort == by
 		_heads[by].get_node("Mark").down = _rules.down
@@ -653,7 +654,7 @@ func _build() -> void:
 	_count = _look.label("", 13, _look.FAINT)
 	_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_count.clip_text = true
-	_all = _small("Show all")
+	_all = _small("SHOW ALL")
 	_all.pressed.connect(_show_all)
 	for state in ["normal", "hover", "pressed", "focus"]:
 		var low = _all.get_theme_stylebox(state).duplicate()

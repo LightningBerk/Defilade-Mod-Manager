@@ -2,7 +2,7 @@ extends RefCounted
 # Tries the list of modded lobbies (lobby/modded/browser*.gd) with a Steam that answers when the try says so, which the
 # shared one doesn't. Whatever needs more than the list is tried elsewhere.
 
-const ALL := 54
+const ALL := 55
 
 var done := 0
 var _t: Node
@@ -426,6 +426,7 @@ func _page() -> void:
 	await _again()
 	_check("an entry that makes no sense counts as a mod without a name", page._row_of(31).mods.size() == 1 and page._row_of(31).more == 1)
 	page._choose(32)
+	_check("the choice of games is there once a lobby plays one", page._games.visible and not page._games.disabled)
 	_check("a list with nothing but such entries isn't told as none", page._side_box.get_children().any(func(c): return c is Label and "can't be read" in c.text))
 	# As many as there can be, with texts meant to hurt.
 	link.lobbies = {}
