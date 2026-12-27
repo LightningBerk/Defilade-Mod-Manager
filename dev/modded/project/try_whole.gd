@@ -19,8 +19,9 @@ func run(main: Node) -> void:
 	t.ok("below MULTIPLAYER", _rows().find("MODDED MULTIPLAYER") == _rows().find("MULTIPLAYER") + 1)
 	before = t.normal()
 	t.ok("it opens the list", await t.press("Modded multiplayer") and t.hub.window.page == "browser" and not t.game.tester_menu.visible)
-	await t.key(KEY_ESCAPE)
-	t.ok("Esc leads back to the menu, onto our button", await t.until(func(): return t.game.tester_menu.visible and t.hub.window.page == "" and _focus_text() == "MODDED MULTIPLAYER"))
+	var presses: int = await t.to_menu()
+	t.ok("Esc leads back to the menu, onto our button", await t.until(func(): return _focus_text() == "MODDED MULTIPLAYER"))
+	t.ok("one press is enough", presses == 1, str(presses))
 	t.ok("the keys of the menu go on", await _down_and_up())
 	await t.press("Modded multiplayer")
 	await _host()
@@ -47,10 +48,10 @@ func _watch() -> void:
 
 func _host() -> void:
 	t.set_meta("ours", true)
-	t.ok("Create a lobby is there", await t.press("Create a lobby") and t.hub.window.page == "create")
+	t.ok("Host a lobby is there", await t.press("Host a lobby") and t.hub.window.page == "create")
 	await t.key(KEY_ESCAPE)
 	t.ok("Esc goes one step back", t.hub.window.page == "browser", t.hub.window.page)
-	await t.press("Create a lobby")
+	await t.press("Host a lobby")
 	await t.shot("whole-1-create")
 	t.ok("Create opens it", await t.press("Create"))
 	t.ok("and leads into the room", await t.until(func(): return t.hub.window.page == "room" and t.hub.line.number() != 0))
@@ -96,8 +97,7 @@ func _leave() -> void:
 	for one in [t.robots[1], t.robots[2]]:
 		one.lobby.leave()
 	t.remove_meta("ours")
-	await t.key(KEY_ESCAPE)
-	await t.until(func(): return t.game.tester_menu.visible)
+	await t.to_menu()
 
 
 func _normal_lobby() -> void:
@@ -141,8 +141,7 @@ func _guest() -> void:
 	DOOR.kick(host.lobby, t.me.number)
 	t.ok("removed: the list, and why", await t.until(func(): return t.hub.window.page == "browser" and "has removed you" in t.words()))
 	host.lobby.leave()
-	await t.key(KEY_ESCAPE)
-	await t.until(func(): return t.game.tester_menu.visible)
+	await t.to_menu()
 
 
 func _rows() -> Array:

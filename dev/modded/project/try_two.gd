@@ -11,7 +11,7 @@ func run(main: Node) -> void:
 	t.set_mods(WORLD.mods([1, 2]))
 	await t.until(func(): return t.button("Modded multiplayer") != null)
 	await t.press("Modded multiplayer")
-	await t.press("Create a lobby")
+	await t.press("Host a lobby")
 	await t.press("Create")
 	t.ok("our lobby is open", await t.until(func(): return t.hub.window.page == "room"))
 	var guest: int = t.second_copy("two_guest", 2, "Zoë <b>")
@@ -48,10 +48,7 @@ func _out() -> bool:
 	if t.hub.window.page == "room":
 		await t.press("Leave")
 		await t.wait(0.3)
-	for n in 4:
-		if t.hub.window.page != "":
-			await t.key(KEY_ESCAPE)
-	return t.me.lobby.lobby == 0 and t.game.tester_menu.visible and t.hub.window.page == ""
+	return await t.to_menu() != -1 and t.me.lobby.lobby == 0
 
 
 func _said(what: String) -> bool:

@@ -11,7 +11,7 @@ func run(main: Node) -> void:
 	t.set_mods(WORLD.mods([1, 2]))
 	await t.until(func(): return t.button("Modded multiplayer") != null)
 	await t.press("Modded multiplayer")
-	await t.press("Create a lobby")
+	await t.press("Host a lobby")
 	await t.press("Create")
 	await t.until(func(): return t.hub.window.page == "room")
 	var fred: Node = t.robot("Fred")

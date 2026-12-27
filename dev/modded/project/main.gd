@@ -33,7 +33,7 @@ func _ready() -> void:
 	api.folder = args.scripts
 	if args.has("size") and DisplayServer.get_name() != "headless":
 		get_window().size = Vector2i(int(args.size.get_slice("x", 0)), int(args.size.get_slice("x", 1)))
-	begin(args.shared, int(args.get("who", "1")), args.get("name", "You"))
+	begin(args.shared, int(args.get("who", "1")), args.get("name", "Robin"))
 	await get_tree().process_frame
 	match args.get("do", "page"):
 		"page": await _page()
@@ -164,6 +164,16 @@ func button(text: String) -> BaseButton:
 		if near == null and says.begins_with(text.to_lower()):
 			near = one
 	return near
+
+
+## With Esc until the menu with our button is in front. How often it took, or -1.
+func to_menu() -> int:
+	for n in 7:
+		if hub.window.page == "" and button("Modded multiplayer") != null:
+			return n
+		await key(KEY_ESCAPE)
+		await wait(0.1)
+	return -1
 
 
 ## The buttons in our strong colour: what somebody new takes for the way on.

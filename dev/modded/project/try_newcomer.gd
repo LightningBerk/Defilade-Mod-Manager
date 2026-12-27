@@ -17,8 +17,7 @@ func run(main: Node) -> void:
 	await t.until(func(): return t.hub.window.page == "room")
 	t.hub.line.leave()
 	await t.wait(0.5)
-	while t.hub.window.page != "":
-		await t.key(KEY_ESCAPE)
+	await t.to_menu()
 	var host: Node = t.robot("Marta")
 	host.open_modded(WORLD.texts("Everybody welcome", WORLD.mods([1, 2])))
 	await t.until(func(): return host.lobby.lobby != 0)

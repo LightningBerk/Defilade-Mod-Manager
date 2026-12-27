@@ -11,7 +11,7 @@ func run(t: Node) -> void:
 	var found := []
 	b.link.ask_lobbies("x", [["str", "game", "defilade"]], func(l): found.append(l))
 	t.ok("another finds it", await t.until(func(): return found == [[id]]))
-	t.ok("and reads its texts, but not who owns it", b.link.lobby_data(id, "host") == "You" and b.link.owner_of(id) == 0)
+	t.ok("and reads its texts, but not who owns it", b.link.lobby_data(id, "host") == "Robin" and b.link.owner_of(id) == 0)
 	b.lobby.join(id)
 	t.ok("joins it", await t.until(func(): return b.lobby.lobby == id))
 	t.ok("gets a seat", await t.until(func(): return b.lobby.my_seat() == "w2"), b.lobby.my_seat())
@@ -21,7 +21,7 @@ func run(t: Node) -> void:
 	await t.until(func(): return b.lobby.my_seat() == "w2")
 	b.lobby.take_seat("e1")
 	t.ok("and the same again", await t.until(func(): return b.lobby.my_seat() == "e1"))
-	t.ok("the names arrive", await t.until(func(): return b.lobby.name_of(a.number) == "You" and a.lobby.name_of(b.number) == "Bo"))
+	t.ok("the names arrive", await t.until(func(): return b.lobby.name_of(a.number) == "Robin" and a.lobby.name_of(b.number) == "Bo"))
 	t.ok("no start before everybody is ready", a.lobby.start().begins_with("Bo "))
 	b.lobby.say("hello")
 	t.ok("chat arrives", await t.until(func(): return a.lobby.lines == [["Bo", "hello"]]))
