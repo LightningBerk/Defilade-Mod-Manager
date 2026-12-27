@@ -55,6 +55,9 @@ func _build() -> void:
 	_slot = MarginContainer.new()
 	_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_slot.clip_contents = true
+	# Room for the frame around whatever has the focus at the edge.
+	for side in ["left", "right", "top", "bottom"]:
+		_slot.add_theme_constant_override("margin_" + side, 4)
 	_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	all.add_child(_slot)
 	all.add_child(_look.rule())
