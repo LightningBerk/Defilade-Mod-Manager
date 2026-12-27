@@ -41,6 +41,8 @@ var _people: ScrollContainer
 var _list: VBoxContainer
 var _sides: GridContainer
 var _loose: VBoxContainer
+var _left: Control
+var _chat_card: Control
 var _tools: HFlowContainer
 var _tabs: HBoxContainer
 var _beside: Control
@@ -173,9 +175,14 @@ func _build() -> void:
 	halves.size_flags_vertical = SIZE_EXPAND_FILL
 	_inside.add_child(halves)
 	var left: VBoxContainer = _look.column(10)
-	left.size_flags_horizontal = SIZE_EXPAND_FILL
-	left.size_flags_stretch_ratio = 1.2
-	halves.add_child(left)
+	# What is in here may never make the page higher than the window, so its size doesn't count.
+	_left = Control.new()
+	_left.mouse_filter = MOUSE_FILTER_IGNORE
+	_left.size_flags_horizontal = SIZE_EXPAND_FILL
+	_left.size_flags_stretch_ratio = 1.2
+	halves.add_child(_left)
+	left.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_left.add_child(left)
 	_people = _look.scroll()
 	_people.size_flags_vertical = SIZE_FILL
 	left.add_child(_people)
@@ -193,7 +200,7 @@ func _build() -> void:
 	_tools = _look.flow()
 	left.add_child(_tools)
 	_build_chat(left)
-	resized.connect(_fit)
+	_left.resized.connect(_fit)
 
 	_beside = _look.column(10)
 	_beside.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -249,6 +256,7 @@ func _build_head() -> void:
 func _build_chat(into: Control) -> void:
 	var card := _card("Chat")
 	card.pane.size_flags_vertical = SIZE_EXPAND_FILL
+	_chat_card = card.pane
 	into.add_child(card.pane)
 	_chat_scroll = _look.scroll()
 	_chat_scroll.custom_minimum_size.y = 90
@@ -266,8 +274,8 @@ func _build_chat(into: Control) -> void:
 
 ## The seats take the room they need, but never so much that the chat has none.
 func _fit() -> void:
-	var rest := 273.0 - (0.0 if _tools.visible else 40.0) + (_banner.get_combined_minimum_size().y + 12.0 if _banner.visible else 0.0)
-	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(size.y - rest, 120.0))
+	var rest := _chat_card.get_combined_minimum_size().y + 10.0 + (_tools.get_combined_minimum_size().y + 10.0 if _tools.visible else 0.0)
+	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(_left.size.y - rest, 100.0))
 
 
 func _show_tab(name: String) -> void:
@@ -442,7 +450,7 @@ func _build_sides(sides: Array) -> void:
 		card.queue_free()
 	_rows = {}
 	_cards = []
-	_sides.columns = 3 if sides.size() in [3, 5, 6] else 2
+	_sides.columns = 3 if sides.size() == 3 or sides.size() > 4 else 2
 	for side in sides:
 		var card := _card(side.name)
 		card.pane.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -484,7 +492,7 @@ func _build_seat(seat: String) -> Control:
 	inside.add_child(words)
 	var tag: Label = _look.label("", 13, _look.SOFT, 560)
 	inside.add_child(tag)
-	var ai := _small("+ AI", _open_ai.bind(seat))
+	var ai := _small("+ Bot", _open_ai.bind(seat))
 	line.add_child(ai)
 	var strip: HFlowContainer = _look.flow()
 	strip.hide()
@@ -525,7 +533,7 @@ func _draw_seat(seat: Dictionary, person) -> void:
 		off = true
 	elif ai != "":
 		words = ai
-		tag = "AI"
+		tag = "Bot"
 		off = not owner or not open
 	else:
 		words = "Free seat"
@@ -572,9 +580,16 @@ func _press_seat(seat: String) -> void:
 
 
 func _toggle(strip: Dictionary) -> void:
+	_show_strip.call_deferred()
 	_sure = 0
 	_strip = {} if _strip.get("key") == strip.key and _strip.get("what") == strip.what and _strip.get("id") == strip.id else strip
 	_draw_strip()
+
+
+func _show_strip() -> void:
+	await get_tree().process_frame
+	if _rows.has(_strip.get("key")) and is_visible_in_tree():
+		_people.ensure_control_visible(_rows[_strip.key].strip)
 
 
 ## What can be done with whoever is on a row, right below it.
@@ -688,7 +703,7 @@ func _ai_at(seat: String) -> String:
 	for kind in _ai_kinds():
 		if kind.id == id:
 			return kind.name
-	return "AI player"
+	return "Bot"
 
 
 func _open_ai(seat: String) -> void:
@@ -866,7 +881,9 @@ func _differences(before: Dictionary, now: Dictionary) -> PackedStringArray:
 			out.append("%s: %s" % [WORDS[key], now[key]])
 	if is_other.call("map") or is_other.call("detail"):
 		var map := PackedStringArray([str(now.get("map", "")), str(now.get("detail", ""))])
-		out.append("Map: " + ", ".join(Array(map).filter(func(part): return part != "")))
+		var said := ", ".join(Array(map).filter(func(part): return part != ""))
+		if said != "":
+			out.append("Map: " + said)
 	elif is_other.call("code") and str(now.get("code", "")) != "":
 		out.append("Map: another one of the same kind")
 	return out
@@ -877,9 +894,7 @@ func _draw_banner() -> void:
 	var changes := PackedStringArray()
 	if not _line.i_am_owner() and _am_ready() and not _ready_words.is_empty() and _line.phase() == "open":
 		changes = _differences(_ready_words, _words)
-	if _banner.visible == changes.is_empty():
-		_banner.visible = not changes.is_empty()
-		_fit()
+	_banner.visible = not changes.is_empty()
 	if not changes.is_empty():
 		_set_text(_banner_text, "Changed since you were ready.  " + "  ·  ".join(changes))
 
