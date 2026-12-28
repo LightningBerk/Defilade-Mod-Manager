@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 140
+const ALL := 156
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -58,6 +58,7 @@ func _init() -> void:
 	a_mode_of_a_mod()
 	a_mod_goes_and_comes_back()
 	somebody_restarts()
+	managers()
 	# A mistake in here ends a test early without a word.
 	if done != ALL:
 		failed += 1
@@ -854,3 +855,42 @@ func somebody_restarts() -> void:
 	steam.lobby = 78
 	run(1)
 	ok("another lobby knows nothing of it", pcs[5].away().is_empty())
+
+# Everybody's manager has to be the newest one, and the same.
+func managers() -> void:
+	var good := "0.6.2 0123456789abcdef ok"
+	start([5, 3], {5: [mod("tanks")], 3: []})
+	pcs[5].app = good
+	pcs[3].app = good
+	run(2)
+	says(5, true)
+	says(3, true)
+	ok("two good managers: everybody can agree", all_say("yes") and steam.data[3].dmm_app == good)
+	for bad in [["0.6.2 0123456789abcdef old", "old"], ["0.6.2 0123456789abcdef unsure", "unsure"], ["0.6.2 0123456789abcdef changed", "changed"],
+			["0.6.1 0123456789abcdef ok", "older"], ["0.6.3 0123456789abcdef ok", "newer"], ["0.6.2-test.1 0123456789abcdef ok", "older"], ["0.6.2 0123456789abcdee ok", "other"],
+			["0.6.2", "silent"], ["x".repeat(5000), "silent"], ["0.6.2 0123456789abcdef fine", "silent"]]:
+		pcs[3].app = bad[0]
+		run(8)
+		var about: Dictionary = pcs[5].people()[1]
+		ok("not with a manager that is %s" % bad[1], pcs[5].state() == "wait" and not pcs[5].asks_me() and about.why == "app " + bad[1])
+	pcs[3].app = good
+	run(1)
+	ok("once that is mended, the old answers count again", all_say("yes"))
+	steam.phase = "playing"
+	run(1)
+	pcs[3].app = "0.6.2 0123456789abcdef old"
+	run(5)
+	ok("an update that comes out in a match changes nothing there", all_say("yes"))
+	steam.phase = "open"
+	run(1)
+	ok("but after it", pcs[5].state() == "wait" and pcs[3].state() == "wait" and pcs[3].mine() == null and pcs[3].my_app() == "old")
+	start([5, 3], {5: [mod("tanks")], 3: null})
+	pcs[5].app = good
+	run(8)
+	ok("somebody without the manager has none that could be old", pcs[5].people()[1].way == "chat" and pcs[5].can_agree())
+	come(4, [])
+	run(1)
+	var early: String = pcs[5].people().filter(func(p): return p.id == 4)[0].way
+	run(8)
+	var late: String = pcs[5].people().filter(func(p): return p.id == 4)[0].why
+	ok("one that says nothing gets a moment first", early == "unknown" and late == "app silent")

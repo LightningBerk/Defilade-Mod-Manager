@@ -11,7 +11,11 @@ fn main() -> Result<(), String> {
     match args.next().as_deref() {
         Some("off") => dmm_core::lobby::clean(&game),
         Some("refresh") => dmm_core::lobby::refresh(&game)?,
-        _ => dmm_core::lobby::prepare(&game)?,
+        _ => {
+            dmm_core::lobby::prepare(&game)?;
+            // As if a check had just said that no newer manager is out.
+            dmm_core::fresh::pretend(&game, "0.0.1")?;
+        }
     }
     Ok(())
 }

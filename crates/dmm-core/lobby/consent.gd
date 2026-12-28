@@ -19,6 +19,7 @@ const CHAT := "dmm_chat"
 const HOST := "dmm_host"
 const BACK := "dmm_back"              # "1" from whoever restarts the game and means to come back
 const LOADER := "dmm_se"
+const APP := "dmm_app"                # version, fingerprint and state of the mod manager. See `app_problem`
 const SET := "dmm_set"                # fingerprints of settings, never the settings
 const ACCENTS := [[0x300, 0x36f], [0x483, 0x489], [0x591, 0x5bd], [0x610, 0x61a], [0x64b, 0x65f], [0xe34, 0xe3a], [0xe47, 0xe4e],
 		[0x1ab0, 0x1aff], [0x1dc0, 0x1dff], [0x20d0, 0x20ff], [0xfe20, 0xfe2f]]
@@ -52,6 +53,8 @@ var coming_late := Callable()         # whether this player could go into a runn
 var only_here := []                   # names of the mods that this player keeps to themselves. The others never hear of them
 var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
 var loader := ""                     # version of DefiladeSE on this PC, "" if unknown
+var app := ""                        # this PC's own APP. While it is "", managers aren't compared (only in tries)
+var passed_in := 0                   # the lobby in which this PC's manager was good last. `main.gd` keeps it through a reload
 var settings := {}                   # id -> 6 letters that change with a mod's settings on this PC. See `asking.gd`
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
 
@@ -453,7 +456,8 @@ static func _version(text: String) -> Array:
 
 
 ## For the pop-up: [{id, name, me, way, said}]. `way`: "popup", "chat", "unknown" (just came in),
-## "unreadable", and then `why`: "many" mods, an "older" or "newer" version of these rules, or "broken".
+## "unreadable", and then `why`: "many" mods, an "older" or "newer" version of these rules, "broken", or "app " and what
+## `app_problem` says about their manager.
 func people() -> Array:
 	var out := []
 	for id in _owner_first():
@@ -623,6 +627,8 @@ func look() -> void:
 	if lobby == 0:
 		_tell()
 		return
+	if app != "":
+		line.set_mark(APP, app)
 	line.set_mark(HAS, RULES)
 	line.set_mark(MODS, _packed)
 	line.set_mark(BACK, "1" if _leaving else "")
@@ -644,6 +650,48 @@ func look() -> void:
 	_look_at_chat()
 	_write()
 	_tell()
+
+
+# What is wrong with somebody's manager. Not anew once a match has begun: nobody's mods go off in a battle because an
+# update came out meanwhile.
+func _look_at_app(one: Dictionary, theirs: String) -> void:
+	if line.phase() == "open" or one.get("app") != "":
+		one.app = app_problem(app, theirs)
+
+
+## What keeps two managers from deciding together, or "". The texts are "<version> <fingerprint> <state>", and `state`
+## is "ok" only if that manager lately asked whether it is the newest one, and is. "old", "unsure" and "changed" are what
+## it said about itself. By comparing: "older", "newer", "other" files under the same version, and "silent" if it said
+## nothing one can read. Somebody who changes their copy can write what they like, so this only helps honest people.
+static func app_problem(mine: String, theirs: String) -> String:
+	if mine == "":
+		return ""
+	var parts := theirs.split(" ")
+	var own := mine.split(" ")
+	if own.size() != 3 or theirs.length() > 64 or parts.size() != 3 or parts[1].length() != 16 or not parts[1].is_valid_hex_number() or not parts[2] in ["ok", "old", "unsure", "changed"]:
+		return "silent"
+	var number := _app_number(parts[0])
+	if number.is_empty():
+		return "silent"
+	if parts[2] != "ok":
+		return parts[2]
+	if parts[0] == own[0]:
+		return "" if parts[1] == own[1] else "other"
+	return "newer" if number > _app_number(own[0]) else "older"
+
+
+# "0.6.2" and "0.6.2-test.1" as numbers that can be compared. A test version comes before the final one.
+static func _app_number(text: String) -> Array:
+	var of := text.split("-")
+	var number := _version(of[0])
+	if number.is_empty() or of.size() > 2 or (of.size() == 2 and not (of[1].begins_with("test.") and of[1].trim_prefix("test.").is_valid_int())):
+		return []
+	return number + [1 if of.size() == 1 else 0, 0 if of.size() == 1 else int(of[1].trim_prefix("test."))]
+
+
+## What is wrong with this player's own manager, as far as it counts in this lobby.
+func my_app() -> String:
+	return _people[line.me()].get("app", "") if _people.has(line.me()) else ""
 
 
 func _forget(lobby: int) -> void:
@@ -696,6 +744,10 @@ func _look_at_people() -> void:
 			one.mods = _mods if _packed != "!" else null
 			one.loader = _version(loader)
 			one.set = _pack_settings()
+			if passed_in == _lobby and line.phase() != "open":
+				one.app = ""         # their mods were loaded anew in the middle of a match
+			_look_at_app(one, app)
+			passed_in = _lobby if one.app == "" else 0
 			continue
 		var mark: String = line.mark_of(id, HAS)
 		if mark == "" and one.has:
@@ -706,6 +758,8 @@ func _look_at_people() -> void:
 		var raw: String = line.mark_of(id, MODS) if one.has else ""
 		one.loader = _version(line.mark_of(id, LOADER)) if one.has else []
 		one.set = line.mark_of(id, SET).left(12 * MOST_SET) if one.has else ""
+		if one.has:
+			_look_at_app(one, line.mark_of(id, APP))
 		if raw != one.raw:
 			one.raw = raw
 			one.mods = unpack(raw)
@@ -734,7 +788,7 @@ func _look_at_people() -> void:
 # With 20 people and their mods, working all of it out takes some milliseconds. That would be felt
 # in a match if it was done in every look.
 func _notice_changes() -> void:
-	var now := [line.owner(), _host, _away.keys(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw, _people[id].loader, _people[id].set])]
+	var now := [line.owner(), _host, _away.keys(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw, _people[id].loader, _people[id].set, _people[id].get("app", "")])]
 	if now != _last_look:
 		_last_look = now
 		_worked_out = {}
@@ -876,7 +930,7 @@ func answer_of(id: int) -> Variant:
 	if not _people.has(id) or question == "":
 		return null
 	if id == line.me():
-		return _said(_mine)
+		return _said(_mine) if my_app() == "" else null
 	match _way(id):
 		"popup":
 			# Whoever leaves can be without any text a moment before they are gone from the lobby. Until the next look
@@ -991,6 +1045,9 @@ func _way(id: int) -> String:
 
 func _find_way(id: int) -> String:
 	var one: Dictionary = _people[id]
+	if one.has and one.get("app", "") != "":
+		# They may only just have come in, or loaded their mods anew, and Steam passes texts on one by one.
+		return "unknown" if one.app == "silent" and _now - one.since < LATE else "unreadable"
 	if one.has:
 		if one.mods != null:
 			return "popup"
@@ -1016,6 +1073,8 @@ func _why_unreadable(id: int) -> String:
 		return ""
 	if _people[id].get("other", false):
 		return "newer" if number_of(line.mark_of(id, HAS)) > int(RULES) else "older"
+	if _people[id].get("app", "") != "":
+		return "app " + _people[id].app
 	return "many" if id == line.me() or _people[id].raw == "!" else "broken"
 
 

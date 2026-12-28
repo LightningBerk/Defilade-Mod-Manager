@@ -3,6 +3,7 @@
 //! The window's part of `dmm_core::lobby`, only in development builds.
 
 pub mod back;
+pub mod fresh;
 mod marks;
 
 pub use marks::*;

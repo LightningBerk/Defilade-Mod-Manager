@@ -46,6 +46,7 @@ Mods that a player keeps to themselves are never in it, so no text may say that 
 ## The list
 
 - With more lobbies than Steam gives for one question (100), it asks once more, only for those that can be joined. One after the other, through the game's own queue, and never while the player is joining.
+- While the pointer is over the list and has moved in the last 30 seconds, no line changes its place. A lobby that went away or no longer fits the filters keeps its line until then and says so.
 - Lobbies with a Steam friend in them stand first, also those that are only for friends. They carry a framed mark, because a stranger can write "friend" into a name. Who that is comes from the player's own Steam (`getFriendGamePlayed`), never from a lobby, and nothing about it goes anywhere. Tried with a made-up Steam only.
 - The numbers beside mods and games count what the other filters leave, so no choice there leads to an empty list.
 - A line names those mods first that were searched for, then those that are missing here.

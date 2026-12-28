@@ -35,6 +35,9 @@ winreg = "0.55"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[build-dependencies]
+sha2 = "0.11"
+
 [dev-dependencies]
 # The writers are only for making test archives.
 rars = { version = "0.13.5", default-features = false, features = ["write"] }
