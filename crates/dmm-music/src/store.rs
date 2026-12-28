@@ -23,13 +23,11 @@ pub const MOST_LISTS: usize = 100;
 const MOST_JSON: u64 = 4 * 1024 * 1024;
 const MOST_NAME: usize = 60;
 const LIBRARY: &str = "library.json";
-const MOMENTS: &str = "moments.json";
+pub(crate) const MOMENTS: &str = "moments.json";
 /// The dial, in halves: 30.0 to 87.5.
-const DIAL: std::ops::RangeInclusive<i64> = 60..=175;
+pub(crate) const DIAL: std::ops::RangeInclusive<i64> = 60..=175;
 /// 45.0 belongs to Ambience, and 52.1 with some room around it to the game's own radio.
-const TAKEN: [i64; 4] = [90, 103, 104, 105];
-/// What is older than this comes from a game that is closed by now.
-const FRESH: u64 = 15;
+pub(crate) const TAKEN: [i64; 4] = [90, 103, 104, 105];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Song {
@@ -44,6 +42,8 @@ pub struct Song {
     pub cover: bool,
     /// Stays in all lists and never plays.
     pub skip: bool,
+    /// The line of Auto that it was made for. Only songs of the mod have one.
+    pub moment: String,
     /// It came with the mod and can't be changed.
     pub of_the_mod: bool,
     /// Its file is no longer there.
@@ -61,8 +61,6 @@ pub struct Playlist {
     pub place: f64,
     /// Its frequency, never the same as another one's.
     pub dial: f64,
-    /// Songs that come more or less often than the others.
-    pub often: Map<String, Value>,
     /// Songs from a shared list that aren't here yet.
     pub wanted: Vec<Wanted>,
     pub of_the_mod: bool,
@@ -86,8 +84,6 @@ pub enum Step {
     Repeat(String),
     Place(f64),
     Dial(f64),
-    /// "often" or "rarely". Anything else is as usual.
-    Often(String, String),
     /// A song that was wanted is there now.
     Found(String, String),
     /// Puts songs in front of another one, or at the end. Those that are in the list move.
@@ -104,7 +100,7 @@ pub struct Added {
 }
 
 pub struct Store {
-    dir: PathBuf,
+    pub(crate) dir: PathBuf,
     /// The songs that come with the mod.
     own: PathBuf,
 }
@@ -345,7 +341,7 @@ impl Store {
     }
 
     /// Moves a file to the removed ones.
-    fn put_away(&self, path: &Path, under: &str) -> Result<String> {
+    pub(crate) fn put_away(&self, path: &Path, under: &str) -> Result<String> {
         let removed = self.dir.join("removed").join(under);
         fs::create_dir_all(&removed).map_err(said)?;
         let name = free(
@@ -484,10 +480,10 @@ impl Store {
 
     // ---- Playlists ----
 
-    fn list_file(&self, id: &str) -> Result<PathBuf> {
+    pub(crate) fn list_file(&self, id: &str) -> Result<PathBuf> {
         let good = (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit());
         good.then(|| self.dir.join("playlists").join(format!("{id}.json")))
-            .ok_or_else(|| "This playlist came with the mod. Make a copy to change it.".into())
+            .ok_or_else(|| "This station came with the mod. Make a copy to change it.".into())
     }
 
     /// The mod's own, then the player's. One that can't be read is left out here and left alone.
@@ -528,9 +524,20 @@ impl Store {
 
     /// `dial` is the frequency it would like, 0 for any.
     pub fn new_list(&self, name: &str, dial: f64, songs: &[String]) -> Result<String> {
+        self.new_list_with(name, dial, songs, Map::new())
+    }
+
+    /// `wanted` has what is known about songs that aren't here.
+    pub(crate) fn new_list_with(
+        &self,
+        name: &str,
+        dial: f64,
+        songs: &[String],
+        wanted: Map<String, Value>,
+    ) -> Result<String> {
         let all = self.playlists()?;
         if all.iter().filter(|p| !p.of_the_mod).count() >= MOST_LISTS {
-            return Err(format!("There can be up to {MOST_LISTS} playlists."));
+            return Err(format!("There can be up to {MOST_LISTS} stations."));
         }
         let place = all.iter().map(|p| p.place).fold(0.0, f64::max) + 1.0;
         let mut taken: HashSet<i64> = TAKEN.into();
@@ -557,49 +564,10 @@ impl Store {
         let list = json.as_object_mut().expect("written above");
         apply(list, &Step::Name(name.into()))?;
         apply(list, &Step::Put(songs.to_vec(), None))?;
+        if !wanted.is_empty() {
+            list.insert("wanted".into(), wanted.into());
+        }
         write_json(&self.list_file(&id)?, std::mem::take(list))?;
-        Ok(id)
-    }
-
-    /// Makes a playlist of a shared text. Songs that aren't here keep their place in it.
-    pub fn paste(&self, text: &str) -> Result<String> {
-        let (name, dial, lines) = share::read(text);
-        if lines.is_empty() {
-            return Err("There is no playlist in this text.".into());
-        }
-        let own = self.songs()?;
-        let mut wanted = Map::new();
-        let mut ids = Vec::new();
-        for line in &lines {
-            ids.push(match share::find(line, &own) {
-                Some(song) => song.id.clone(),
-                None => {
-                    let about = format!("{}\n{}", line.title, line.artist);
-                    let id = format!("wanted-{}", &take_in::id_of(about.as_bytes())[..8]);
-                    let about = json!({ "title": line.title, "artist": line.artist, "seconds": line.seconds });
-                    wanted.insert(id.clone(), about);
-                    id
-                }
-            });
-        }
-        let name = if name.is_empty() {
-            "Shared playlist"
-        } else {
-            &name
-        };
-        let id = self.new_list(name, dial, &ids)?;
-        let file = self.list_file(&id)?;
-        let mut json = read_json(&file)?.ok_or("This playlist is no longer there.")?;
-        json.insert("wanted".into(), wanted.into());
-        let often = ids.iter().zip(&lines).filter(|(_, l)| !l.often.is_empty());
-        json.insert(
-            "often".into(),
-            often
-                .map(|(id, l)| (id.clone(), l.often.clone().into()))
-                .collect::<Map<_, _>>()
-                .into(),
-        );
-        write_json(&file, json)?;
         Ok(id)
     }
 
@@ -612,7 +580,6 @@ impl Store {
                     title: w.title.clone(),
                     artist: w.artist.clone(),
                     seconds: w.seconds,
-                    ..Default::default()
                 };
                 if let Some(song) = share::find(&line, &own) {
                     self.step(&list.id, &Step::Found(w.id.clone(), song.id.clone()))?;
@@ -625,7 +592,7 @@ impl Store {
     /// Does one step on what the file holds at this moment.
     pub fn step(&self, id: &str, step: &Step) -> Result<()> {
         let file = self.list_file(id)?;
-        let mut json = read_json(&file)?.ok_or("This playlist is no longer there.")?;
+        let mut json = read_json(&file)?.ok_or("This station is no longer there.")?;
         let before = json.clone();
         apply(&mut json, step)?;
         if json == before {
@@ -638,7 +605,12 @@ impl Store {
     pub fn remove_list(&self, id: &str) -> Result<String> {
         let file = self.list_file(id)?;
         if !is_file(&file) {
-            return Err("This playlist is no longer there.".into());
+            return Err("This station is no longer there.".into());
+        }
+        // So that the last one comes first among the removed ones. One that can't be read just moves.
+        if let Ok(Some(mut json)) = read_json(&file) {
+            json.insert("removed_at".into(), now().into());
+            write_json(&file, json)?;
         }
         self.put_away(&file, "playlists")
     }
@@ -653,38 +625,16 @@ impl Store {
             .unwrap_or_default();
         let to = self.list_file(id)?;
         if !fits(kept) || to.exists() {
-            return Err("This playlist is there already.".into());
+            return Err("This station is there already.".into());
         }
         let from = self.dir.join("removed").join("playlists").join(kept);
-        fs::rename(from, to).map_err(|_| "This playlist is gone.".into())
+        fs::rename(from, to).map_err(|_| "The file of this station is gone.".into())
     }
 
-    /// Which playlist plays when. Null for a moment that the player never set.
-    pub fn moments(&self) -> Result<Map<String, Value>> {
-        let json = read_json(&self.dir.join(MOMENTS))?.unwrap_or_default();
-        Ok(json
-            .get("moments")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default())
-    }
-
-    pub fn set_moment(&self, moment: &str, playlist: Option<&str>) -> Result<()> {
-        self.change_moments(|json| {
-            let all = json.entry("moments").or_insert_with(|| json!({}));
-            if !all.is_object() {
-                *all = json!({});
-            }
-            match playlist {
-                // Whatever else is set for this moment stays.
-                Some(id) if all[moment].is_object() => all[moment]["playlist"] = id.into(),
-                Some(id) => all[moment] = json!({ "playlist": id }),
-                None => drop(all.as_object_mut().map(|a| a.shift_remove(moment))),
-            }
-        })
-    }
-
-    fn change_moments(&self, change: impl FnOnce(&mut Map<String, Value>)) -> Result<()> {
+    pub(crate) fn change_moments(
+        &self,
+        change: impl FnOnce(&mut Map<String, Value>),
+    ) -> Result<()> {
         let file = self.dir.join(MOMENTS);
         let mut json = read_json(&file)?.unwrap_or_else(|| {
             let new = json!({ "format": 1, "number": 0, "moments": {}, "skip": [] });
@@ -696,25 +646,6 @@ impl Store {
             true => Ok(()),
             false => write_json(&file, json),
         }
-    }
-
-    // ---- The running game ----
-
-    pub fn ask(&self, what: &str, song: &str, playlist: &str) -> Result<()> {
-        let file = self.dir.join("ask.json");
-        let mut json = read_json(&file).ok().flatten().unwrap_or_default();
-        for (name, value) in [("do", what), ("song", song), ("playlist", playlist)] {
-            json.insert(name.into(), value.into());
-        }
-        json.insert("at".into(), now().into());
-        write_json(&file, json)
-    }
-
-    /// What the mod said last, if the game still runs.
-    pub fn state(&self) -> Option<Map<String, Value>> {
-        let state = read_json(&self.dir.join("state.json")).ok()??;
-        let written = state.get("written")?.as_f64()?;
-        ((now() as f64 - written).abs() <= FRESH as f64).then_some(state)
     }
 }
 
@@ -728,7 +659,7 @@ fn apply(list: &mut Map<String, Value>, step: &Step) -> Result<()> {
         Step::Name(name) => {
             let name = one_line(name, MOST_NAME);
             if name.is_empty() {
-                return Err("A playlist needs a name.".into());
+                return Err("A station needs a name.".into());
             }
             list.insert("name".into(), name.into());
         }
@@ -740,18 +671,8 @@ fn apply(list: &mut Map<String, Value>, step: &Step) -> Result<()> {
         Step::Repeat(_) => return Err("There is no such way to repeat.".into()),
         Step::Place(place) => drop(list.insert("place".into(), (*place).into())),
         Step::Dial(dial) => drop(list.insert("dial".into(), (*dial).into())),
-        Step::Often(song, how) => {
-            let often = map_mut(list, "often");
-            match how.as_str() {
-                "often" | "rarely" => drop(often.insert(song.clone(), how.as_str().into())),
-                _ => drop(often.shift_remove(song)),
-            }
-        }
         Step::Found(old, new) => {
             map_mut(list, "wanted").shift_remove(old);
-            if let Some(how) = map_mut(list, "often").shift_remove(old) {
-                map_mut(list, "often").insert(new.clone(), how);
-            }
             let songs = list_mut(list, "songs");
             let there = songs.iter().any(|s| s == new);
             match songs.iter().position(|s| s == old) {
@@ -779,7 +700,7 @@ fn apply(list: &mut Map<String, Value>, step: &Step) -> Result<()> {
                 .unwrap_or(songs.len());
             songs.splice(at..at, new);
             if songs.len() > MOST_SONGS {
-                return Err(format!("A playlist can have up to {MOST_SONGS} songs."));
+                return Err(format!("A station can have up to {MOST_SONGS} songs."));
             }
             list.insert("songs".into(), songs.into());
         }
@@ -814,6 +735,11 @@ fn songs_in(json: &Map<String, Value>, dir: &Path, of_the_mod: bool) -> Vec<Song
             shape: text("shape", 200),
             cover: s["cover"] == true,
             skip: false,
+            moment: if of_the_mod {
+                text("moment", 8)
+            } else {
+                String::new()
+            },
             id,
             file,
             of_the_mod,
@@ -868,10 +794,6 @@ fn playlist(json: &Map<String, Value>, id: Option<&str>) -> Option<Playlist> {
             .filter(|p| p.is_finite())
             .unwrap_or(0.0),
         dial: json.get("dial").and_then(Value::as_f64).unwrap_or(0.0),
-        often: map("often")
-            .filter(|(k, v)| is_id(k) && (**v == "often" || **v == "rarely"))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
         wanted: map("wanted")
             .filter(|(k, _)| is_id(k))
             .map(|(k, v)| Wanted {
@@ -886,12 +808,12 @@ fn playlist(json: &Map<String, Value>, id: Option<&str>) -> Option<Playlist> {
     .filter(|p| is_id(&p.id))
 }
 
-fn halves(dial: f64) -> i64 {
+pub(crate) fn halves(dial: f64) -> i64 {
     (dial * 2.0).round() as i64
 }
 
 /// The frequency itself, or the next free one above it. There are more than playlists.
-fn free_dial(wanted: f64, taken: &mut HashSet<i64>) -> f64 {
+pub(crate) fn free_dial(wanted: f64, taken: &mut HashSet<i64>) -> f64 {
     let first = Some(halves(wanted))
         .filter(|d| DIAL.contains(d))
         .unwrap_or(*DIAL.start());
@@ -901,13 +823,13 @@ fn free_dial(wanted: f64, taken: &mut HashSet<i64>) -> f64 {
     dial as f64 / 2.0
 }
 
-fn is_id(id: &str) -> bool {
+pub(crate) fn is_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 /// A plain name that stays in the folder it is looked for in. Asked before anything touches the
 /// disk, because on Windows only looking for `\\server\file` signs in there.
-fn fits(name: &str) -> bool {
+pub(crate) fn fits(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 255
         && !name.starts_with('.')
@@ -950,17 +872,17 @@ fn free(dir: &Path, name: &str) -> String {
         .unwrap_or_default()
 }
 
-fn is_file(path: &Path) -> bool {
+pub(crate) fn is_file(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_file())
 }
 
-fn entries<'a>(json: &'a Map<String, Value>, name: &str) -> &'a [Value] {
+pub(crate) fn entries<'a>(json: &'a Map<String, Value>, name: &str) -> &'a [Value] {
     json.get(name)
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
 }
 
-fn list_mut<'a>(json: &'a mut Map<String, Value>, name: &str) -> &'a mut Vec<Value> {
+pub(crate) fn list_mut<'a>(json: &'a mut Map<String, Value>, name: &str) -> &'a mut Vec<Value> {
     let place = json.entry(name).or_insert_with(|| json!([]));
     if !place.is_array() {
         *place = json!([]);
@@ -968,7 +890,10 @@ fn list_mut<'a>(json: &'a mut Map<String, Value>, name: &str) -> &'a mut Vec<Val
     place.as_array_mut().expect("made one above")
 }
 
-fn map_mut<'a>(json: &'a mut Map<String, Value>, name: &str) -> &'a mut Map<String, Value> {
+pub(crate) fn map_mut<'a>(
+    json: &'a mut Map<String, Value>,
+    name: &str,
+) -> &'a mut Map<String, Value> {
     let place = json.entry(name).or_insert_with(|| json!({}));
     if !place.is_object() {
         *place = json!({});
@@ -976,7 +901,7 @@ fn map_mut<'a>(json: &'a mut Map<String, Value>, name: &str) -> &'a mut Map<Stri
     place.as_object_mut().expect("made one above")
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -985,7 +910,7 @@ fn now() -> u64 {
 
 /// Nothing if there is no such file. An error if there is one that can't be read, so that
 /// nobody writes over it.
-fn read_json(file: &Path) -> Result<Option<Map<String, Value>>> {
+pub(crate) fn read_json(file: &Path) -> Result<Option<Map<String, Value>>> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
     let broken = || format!("{name} in the music folder can't be read.");
     let about = match file.symlink_metadata() {
@@ -1003,7 +928,7 @@ fn read_json(file: &Path) -> Result<Option<Map<String, Value>>> {
 }
 
 /// Counts it up and writes it.
-fn write_json(file: &Path, mut json: Map<String, Value>) -> Result<()> {
+pub(crate) fn write_json(file: &Path, mut json: Map<String, Value>) -> Result<()> {
     let number = json.get("number").and_then(Value::as_f64).unwrap_or(0.0);
     json.insert("number".into(), (number.clamp(0.0, 1e15) as u64 + 1).into());
     let text = serde_json::to_vec_pretty(&json).map_err(|e| e.to_string())?;
