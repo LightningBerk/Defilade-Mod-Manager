@@ -19,6 +19,7 @@ const SETTLE := 1.2                  # changes of the host are told together onc
 const LONGEST := 5.0                 # and at the latest after this
 const NO_NAME := "a player"          # what the game says while it doesn't know one
 const NAME_LATE := 5000
+const SEAT_LATE := 3000
 const COMPANION := "[Mods] "         # what our companion writes for people without the manager
 const TONES := {"text": "INK", "soft": "SOFT", "faint": "FAINT", "good": "GOOD", "warn": "WARN"}
 const WORDS := {"game": "Game", "mode": "Mode", "rules": "Rules"}
@@ -63,6 +64,7 @@ var _sure := 0                       # the player whom a second press removes
 var _sure_for := 0.0
 var _muted := {}
 var _lobby := 0
+var _begun := 0                      # when this lobby was seen first
 var _seen := {}                      # id -> name, who was here at the last look
 var _coming := {}                    # id -> when they came, until their name is there
 var _where := {}                     # id -> seat
@@ -127,25 +129,39 @@ func back() -> bool:
 	return false
 
 
+## One begins on what comes next, not on the first seat.
+func wants_foot() -> bool:
+	return true
+
+
 func foot() -> Array:
-	var out := []
 	if _line.number() == 0:
-		return out
+		return []
+	# The way on stands at the right end, as on every page. Leaving stands far from it.
+	var leave := {"text": "Leave", "press": _leave, "main": false, "off": ""}
 	if _line.at_door() != "":
-		out.append({"text": "Join", "press": _knock, "main": true, "off": ""})
-	elif _line.joinable():
-		out.append({"text": "Join the match", "press": _hub.matches.go_in, "main": true, "off": ""})
-	elif _line.phase() != "open":
-		out.append({"text": "Join the match", "press": func(): pass, "main": true, "off": _match_words()})
-	elif _line.i_am_owner():
-		out.append({"text": "Start", "press": _start, "main": true, "off": _why_not_start()})
-	else:
-		var ready := _am_ready()
-		out.append({"text": "Not ready" if ready else "Ready", "press": _set_ready.bind(not ready), "main": not ready, "off": ""})
-	if _line.at_door() == "":
-		out.append({"text": "Invite friends", "press": _line.invite, "main": false, "off": ""})
-	out.append({"text": "Leave", "press": _leave, "main": false, "off": ""})
-	return out
+		return [leave, {"text": "Join", "press": _knock, "main": true, "off": ""}]
+	var invite := {"text": "Invite friends", "press": _line.invite, "main": false, "off": ""}
+	if _line.joinable():
+		return [leave, invite, {"text": "Join the match", "press": _hub.matches.go_in, "main": true, "off": ""}]
+	if _line.phase() != "open":
+		return [leave, invite, {"text": "Join the match", "press": func(): pass, "main": true, "off": _match_words()}]
+	if _line.i_am_owner():
+		var alone := _has_nobody()
+		invite.main = alone      # a match against nobody can be started, but isn't what somebody new is here for
+		var start := {"text": "Start", "press": _start, "main": not alone, "off": _why_not_start()}
+		return [leave, start, invite] if alone else [leave, invite, start]
+	var ready := _am_ready()
+	return [leave, invite, {"text": "Cancel ready" if ready else "Ready", "press": _set_ready.bind(not ready), "main": not ready, "off": ""}]
+
+
+## Going to the menu doesn't leave the lobby, so the button says where it leads.
+func back_words() -> String:
+	return "Main menu"
+
+
+func _has_nobody() -> bool:
+	return _people_here().size() == 1 and not _seats.sides().any(func(side): return side.seats.any(func(s): return s.id == 0 and _ai_at(s.seat) != ""))
 
 
 # --- Building ------------------------------------------------------------------------------------
@@ -327,6 +343,7 @@ func refresh() -> void:
 ## Another lobby. Nothing of the last one may stay on the screen.
 func _begin() -> void:
 	_lobby = _line.number()
+	_begun = Time.get_ticks_msec()
 	_mods_shown = ""
 	_phase = _line.phase()
 	_ready_left = ""
@@ -786,7 +803,7 @@ func _draw_loose(people: Array) -> void:
 	var entries := []
 	for one in people:
 		if one.waits_at_door or one.seat == "":
-			entries.append([one.id, _look.plain(one.name, NAME_MOST), one.waits_at_door, _sure == one.id])
+			entries.append([one.id, _look.plain(one.name, NAME_MOST), one.waits_at_door, _sure == one.id, one.id == _line.me()])
 	var shown := str([entries, _line.i_am_owner()])
 	if shown == _loose_shown:
 		return
@@ -797,7 +814,7 @@ func _draw_loose(people: Array) -> void:
 	for entry in entries:
 		var row := HBoxContainer.new()
 		var words := "%s hasn't given the password yet" if entry[2] else "%s has no seat"
-		var label: Label = _text(words % entry[1], "faint")
+		var label: Label = _text(words % entry[1] if not entry[4] else "You have no seat yet", "faint" if not entry[4] else "text")
 		label.size_flags_horizontal = SIZE_EXPAND_FILL
 		row.add_child(label)
 		if _line.i_am_owner() and entry[0] != _line.me():
@@ -1143,15 +1160,18 @@ func _draw_status(people: Array) -> void:
 	elif _line.i_am_owner():
 		# What START waits for stands beside it.
 		if _why_not_start() == "":
-			text = ("Everybody is ready." if _ready_left == "" else "Everybody is still ready from the last match.") if people.size() > 1 else "Nobody else is here yet."
-			kind = "good" if people.size() > 1 else "soft"
+			text = ("Everybody is ready." if _ready_left == "" else "Everybody is still ready from the last match.") if people.size() > 1 else "Everybody is ready. The others are bots."
+			kind = "good"
+			if _has_nobody():
+				text = _what_alone()
+				kind = "text"
 			# Only said, because the host may start all the same.
 			var away := people.filter(func(p): return p.id in _not_back())
 			if not away.is_empty():
 				text = "%s %s still at the end of the last match." % [_names(away), "is" if away.size() == 1 else "are"]
 				kind = "soft"
 	elif not _am_ready():
-		text = "Press Ready when you want to play."
+		text = _without_seat() if _seats.seat_of(_line.me()) == "" else "Press Ready when you want to play."
 	elif _not_ready(people).is_empty():
 		text = "Everybody is ready. %s starts the match." % _look.plain(_name_of(_line.owner_number()), NAME_MOST)
 		kind = "good"
@@ -1160,6 +1180,23 @@ func _draw_status(people: Array) -> void:
 	if text == "" and _line.status() != "":
 		text = _look.plain(_line.status(), 160)
 	_set_text(_status, text, kind)
+
+
+## What somebody does who has just opened a lobby.
+func _what_alone() -> String:
+	var more := " or add bots" if _can_ai() else ""
+	if not _line.is_public():
+		return "Nobody else is here yet. Only friends find this lobby. Invite them%s." % more
+	return "Nobody else is here yet. Others find this lobby in the list%s. Invite friends%s." % [", but need its password" if _line.locked() else "", more]
+
+
+# The game gives a seat to whoever comes in, a moment later.
+func _without_seat() -> String:
+	if Time.get_ticks_msec() - _begun < SEAT_LATE:
+		_look_again = SEAT_LATE / 1000.0
+		return ""
+	var free: bool = _seats.sides().any(func(side): return side.seats.any(func(s): return s.id == 0 and _ai_at(s.seat) == ""))
+	return "Choose a free seat, then press Ready." if free else "All seats are taken. Wait for one, or ask %s for more." % _look.plain(_name_of(_line.owner_number()), NAME_MOST)
 
 
 ## Who still has the last match on their screen. Only known of players with the manager.

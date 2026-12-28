@@ -45,7 +45,11 @@ Mods that a player keeps to themselves are never in it, so no text may say that 
 
 ## Pages and panels
 
-A page is a Control with `setup(hub)`, `opened(arg)`, `closed()`, `refresh()`, `title()`, `foot()` and `back()`. A panel has the first four. `refresh` comes at most once a frame and may not take away focus or text. `foot` gives the buttons: `{"text", "press", "main", "off"}`, where `off` says why it can't be pressed. A page whose main button matters more than the first thing in it can have `wants_foot() -> true`, and the focus begins there. News at the foot goes when a page opens, so say it after `go`.
+A page is a Control with `setup(hub)`, `opened(arg)`, `closed()`, `refresh()`, `title()`, `foot()` and `back()`. A panel has the first four. `refresh` comes at most once a frame and may not take away focus or text. `foot` gives the buttons: `{"text", "press", "main", "off"}`, where `off` says why it can't be pressed. A page whose main button matters more than the first thing in it can have `wants_foot() -> true`, and the focus begins there. Whoever has the focus at the foot keeps it on the button with the same name, and what waits for the player (`main`) is at the far right, never "Leave". `back_words()` is for a page whose way back leads somewhere special, as in the room: the menu, while the player stays in the lobby. News at the foot goes when a page opens, so say it after `go`.
+
+The window makes everything on the pages larger (`_fit` in `window.gd`), by a button at its top right and a little by itself in small windows. So a page has to fit into 1280 x 720 of its own pixels, and whoever compares its places with those of the viewport divides by the scale of the canvas.
+
+The manager's window leads there by "Modded lobbies" at its foot (`src-tauri/src/lobby/way.js`), which also turns the menu on. `npm run preview` shows it with `/?state=agreed`.
 
 ## Trying it
 

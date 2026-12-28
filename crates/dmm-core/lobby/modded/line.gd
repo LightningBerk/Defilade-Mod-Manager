@@ -377,6 +377,11 @@ func _on_message(id: int, user: int, text: String, _kind: int) -> void:
 	changed.emit()
 
 
+## Whether strangers find it in the list.
+func is_public() -> bool:
+	return _lb.get("public") != false
+
+
 func invite() -> void:
 	if number() != 0:
 		_lb.invite()
