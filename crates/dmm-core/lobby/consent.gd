@@ -686,7 +686,7 @@ static func _app_number(text: String) -> Array:
 	var number := _version(of[0])
 	if number.is_empty() or of.size() > 2 or (of.size() == 2 and not (of[1].begins_with("test.") and of[1].trim_prefix("test.").is_valid_int())):
 		return []
-	return number + [1 if of.size() == 1 else 0, 0 if of.size() == 1 else int(of[1].trim_prefix("test."))]
+	return number + [1 if of.size() == 1 else 0, 0 if of.size() == 1 else number_of(of[1].trim_prefix("test."))]
 
 
 ## What is wrong with this player's own manager, as far as it counts in this lobby.
