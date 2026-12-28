@@ -70,6 +70,15 @@ The manager's window leads there by "Modded lobbies" at its foot (`src-tauri/src
 - Search and Destroy has team sizes of its own, from the game's list of them (`hunt_slots.gd`). Its armies are still chosen on the game's own lobby page.
 - Who can find a lobby is settled when it opens. The game has no way to change it later.
 
+## When it rests
+
+The user's wish (December 28, 2026): the menu, new lobbies and the question about mods rest unless the manager on this PC is known to be the newest. "Couldn't check" counts like "an update is out", because a firewall could keep an old one quiet.
+
+- `fresh.rs` writes the manager's answer into `manager.json` in the helper's folder, `../fresh.gd` reads it, and `../rest_page.gd` says why and what to do. A check counts for an hour. `rests()` in `hub.gd` is where the parts of this folder ask.
+- The button in the menu leads to that page instead of the list. No lobby opens and START waits with a reason. A match that runs goes on, and the game's own multiplayer isn't touched.
+- Each manager tells the lobby its version, a fingerprint of the source it was built from, and whether it is the newest (`dmm_app`). `app_problem` in `../consent.gd` is the only judge, and the room shows it under each name. It notices another build, never somebody who lies.
+- The try is `try_rests.gd`. In a test version `DMM_TEST_NEWER` stands in for the check: empty for "nothing newer", a version for "this is out", `@<file>` for what is in that file at the moment.
+
 ## Trying it
 
 `dev/modded/run.sh <Godot>` plays all tries on a made-up game with a made-up Steam: each page, the whole way from the menu to a rematch, two copies, a friend without the manager, only the keyboard, broken lobbies. Behind it a part of a try's name runs only that, and `pictures <folder> [page]` draws every page in two sizes. Look at those after a change to a page. GitHub's checks don't run it, so run it before each pull request.
