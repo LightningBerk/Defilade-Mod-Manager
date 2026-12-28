@@ -393,7 +393,7 @@ defilade-mod-manager numbers csv <folder>
 
 `numbers` without anything behind it lists the rest. Use the name of the program you downloaded.
 
-This was tried in a stand-in for the game with made-up numbers, not in Defilade itself yet (December 2026).
+This was tried in Defilade v0.1.277 on Windows, in three battles against the computer (December 2026). It hasn't been tried in a match with other players, on Mac, or with a real AI program.
 
 ## Where files go
 
