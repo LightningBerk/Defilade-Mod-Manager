@@ -213,13 +213,13 @@ fn hostile_files_reach_nothing_outside() {
     .ok();
     fs::write(
         t.store.dir().join("playlists/ac.json"),
-        r#"{"songs": ["../x", "ok", "ok", 4]}"#,
+        r#"{"songs": ["../x", "abc", "abc", "gone", 4]}"#,
     )
     .unwrap();
     assert_eq!(t.store.songs().unwrap().len(), 1);
     assert_eq!(t.store.file_of("abc", false), None);
     let lists = t.store.playlists().unwrap();
-    assert_eq!(lists.last().unwrap().songs, ["ok"]);
+    assert_eq!(lists.last().unwrap().songs, ["abc"]);
 }
 
 #[test]
@@ -398,4 +398,24 @@ fn finds_damaged_and_lost_songs_again() {
         (same.unwrap(), state(&ids[0])),
         (ids[0].clone(), Some((false, false)))
     );
+}
+
+#[test]
+fn removed_songs_leave_their_stations_until_they_come_back() {
+    let t = start();
+    let files = [wav(&t.from.join("a.wav"), 1), wav(&t.from.join("b.wav"), 2)];
+    let added = t.store.add(&files, &never(), &|_, _| {}).unwrap();
+    let ids: Vec<String> = added.into_iter().filter_map(|a| a.id).collect();
+    let list = t.store.new_list("Both", 0.0, &ids).unwrap();
+    let on = || {
+        let all = t.store.playlists().unwrap();
+        all.into_iter().find(|p| p.id == list).unwrap().songs
+    };
+    t.store.remove(&ids[..1]).unwrap();
+    assert_eq!(on(), ids[1..]);
+    t.store.put_back(&ids[0]).unwrap();
+    assert_eq!(on(), ids);
+    t.store.remove(&ids[..1]).unwrap();
+    t.store.empty_removed().unwrap();
+    assert_eq!(on(), ids[1..]);
 }

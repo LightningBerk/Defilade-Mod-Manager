@@ -119,7 +119,8 @@
   const WHY = { wma: "The radio can't read .wma. A free converter can turn it into .mp3.", txt: "This isn't a kind of song that can be added." };
   const commands = {
     music: ({ seen }) => {
-      const all = structuredClone({ songs, removed, stations: { all: stations, removed: removedStations.map(({ s, ...r }) => r), auto, parked } });
+      const here = (s) => ({ ...s, songs: s.songs.filter((id) => !removed.some((r) => r.id === id)) }); // As `playlists` in store.rs.
+      const all = structuredClone({ songs, removed, stations: { all: stations.map(here), removed: removedStations.map(({ s, ...r }) => r), auto, parked } });
       const mark = JSON.stringify(all);
       return { mark, all: mark === seen ? null : all, playing: playing() };
     },

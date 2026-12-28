@@ -714,11 +714,19 @@ impl Store {
     }
 
     /// The mod's own, then the player's. One that can't be read is left out here and left alone.
+    /// Songs that were removed keep their place in the file for when they come back, but don't show.
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
         let theirs = read_json(&self.own.join(LIBRARY))
             .ok()
             .flatten()
             .unwrap_or_default();
+        let own_songs = self.library().ok();
+        let known: Option<HashSet<&str>> = own_songs.as_ref().map(|own| {
+            let all = entries(own, "songs")
+                .iter()
+                .chain(entries(&theirs, "songs"));
+            all.filter_map(|s| s["id"].as_str()).collect()
+        });
         let theirs = theirs.get("playlist").and_then(Value::as_object);
         let mut out: Vec<_> = theirs.and_then(|p| playlist(p, None)).into_iter().collect();
         let mut own = Vec::new();
@@ -744,6 +752,11 @@ impl Store {
         let mut taken: HashSet<i64> = TAKEN.into();
         for list in &mut own {
             list.dial = free_dial(list.dial, &mut taken);
+            if let Some(known) = &known {
+                let wanted = &list.wanted;
+                let shows = |id: &str| known.contains(id) || wanted.iter().any(|w| w.id == id);
+                list.songs.retain(|id| shows(id));
+            }
         }
         out.append(&mut own);
         Ok(out)
@@ -972,17 +985,17 @@ fn songs_in(json: &Map<String, Value>, dir: &Path, of_the_mod: bool) -> Vec<Song
             shape: text("shape", 200),
             cover: s["cover"] == true,
             skip: false,
+            moment: if of_the_mod {
+                text("moment", 8)
+            } else {
+                String::new()
+            },
             damaged: s["damaged"] == true,
             added: number("added").max(0.0) as u64,
             even: s["even"] != false,
             measured: match s["even"] == false {
                 true => number("measured").clamp(-24.0, 12.0),
                 false => number("gain").clamp(-24.0, 12.0),
-            },
-            moment: if of_the_mod {
-                text("moment", 8)
-            } else {
-                String::new()
             },
             id,
             file,

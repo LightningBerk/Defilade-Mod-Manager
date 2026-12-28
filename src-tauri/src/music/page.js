@@ -93,9 +93,11 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---- Reading ----
 
   let reads = 0;
+  let underWay = 0; // Asking again meanwhile would drop the answer, and a slow PC would never show one.
   radio.read = async (first = false) => {
     const turn = ++reads;
     const of = now.of;
+    underWay++;
     try {
       const { mark, all, playing } = await invoke("music", { key: radio.key(), first, seen: now.mark });
       if (turn !== reads || of !== now.of) return; // Asked again since.
@@ -107,6 +109,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!same) radio.draw(!all);
     } catch (e) {
       if (turn === reads && of === now.of && now.problem !== String(e)) radio.failed(e);
+    } finally {
+      underWay--;
     }
   };
   function takeOver(all) {
@@ -117,14 +121,14 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const station of [...all.stations.all].sort((a, b) => a.dial - b.dial)) {
       for (const id of station.songs) now.on.set(id, [...(now.on.get(id) ?? []), station]);
     }
-    if (now.station && !now.stations.has(now.station)) now.station = "";
+    if (now.tab === "stations" && !now.stations.has(now.station)) now.station = ""; // In "All songs" it can stand for those on no station.
     if (now.panel === "song" && !now.songs.has(now.song)) now.panel = now.song = "";
   }
   const isShown = () => openTab === "pages" && root.isConnected && document.visibilityState === "visible";
   radio.isShown = isShown;
   // The radio in the game changes stations too, and says what is playing.
   setInterval(() => {
-    if (isShown() && now.of && !radio.hold && !occupied()) radio.read();
+    if (isShown() && now.of && !radio.hold && !occupied() && !underWay) radio.read();
   }, LOOK_AGAIN_MS);
 
   // ---- Drawing ----
