@@ -45,16 +45,17 @@ const says = (what, seconds = 5) => until(async () => (await text()).includes(wh
 const rows = () => run("return [...document.querySelectorAll('#radio .radio-row[data-id]')].map(r=>[r.dataset.id,r.querySelector('b').innerText])");
 /** A real click on a button with this text or this name. */
 async function press(what) {
-  const node = await until(
-    () =>
-      run(
-        `return [...document.querySelectorAll('#radio button, .radio-choice button, dialog[open] button')].find(b=>(b.innerText.trim()===arguments[0]||b.dataset.focus===arguments[0])&&b.checkVisibility()&&!b.disabled)??null`,
-        what,
-      ),
-    12,
-  );
-  if (!node) return ok(`button ${what}`, false, (await text()).slice(0, 200).replace(/\n/g, " | "));
-  await ask(`/element/${Object.values(node)[0]}/click`, {});
+  const find =
+    "return [...document.querySelectorAll('#radio button, .radio-choice button, dialog[open] button')].find(b=>(b.innerText.trim()===arguments[0]||b.dataset.focus===arguments[0])&&b.checkVisibility()&&!b.disabled)??null";
+  for (let n = 0; ; n++) {
+    const node = await until(() => run(find, what), 12);
+    if (!node) return ok(`button ${what}`, false, (await text()).slice(0, 200).replace(/\n/g, " | "));
+    try {
+      return await ask(`/element/${Object.values(node)[0]}/click`, {});
+    } catch (e) {
+      if (n > 3 || !/not found|stale/i.test(e.message)) throw e; // The page was drawn anew in between.
+    }
+  }
 }
 
 try {
@@ -98,6 +99,7 @@ try {
   await pic("song");
   await run("const i=document.querySelector('[data-focus=\"radio title\"]');i.value='New name';i.onchange()");
   ok("its title changes", await until(() => inLibrary().songs.find((s) => s.id === first)?.title === "New name"));
+  await says("Changed "); // Until then the page may still show how it was before.
   await press("Undo");
   ok("and back", await until(() => inLibrary().songs.find((s) => s.id === first)?.title === firstName));
   await run("document.querySelector('[data-focus=\"radio tick even\"]').click()");
