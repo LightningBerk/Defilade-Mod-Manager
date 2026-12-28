@@ -17,7 +17,7 @@ use crate::{
     inspector, keys,
     later::{Later, Slow},
     leaving::Leaving,
-    leftovers, live, mods, names, newest, report,
+    leftovers, live, mods, names, newest, numbers, report,
     saves::{self, LeftOut},
     Result,
 };
@@ -566,6 +566,7 @@ pub fn guard(
     if let Some((started, build)) = first.into_inner() {
         let loaded = live::loaded(&game);
         let _ = names::played(&game, build.as_deref());
+        let _ = numbers::played(&game, build.as_deref());
         let mut beside = beside.borrow().changes(&game);
         beside
             .different

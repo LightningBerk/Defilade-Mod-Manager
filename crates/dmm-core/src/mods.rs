@@ -10,6 +10,7 @@ use crate::{
     game::Game,
     inspector, keys, leftovers, live, names,
     nexus::Source,
+    numbers,
     order::{self, Key},
     pages, scenarios, snapshots,
     text::{one_line, paragraphs},
@@ -305,6 +306,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             || live::is_ours(&path)
             || inspector::is_ours(&path)
             || names::is_ours(&path)
+            || numbers::is_ours(&path)
             || snapshots::is_ours(&path)
             || is_for_lobbies(&path)
             || leftovers::is_one(&path)

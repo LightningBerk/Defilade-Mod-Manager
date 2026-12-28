@@ -5,7 +5,7 @@ extends RefCounted
 const RULES := 1
 const MOST := 400
 # Our own helpers, until that file says which ones are there.
-const HELPERS := ["dmm_live", "dmm_closing", "dmm_keys", "dmm_names", "dmm_developer", "dmm_snapshots", "dmm_inspector"]
+const HELPERS := ["dmm_live", "dmm_closing", "dmm_keys", "dmm_names", "dmm_numbers", "dmm_developer", "dmm_snapshots", "dmm_lobby", "dmm_inspector"]
 
 var _se: Node
 var _api

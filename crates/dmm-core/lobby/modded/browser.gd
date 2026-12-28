@@ -147,7 +147,7 @@ func back() -> bool:
 
 func foot() -> Array:
 	var r := _row_of(_chosen)
-	var why: String = _search.CUT_OFF if _cut else ""
+	var why: String = _hub.line.CUT_OFF if _cut else ""
 	var bar: String = _rules.barred(r) if not r.is_empty() else "Choose a lobby first."
 	if _hub.line.joining() != 0:
 		why = "On the way into the lobby. Back stops it."
@@ -177,7 +177,7 @@ func _process(delta: float) -> void:
 		if _on_the_way == 0 and _open:
 			_next = minf(_next, 0.5)
 	# The connection went or came back: that shows at once, not only at the next look.
-	if not _search.searching and _search.is_cut_off() != _cut:
+	if not _search.searching and _hub.line.is_cut_off() != _cut:
 		_look_now()
 	if _due:
 		_put_lines()
@@ -193,7 +193,7 @@ func _process(delta: float) -> void:
 
 func _look_now(anew := false) -> void:
 	_next = AGAIN
-	_cut = _search.is_cut_off()
+	_cut = _hub.line.is_cut_off()
 	_search.look(_hub.mine(), anew)
 
 

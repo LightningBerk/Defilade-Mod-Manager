@@ -153,7 +153,7 @@ func _ready() -> void:
 	_check("also in the middle of taking one out", "reloaded" in await _answer("answer.json", number))
 	await _ask("child", "child", "load")
 	_check("a reload keeps them, once each", ["plain", "late", "child", "lobbied", "switched"].all(func(id): return _runs(id) and _copies(id) == 1))
-	_check("what stayed behind is still known, the late order isn't", _noted().remains == ["rules", "messy", "share_d"] and _noted().late == ["child"])
+	_check("what stayed behind is still known, the late order isn't", _noted().remains == ["rules", "careless", "messy", "share_d"] and _noted().late == ["child"])
 	se.set_mod_enabled("late", false)
 	se.set_mod_enabled("late", true)
 	_check("one that was off and on again in the F9 menu comes last, too", _noted().late == ["child", "late"])
@@ -222,6 +222,13 @@ func _taking_out(rule) -> void:
 	_check("an update brings all of its files", before == [1, 1, 1, 0.5] and se.mods.parts.nodes[0].versions == [2, 2, 2, 0.75])
 	_check("one that brought files says so", await _ask("rules", "rules", "unload") == "" and _noted().remains == ["rules"] and _noted().partly == [] and _left().size() == 1 and "files" in _left()[0])
 	await _ask("rules")
+	for id in ["player", "careless"]:
+		_turn_on(id)
+		await _ask(id)
+	_check("a mod that leaves its sound channel behind is told, without the channel of one that goes on playing",
+			await _ask("careless", "careless", "unload") == "" and _left() == ["set_bus_mute CarelessChannel", "set_bus_volume_db CarelessChannel"])
+	AudioServer.remove_bus(AudioServer.get_bus_index("CarelessChannel"))
+	_check("one that takes it away leaves nothing", await _ask("player", "player", "unload") == "" and _left() == [])
 	_turn_on("messy")
 	var fps := Engine.max_fps
 	await _ask("messy")
