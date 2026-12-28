@@ -24,7 +24,7 @@ use dmm_core::{
     mods::{self, Mod},
     names::{self, Affected, Hits, Reference, Show},
     nexus::{self, Source, Trouble},
-    notes,
+    notes, online,
     order::{self, Key},
     pack::{self, Packed},
     pages,
@@ -35,14 +35,15 @@ use dmm_core::{
     scan::{self, Candidate, Download, InDownloads, Scan, Wanted},
     scenarios::{self, Scenario, Seen, Wish},
     session::{self, News},
-    settings::{self, Setting, Switch},
+    settings::{self, BattleProcess, Setting, SoloBattles, Switch},
     share::{self, Shared},
     snapshots::{self, Ask, Snapshot},
+    tags,
     updates::{self, Check},
     Result,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -60,12 +61,20 @@ const GUARD: &str = "--guard";
 /// Tells the guard that what `Slow` found comes through its standard input. Not as a file, which
 /// a mod could change.
 const FROM_INPUT: &str = "-";
+/// What the Windows uninstaller runs first (`installer.nsh`). It ends with 0 if the game is as
+/// Steam installed it, with `STILL_OPEN` if it is running with mods.
+const PUT_BACK: &str = "--put-back";
+const STILL_OPEN: i32 = 2;
+/// What the installer runs last: a new guard for a game that is open with mods, or tidying up.
+const LOOK_AFTER: &str = "--look-after";
 /// How old that may get, in seconds, before the window looks again.
 const SLOW_AGE: u64 = 600;
 const MAX_INPUT: u64 = 4 * 1024 * 1024;
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3?tab=files";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
 const SEARCH_PAGE: &str = "https://www.nexusmods.com/games/defilade/mods";
+/// The invite must never expire, because copies of the app keep it for good.
+const DISCORD: &str = "https://discord.gg/24GhreBjgg";
 /// As in `tauri.conf.json`. A test compares the two.
 const IDENTIFIER: &str = "io.github.notintheband.defilade-mod-manager";
 const SETTINGS: &str = "settings.json";
@@ -192,9 +201,12 @@ struct Settings {
     add_from: Option<PathBuf>,
     /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
     kept: Vec<String>,
-    /// "Allow Multiplayer Mods", only in development builds.
+    /// "Allow Multiplayer Mods". Experimental.
     #[cfg(feature = "lobby-mods")]
     multiplayer_mods: bool,
+    /// Ids of mods that others in a lobby don't hear of. Can only be chosen in test versions.
+    #[cfg(feature = "lobby-mods")]
+    private_mods: Vec<String>,
 }
 
 impl Default for Settings {
@@ -207,6 +219,19 @@ impl Default for Settings {
             kept: vec![],
             #[cfg(feature = "lobby-mods")]
             multiplayer_mods: false,
+            #[cfg(feature = "lobby-mods")]
+            private_mods: vec![],
+        }
+    }
+}
+
+impl Settings {
+    /// For a file that can't be read or understood. The person may have turned the update checks
+    /// off, so don't go online.
+    fn unknown() -> Self {
+        Settings {
+            check_updates: false,
+            ..Settings::default()
         }
     }
 }
@@ -236,12 +261,25 @@ struct View {
     adding: bool,
     /// Why the game that is running can't load mods, such as after an update.
     live_problem: Option<String>,
+    /// Why that has to wait right now, such as until a battle is over.
+    live_busy: Option<String>,
+    /// Ids of the mods that run, as they were started, and of those with a part that waits for the
+    /// next start.
+    order: Vec<String>,
+    partly: Vec<String>,
+    /// Names of mods that were taken out and left something behind.
+    remains: Vec<String>,
+    strays: Vec<String>,
+    /// Ids of the mods that are on and couldn't start in the running game, with the reason.
+    failed: BTreeMap<String, String>,
     /// A game with mods is starting, running or being cleaned up after.
     guarded: bool,
     /// The last game with mods.
     report: Option<LastGame>,
     /// DefiladeSE's own switches that are on.
     switches: Vec<Switch>,
+    /// Where solo battles run. Nothing before DefiladeSE 1.3.0, which has a switch for it.
+    solo: Option<SoloBattles>,
     presets: Option<presets::View>,
     /// Only while developer mode is on.
     developer: Option<Developer>,
@@ -291,35 +329,44 @@ fn read_settings(app: &AppHandle) -> Settings {
 }
 
 fn read_settings_in(dir: &Path) -> Settings {
-    let Ok(bytes) = std::fs::read(dir.join(SETTINGS)) else {
-        return Settings::default();
-    };
-    // If it is damaged, the person may have turned the update checks off, so don't go online.
-    serde_json::from_slice(&bytes).unwrap_or(Settings {
-        game_dir: None,
-        check_updates: false,
-        kept: vec![],
-        ..Settings::default()
-    })
+    saved_settings(&dir.join(SETTINGS)).unwrap_or_else(|_| Settings::unknown())
+}
+
+/// An error if the file is there but can't be opened, such as while another program holds it.
+fn saved_settings(file: &Path) -> std::io::Result<Settings> {
+    match std::fs::read(file) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_else(|_| Settings::unknown())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+        Err(e) => Err(e),
+    }
 }
 
 fn change_settings(app: &AppHandle, action: impl FnOnce(&mut Settings)) -> Result<()> {
+    change_settings_in(&settings_file(app)?, action)
+}
+
+fn change_settings_in(file: &Path, action: impl FnOnce(&mut Settings)) -> Result<()> {
+    // Commands run beside each other, and one may not undo what another just saved.
+    static CHANGING: Mutex<()> = Mutex::new(());
+    let _guard = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
     let what = "Could not save settings";
-    let file = settings_file(app)?;
-    let mut settings = read_settings(app);
+    // Writing over what can't be read now would lose it.
+    let mut settings = saved_settings(file).map_err(|e| format!("{what}: {e}"))?;
     action(&mut settings);
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{what}: {e}"))?;
     }
     let json = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
-    dmm_core::write_json(&file, &json, what)
+    dmm_core::write_json(file, &json, what)
 }
 
 fn find_game(app: &AppHandle) -> Option<Game> {
-    read_settings(app)
-        .game_dir
-        .and_then(|dir| Game::at(&dir))
-        .or_else(Game::detect)
+    find_game_with(&read_settings(app))
+}
+
+fn find_game_with(settings: &Settings) -> Option<Game> {
+    let chosen = settings.game_dir.as_ref();
+    chosen.and_then(|dir| Game::at(dir)).or_else(Game::detect)
 }
 
 fn game(app: &AppHandle) -> Result<Game> {
@@ -351,8 +398,14 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         let _ = names::collect(g, &dir.join(NAMES));
         look_early(&app);
     }
+    #[cfg(feature = "lobby-mods")]
+    if let Some(g) = game.as_ref().filter(|_| running && guarded) {
+        // Only a more exact list, so a failure isn't worth a message.
+        let _ = dmm_core::lobby::refresh(g);
+    }
     let helper = running && guarded && game.as_ref().is_some_and(live::is_there);
-    let live_problem = game.as_ref().filter(|_| helper).and_then(live::problem);
+    let live_now = game.as_ref().filter(|_| helper).map(live::state);
+    let live_now = live_now.unwrap_or_default();
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
     let damaged = damaged(&app);
     let usable = game.as_ref().filter(|_| !damaged.contains(&"presets"));
@@ -376,11 +429,18 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         extender_version: game.as_ref().and_then(extender::version),
         running,
         live: helper,
-        adding: !running || (helper && live_problem.is_none() && with_guard(|_| ()).is_some()),
-        live_problem,
+        adding: !running || (helper && live_now.problem.is_none() && with_guard(|_| ()).is_some()),
+        live_problem: live_now.problem,
+        live_busy: live_now.busy,
+        order: live_now.order,
+        partly: live_now.partly,
+        remains: live_now.remains,
+        strays: live_now.strays,
+        failed: live_now.failed,
         guarded,
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),
+        solo: (game.as_ref()).and_then(|g| settings::solo_battles(g, &mods)),
         problem: (!problems.is_empty()).then(|| problems.join("\n")),
         damaged,
         mods,
@@ -512,6 +572,21 @@ fn update_manager(app: AppHandle, busy: State<Busy>) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "github")]
+fn updating() -> bool {
+    upgrade::Place::find().is_some_and(|place| upgrade::under_way(&place))
+}
+
+/// Somebody opened the manager while it is being replaced. The new version comes up by itself, and
+/// an old one beside it would be in the way. If it takes too long, any window is better than none.
+#[cfg(feature = "github")]
+fn wait_for_update() {
+    let begun = std::time::Instant::now();
+    while updating() && begun.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 /// Whether this start follows an update, and how that went. Answers once.
 #[cfg(feature = "github")]
 #[tauri::command(async)]
@@ -621,7 +696,7 @@ fn is_trusted(m: &Candidate, trusted: &Trusted) -> bool {
 #[tauri::command(async)]
 fn new_downloads(app: AppHandle, busy: State<Busy>) -> Result<Vec<Download>> {
     let trusted = read_trusted(&app)?;
-    let Some(dir) = dirs::download_dir() else {
+    let Some(dir) = downloads_folder() else {
         return Ok(vec![]);
     };
     change_or_add(&app, &busy, |game, running| {
@@ -647,10 +722,25 @@ fn listed_downloads(
     wanted: Vec<Wanted>,
     seen: String,
 ) -> Result<InDownloads> {
-    let dir = dirs::download_dir().ok_or("There is no downloads folder")?;
+    let mut dirs: Vec<PathBuf> = downloads_folder().into_iter().collect();
+    // Where the person last took mods from. Their browser may save there.
+    let last = read_settings(&app).add_from;
+    dirs.extend(last.filter(|d| d.is_dir() && !dirs.contains(d)));
     change_or_add(&app, &busy, |game, _| {
-        Ok(scan::arrived(game, &dir, &wanted, &seen))
+        // What is beside the installed mods is no download, such as those that were removed.
+        let ours = |d: &PathBuf| {
+            let mut places = game.mod_roots.iter().filter_map(|r| r.parent());
+            places.any(|p| d.starts_with(p))
+        };
+        dirs.retain(|d| !ours(d));
+        Ok(scan::arrived(game, &dirs, &wanted, &seen))
     })
+}
+
+/// Some Linux systems don't say where it is.
+fn downloads_folder() -> Option<PathBuf> {
+    let usual = || dirs::home_dir().map(|home| home.join("Downloads"));
+    dirs::download_dir().or_else(|| usual().filter(|d| d.is_dir()))
 }
 
 /// Which pages of a pasted list are closed. Asks Nexus Mods, so not if the player turned that off.
@@ -694,6 +784,27 @@ fn put_back_mod(
         trusted.extend(accepted);
         trusted.write(&dir.join(TRUSTED))?;
         Presets::read(&dir.join(PRESETS), &before)?.place_new(&before, game)?;
+        Ok(name)
+    })
+}
+
+/// Puts back the version that an update replaced, because the running game couldn't load the new
+/// one. Asks nothing: what it can do was accepted when it ran, or it is refused.
+#[tauri::command(async)]
+fn undo_update(app: AppHandle, busy: State<Busy>, place: Place) -> Result<String> {
+    let trusted = read_trusted(&app)?;
+    change_or_add(&app, &busy, |game, _| {
+        let id = removed::look(game, &place)?.id;
+        let name = removed::undo_update(game, &place, &trusted)?;
+        // Otherwise the guard would report it as something that changed by itself.
+        let all = mods::list(game);
+        if let Some(added) = all
+            .iter()
+            .find(|m| m.id.eq_ignore_ascii_case(&id))
+            .and_then(|m| Added::of(game, m))
+        {
+            with_guard(|link| link.news.send(News::Added(added)));
+        }
         Ok(name)
     })
 }
@@ -769,7 +880,20 @@ fn change<T>(
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(app)?;
     refuse_while_running(&game)?;
-    action(&game)
+    change_closed(&game, action)
+}
+
+/// Changes mods while the game is closed, so that the guard doesn't take it for something that a
+/// mod did.
+fn change_closed<T>(game: &Game, action: impl FnOnce(&Game) -> Result<T>) -> Result<T> {
+    // After a game it compares the mods with those from before. That takes a few seconds.
+    session::let_close(game);
+    let done = action(game);
+    // Before a game, also if only half of it worked.
+    if session::waiting(game) {
+        with_guard(|link| link.news.send(News::Changed));
+    }
+    done
 }
 
 /// The same for what also works while the game runs, because it leaves alone what that uses.
@@ -783,8 +907,9 @@ fn change_or_add<T>(
     let running = session::game_running(game.build);
     if running {
         refuse_adding(&game)?;
+        return action(&game, true);
     }
-    action(&game, running)
+    change_closed(&game, |game| action(game, false))
 }
 
 /// Adding a mod during a game only makes sense if the game can load it, and only the guard can
@@ -806,9 +931,9 @@ fn refuse_while_running(game: &Game) -> Result<()> {
     Ok(())
 }
 
-/// Loads a mod into the running game. True if a part of it only starts with the next one.
+/// Loads a mod into the running game. Returns the errors that were logged meanwhile.
 #[tauri::command(async)]
-fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
+fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<Vec<String>> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
     if !session::game_running(game.build) || !session::guarded(&game) {
@@ -819,8 +944,26 @@ fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
     if !read_trusted(&app)?.covers(&m.id, &findings) {
         return Err(format!("{} can do things outside the game that you haven't accepted yet. Look at \"What it can do\" in its details first.", m.name));
     }
-    let m = live::load(&game, &key)?;
-    Ok(live::needs_restart(&game, &m))
+    live::load(&game, &key)
+}
+
+/// Whether the running game holds on to files of this mod until it closes, also after taking it out.
+#[tauri::command(async)]
+fn live_stays(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    Ok(live::stays(&game, &find_mod(&game, &key)?))
+}
+
+/// Why the running game can't load or take out anything at the moment, or nothing.
+#[tauri::command(async)]
+fn live_stuck(app: AppHandle, busy: State<Busy>) -> Result<Option<String>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    if !session::game_running(game.build) {
+        return Ok(Some("Defilade isn't running any more.".into()));
+    }
+    Ok(live::stuck(&game))
 }
 
 /// Takes a mod out of the running game and turns it off. Returns what it may have left behind.
@@ -831,7 +974,31 @@ fn take_out(app: AppHandle, busy: State<Busy>, key: Key) -> Result<Vec<String>> 
     if !session::game_running(game.build) || !session::guarded(&game) {
         return Err("Start Defilade with Play here first".into());
     }
-    live::unload(&game, &key)
+    let trusted = read_trusted(&app)?;
+    live::unload(&game, &key, &|m| accepted(&game, &trusted, m))
+}
+
+/// Whether the person has accepted what the files of this mod can do as they are now.
+fn accepted(game: &Game, trusted: &Trusted, m: &Mod) -> bool {
+    trusted.covers(&m.id, &check::folder(&mods::path_of(game, m)))
+}
+
+/// Whether mods that change the same thing run in another order than after a restart.
+#[tauri::command(async)]
+fn live_places(app: AppHandle) -> Result<live::Places> {
+    Ok(live::places(&game(&app)?))
+}
+
+/// Starts such mods again in the running game, in the order of a normal start. Returns their names.
+#[tauri::command(async)]
+fn live_arrange(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    if !session::game_running(game.build) || !session::guarded(&game) {
+        return Err("Start Defilade with Play here first".into());
+    }
+    let trusted = read_trusted(&app)?;
+    live::arrange(&game, &|m| accepted(&game, &trusted, m))
 }
 
 #[tauri::command(async)]
@@ -863,6 +1030,18 @@ struct Checked {
     trusted: bool,
 }
 
+/// How each mod is limited, online and in solo battles.
+#[tauri::command(async)]
+fn mod_tags(app: AppHandle) -> Result<Vec<tags::Tagged>> {
+    let game = game(&app)?;
+    let found = online::all(&game);
+    #[cfg_attr(not(feature = "lobby-mods"), allow(unused_mut))]
+    let mut tagged = tags::all(&game, &found);
+    #[cfg(feature = "lobby-mods")]
+    lobby::add_agreed(&game, &found, &mut tagged);
+    Ok(tagged)
+}
+
 /// Looks through every installed mod, also ones that were put there by hand.
 #[tauri::command(async)]
 fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
@@ -880,7 +1059,7 @@ fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
         let threads: Vec<_> = (0..4).map(|_| s.spawn(look)).collect();
         let done = threads
             .into_iter()
-            .map(|t| t.join().expect("the check doesn't panic"));
+            .map(|t| t.join().expect("the check catches its own mistakes"));
         done.flatten().collect()
     });
     let checked = found.into_iter().map(|(m, findings)| Checked {
@@ -1053,6 +1232,12 @@ fn undo_part(app: AppHandle, busy: State<Busy>, mod_id: String, setting: String)
 #[tauri::command(async)]
 fn undo_key(app: AppHandle, busy: State<Busy>, mod_id: String, action: String) -> Result<()> {
     change(&app, &busy, |game| keys::undo(game, &mod_id, &action))
+}
+
+/// Where solo battles run, since DefiladeSE 1.3.0.
+#[tauri::command(async)]
+fn set_solo_battles(app: AppHandle, busy: State<Busy>, choice: BattleProcess) -> Result<()> {
+    change(&app, &busy, |game| settings::set_solo_battles(game, choice))
 }
 
 /// One of DefiladeSE's own switches.
@@ -1330,7 +1515,10 @@ fn preset_add(app: AppHandle, busy: State<Busy>, name: String, own_settings: boo
 #[tauri::command(async)]
 fn preset_rename(app: AppHandle, busy: State<Busy>, from: String, to: String) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    change_presets(&app, &game(&app)?, |p, _| p.rename(&from, &to))
+    change_presets(&app, &game(&app)?, |p, _| p.rename(&from, &to))?;
+    #[cfg(feature = "lobby-mods")]
+    lobby::back::renamed(&app, &from, to.trim())?;
+    Ok(())
 }
 
 /// The copies made before games with mods, compared with the saves as they are now.
@@ -1373,11 +1561,43 @@ fn read_list(app: AppHandle, busy: State<Busy>, text: String) -> Result<presets:
 }
 
 #[tauri::command(async)]
-fn preset_add_list(app: AppHandle, busy: State<Busy>, text: String, name: String) -> Result<()> {
+fn preset_add_list(
+    app: AppHandle,
+    busy: State<Busy>,
+    text: String,
+    name: String,
+    instead: Option<String>,
+) -> Result<()> {
     let list = share::read(&text)?;
     change(&app, &busy, |game| {
-        change_presets(&app, game, |p, _| p.add_list(&name, list, game))
+        change_presets(&app, game, |p, _| {
+            p.add_list(&name, list, instead.as_deref(), game)
+        })
     })
+}
+
+/// What a preset turns on, for loading it into the running game.
+#[tauri::command(async)]
+fn preset_mods(app: AppHandle, busy: State<Busy>, name: String) -> Result<Vec<share::Item>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let file = config_dir(&app)?.join(PRESETS);
+    let presets = Presets::read(&file, &mods::list(&game(&app)?))?;
+    presets
+        .items(&name)
+        .ok_or_else(|| "That preset is gone".into())
+}
+
+/// Takes a preset as the current one once exactly its mods run. Only their load order can change.
+#[tauri::command(async)]
+fn preset_adopt(app: AppHandle, busy: State<Busy>, name: String) -> Result<bool> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut done = false;
+    let game = game(&app)?;
+    change_presets(&app, &game, |p, _| {
+        done = p.adopt(&name, &game)?;
+        Ok(())
+    })?;
+    Ok(done)
 }
 
 /// Keeps a list as a preset without switching to it, so also while the game runs. Returns its name.
@@ -1455,12 +1675,21 @@ fn open_mod_page(app: AppHandle, key: Key, files: bool) -> Result<()> {
 }
 
 /// Searches Defilade's mods on Nexus Mods for a mod that another one needs.
+/// Whoever has no browser set up gets the address at least.
+fn open_in_browser(app: &AppHandle, url: &str) -> Result<()> {
+    let opened = app.opener().open_url(url, None::<&str>);
+    opened.map_err(|_| format!("No browser opened. Go to this address yourself: {url}"))
+}
+
+#[tauri::command(async)]
+fn open_discord(app: AppHandle) -> Result<()> {
+    open_in_browser(&app, DISCORD)
+}
+
 #[tauri::command(async)]
 fn find_on_nexus(app: AppHandle, name: String) -> Result<()> {
     let url = search_page(&name)?;
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| e.to_string())
+    open_in_browser(&app, &url)
 }
 
 /// The name comes from a mod, so it can hold anything. Often it is only an id, such as
@@ -1525,6 +1754,7 @@ fn start_with(
     if ask.is_some() && extender::status(game) != Status::Installed {
         return Err("Snapshots need DefiladeSE".into());
     }
+    session::let_close(game);
     if !session::active(game) {
         let config = Config::read(&config_dir.join(DEVELOPER));
         developer::prepare(game, &config)?;
@@ -1540,6 +1770,13 @@ fn start_with(
         return Err("Defilade is already running or starting".into());
     }
     scenarios::say_hello(game, env!("CARGO_PKG_VERSION"));
+    #[cfg(feature = "lobby-mods")]
+    let (again, link) = {
+        // Play while the way back to a lobby is already asked for asks for the same again.
+        let again = session::waiting(game);
+        let asked = || lobby::back::asked(config_dir).filter(|_| again);
+        (again, link.or_else(asked))
+    };
     session::play(
         game,
         copy,
@@ -1547,8 +1784,9 @@ fn start_with(
         || {
             // As late as this, so that only this one game finds it. A failed start takes it out.
             #[cfg(feature = "lobby-mods")]
-            if read_settings_in(config_dir).multiplayer_mods {
+            if !again && read_settings_in(config_dir).multiplayer_mods {
                 dmm_core::lobby::prepare(game)?;
+                dmm_core::lobby::set_private(game, &read_settings_in(config_dir).private_mods)?;
             }
             open_link(link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}")))
         },
@@ -1607,9 +1845,7 @@ fn open_need_page(app: AppHandle, page: u32, files: Option<bool>) -> Result<()> 
         Some(true) => nexus::files(page),
         _ => nexus::page(page),
     };
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| e.to_string())
+    open_in_browser(&app, &url)
 }
 
 /// Ends the running game at once. Not under the lock, because it can take a few seconds and
@@ -1784,9 +2020,7 @@ fn open_page(app: AppHandle, page: Page) -> Result<()> {
         Page::Nexus => manager::NEXUS_PAGE,
         Page::GitHub => manager::GITHUB_PAGE,
     };
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| e.to_string())
+    open_in_browser(&app, url)
 }
 
 /// Keeps the window on the app's own page. A link dropped on it would otherwise open there on
@@ -1831,6 +2065,26 @@ fn main() {
         let args: Vec<_> = args.map(|a| a.to_string_lossy().into_owned()).collect();
         std::process::exit(command::run(&args));
     }
+    if first.as_ref().is_some_and(|a| a == PUT_BACK) {
+        let settings = config_dir_without_app().map(|dir| read_settings_in(&dir));
+        std::process::exit(match settings.ok().and_then(|s| find_game_with(&s)) {
+            None => 0,
+            Some(game) => match session::put_back_for_good(&game) {
+                Ok(true) => 0,
+                Ok(false) => STILL_OPEN,
+                Err(_) => 1,
+            },
+        });
+    }
+    if first.as_ref().is_some_and(|a| a == LOOK_AFTER) {
+        let done = config_dir_without_app().and_then(|dir| {
+            let game = find_game_with(&read_settings_in(&dir));
+            game.map_or(Ok(()), |g| {
+                session::tidy(&g, || spawn_guard(&dir, &g, None))
+            })
+        });
+        std::process::exit(i32::from(done.is_err()));
+    }
     if first.is_some_and(|a| a == GUARD) {
         let done = args.next().map(|dir| {
             let accepted = args.next().map(PathBuf::from);
@@ -1854,7 +2108,18 @@ fn main() {
         };
         Arrived(Mutex::new(outcome))
     };
-    let only = match config_dir_without_app().map(|dir| once::start(&dir)) {
+    let start = config_dir_without_app().map(|dir| once::start(&dir));
+    #[cfg(feature = "github")]
+    let start = match start {
+        Ok(once::Start::Only(only)) if std::env::args_os().len() == 1 && updating() => {
+            // Not while waiting, or the new version would find that place taken.
+            drop(only);
+            wait_for_update();
+            config_dir_without_app().map(|dir| once::start(&dir))
+        }
+        start => start,
+    };
+    let only = match start {
         Ok(once::Start::Only(only)) => Some(only),
         // An update has to see its new version open, or it takes that for broken.
         Ok(once::Start::Another) if std::env::args_os().len() == 1 => return,
@@ -1893,6 +2158,8 @@ fn main() {
             if let Some(only) = only {
                 only.listen(app.handle().clone());
             }
+            #[cfg(feature = "lobby-mods")]
+            lobby::fresh::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1921,6 +2188,12 @@ fn main() {
             #[cfg(feature = "lobby-mods")]
             lobby::set_multiplayer_mods,
             #[cfg(feature = "lobby-mods")]
+            lobby::can_keep_mods,
+            #[cfg(feature = "lobby-mods")]
+            lobby::private_mods,
+            #[cfg(feature = "lobby-mods")]
+            lobby::set_private_mod,
+            #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_here,
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_wanted,
@@ -1933,10 +2206,12 @@ fn main() {
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_forget,
             #[cfg(feature = "lobby-mods")]
-            lobby::mod_marks,
+            lobby::back::lobby_use,
+            mod_tags,
             changelog,
             open_mod_page,
             find_on_nexus,
+            open_discord,
             choose_game,
             choose_mods,
             scan_mods,
@@ -1944,10 +2219,15 @@ fn main() {
             new_downloads,
             removed_mods,
             look_at_removed,
+            undo_update,
             put_back_mod,
             set_all_enabled,
             load_now,
             take_out,
+            live_places,
+            live_arrange,
+            live_stays,
+            live_stuck,
             remove,
             reorder,
             mod_settings,
@@ -1962,6 +2242,7 @@ fn main() {
             undo_part,
             undo_key,
             set_switch,
+            set_solo_battles,
             hide_problems,
             take_out_files,
             put_mods_back,
@@ -2002,6 +2283,8 @@ fn main() {
             restore_saves,
             preset_add_list,
             preset_keep_list,
+            preset_mods,
+            preset_adopt,
             preset_forget,
             start_over,
             share_list,
@@ -2034,6 +2317,47 @@ mod tests {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(config["identifier"], super::IDENTIFIER);
+    }
+
+    /// Doesn't exist yet, like the settings folder at the first start.
+    fn folder(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("dmm-settings-{name}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn unreadable_settings_keep_the_app_offline_and_stay() {
+        let t = folder("unreadable");
+        let file = t.join(super::SETTINGS);
+        let online = || super::read_settings_in(&t).check_updates;
+        let change = || super::change_settings_in(&file, |s| s.splash = false);
+        // The first start.
+        assert!(online());
+        change().unwrap();
+        assert!(online() && !super::read_settings_in(&t).splash);
+        std::fs::write(&file, "{ damaged").unwrap();
+        assert!(!online());
+        // A folder stands for a file that something else holds.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(!online());
+        assert!(change().is_err() && file.is_dir());
+        std::fs::remove_dir_all(t).unwrap();
+    }
+
+    #[test]
+    fn changes_made_at_once_all_count() {
+        let t = folder("at-once");
+        let file = t.join(super::SETTINGS);
+        std::thread::scope(|s| {
+            for n in 0..20 {
+                let file = &file;
+                s.spawn(move || {
+                    super::change_settings_in(file, |s| s.kept.push(n.to_string())).unwrap()
+                });
+            }
+        });
+        assert_eq!(super::read_settings_in(&t).kept.len(), 20);
+        std::fs::remove_dir_all(t).unwrap();
     }
 
     #[test]

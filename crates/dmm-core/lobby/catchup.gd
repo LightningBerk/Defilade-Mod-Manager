@@ -1,5 +1,4 @@
 extends CanvasLayer
-# dmm-lobby-mods-not-for-release
 # Part of the companion mod for agreed lobbies. "Get missing mods" in the pop-up opens this small
 # window. It hands the host's mods to Defilade Mod Management as a list, also in the clipboard in case
 # nobody takes it there, and ticks off what has arrived. It also tells the manager which lobby this is, and closes the game
@@ -9,6 +8,7 @@ extends CanvasLayer
 # It never loads or downloads anything. The text has to stay what crates/dmm-core/src/share.rs reads.
 
 const HERE := "here.json"
+const PAD := {JOY_BUTTON_A: KEY_ENTER, JOY_BUTTON_B: KEY_ESCAPE, JOY_BUTTON_DPAD_LEFT: KEY_LEFT, JOY_BUTTON_DPAD_RIGHT: KEY_RIGHT}
 const LEAVE := "leave.json"
 const LEFT := "left.json"
 const BACK := "back.json"
@@ -27,6 +27,8 @@ const MOST_MODS := 500
 const LONGEST := 80
 const LONGEST_ID := 100
 const ROWS := 12
+# So long the others' games get to hear that this player is coming back.
+const NOTICE := 0.7
 # A second click or Escape right after closing was still meant for this window.
 const AFTER := 0.4
 # The colours of the pop-up.
@@ -43,8 +45,8 @@ var _last := 0
 var _told := ""
 # What was missing since the window opened, so that it can be ticked off.
 var _wanted: Array = []
-# The text in the clipboard, to notice when the host's mods have changed since.
-var _copied := ""
+# What is in the clipboard, to notice when something else is missing since.
+var _copied: Array = []
 # The last list for the manager, and whether it shows that one.
 var _sent := 0
 var _opened := false
@@ -57,6 +59,8 @@ var _by_key := false
 var _keys: Array = []
 # The lobby to go back to: {number, lobby, seat}, and since when.
 var _back := {}
+# The lobby chosen in the list of modded lobbies, before joining: {id, other_files}. See `aim`.
+var _aim := {}
 var _back_since := 0
 var _in_since := 0
 var _back_told := 0
@@ -72,12 +76,13 @@ func setup(api, asking) -> void:
 	_api = api
 	_se = api.get_se()
 	_asking = asking
-	layer = 120
+	layer = 120                      # over the pop-up, under DefiladeSE's menu
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	# Keeps clicks from the lobby's page underneath.
+	# Keeps clicks from the lobby's page underneath. Godot would still hand on the mouse wheel.
 	_shield = ColorRect.new()
 	_shield.color = Color(0, 0, 0, 0.45)
 	_shield.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shield.mouse_force_pass_scroll_events = false
 	_shield.hide()
 	add_child(_shield)
 	# What was asked before this game is settled.
@@ -95,6 +100,9 @@ func _process(_delta: float) -> void:
 	var here := _here()
 	if here.lobby != "" and not here.match:
 		here.other_files = _other_files()
+	elif not here.match and not _aim.is_empty():
+		here.aim = str(_aim.id)
+		here.other_files = _aim.other_files
 	if is_open() and (here.match or here.lobby == ""):
 		close()
 	_look_done(now)
@@ -111,8 +119,32 @@ func _process(_delta: float) -> void:
 	var why := "The match has begun, so Defilade stays open." if here.match else ""
 	_write(LEFT, JSON.stringify({"number": number, "problem": why}))
 	if why == "":
-		# As its own Quit button does.
-		get_tree().quit()
+		_asking.consent.going_to_restart()
+		# As the game's own Quit button does.
+		get_tree().create_timer(NOTICE).timeout.connect(get_tree().quit)
+
+# ---- Before joining ----
+
+## The player looks at the mods of this lobby and hasn't joined it (modded/join_page.gd). The manager
+## then loads mods for it as if they were in it, and leads a restart there. `other_files`: ids of mods
+## that are here in the same version and with other files. 0: no lobby any more.
+func aim(id: int, other_files := []) -> void:
+	_aim = {} if id == 0 else {"id": id, "other_files": other_files.map(func(one): return _plain(str(one), LONGEST_ID))}
+	_next = 0
+
+## Hands these mods to the manager, as "Get missing mods" does inside a lobby. "" once they are in the
+## clipboard as well, or why they aren't.
+func ask_for(mods: Array, title: String, more := 0) -> String:
+	var good := clean(mods)
+	var said := copy(good, title, more)
+	_hand_over([good, title, more])
+	return said
+
+## Whether the manager shows the last list that it was handed.
+func is_taken() -> bool:
+	if not _opened and _sent != 0 and int(_read(_api.resolve_path(OPENED)).get("number", 0)) == _sent:
+		_opened = true
+	return _opened
 
 # ---- Coming back after a restart ----
 
@@ -120,7 +152,7 @@ func _look_back(here: Dictionary, now: int) -> void:
 	var wish := _read(_api.resolve_path(BACK))
 	var number := int(wish.get("number", 0))
 	if number != 0 and number != int(_back.get("number", 0)) and str(wish.get("lobby", "")).is_valid_int():
-		_back = {"number": number, "lobby": str(wish.lobby), "seat": str(wish.get("seat", ""))}
+		_back = {"number": number, "lobby": str(wish.lobby), "seat": str(wish.get("seat", "")), "join": wish.get("join") == true, "first": wish.get("join") == true}
 		_back_since = now
 		_in_since = 0
 		_close_miss()
@@ -136,6 +168,12 @@ func _look_back(here: Dictionary, now: int) -> void:
 	if here.lobby != "" or here.match or _in_since != 0:
 		# Another lobby or a battle, or they were in and have left again.
 		_close_miss()
+		# They chose something else, and mustn't be taken to the old one when they leave it.
+		if here.lobby != "" and _in_since == 0:
+			_in_since = now
+		return
+	if _back.join:
+		_join_first(now)
 		return
 	if _back_told == _back.number:
 		return
@@ -143,6 +181,17 @@ func _look_back(here: Dictionary, now: int) -> void:
 	if why != "" and _write(CAME, JSON.stringify({"number": _back.number, "problem": why})):
 		_back_told = _back.number
 		_show_miss(why)
+
+# Steam starts the game with a lobby to go to only for somebody who was in it. A lobby that was
+# only chosen in the list is joined from here, as if the player had chosen it once more.
+func _join_first(now: int) -> void:
+	var lobbies = _lobbies()
+	var ready: bool = lobbies != null and lobbies.has_method("join") and (not lobbies.has_method("on") or lobbies.on() == true)
+	if ready or now - _back_since > JOIN_MS:
+		_back.join = false
+	if ready:
+		_back_since = now
+		lobbies.join(int(_back.lobby))
 
 # "" as long as there may still be an answer.
 func _why_not(now: int) -> String:
@@ -183,7 +232,7 @@ func _show_miss(why: String) -> void:
 	_close_miss()
 	_miss = Control.new()
 	var box := _frame(_miss)
-	box.add_child(_label("You aren't back in the lobby", 24))
+	box.add_child(_label("You aren't in the lobby yet" if _back.get("first", false) else "You aren't back in the lobby", 24))
 	var say := _label(why, 16)
 	say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(say)
@@ -218,7 +267,7 @@ func open(missing: Array) -> void:
 	if _wanted.is_empty():
 		return
 	close()
-	_copied = ""
+	_copied = []
 	_asking.aside(true)
 	_done_since = 0
 	_build()
@@ -248,29 +297,41 @@ func _is_covered() -> bool:
 func _is_settling() -> bool:
 	return _closed_at >= 0.0 and Time.get_ticks_msec() / 1000.0 - _closed_at < AFTER
 
-# As in the pop-up: no key gets to the game's page, so nobody leaves the lobby with Escape.
+# As in the pop-up: no key gets to the game's page, so nobody leaves the lobby with Escape. While
+# DefiladeSE's menu is open, keys belong to that.
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_by_key = false
-	if not event is InputEventKey or event.keycode == KEY_F9 or not (_is_covered() or _is_settling()):
+	var key := 0
+	var is_echo := false
+	if event is InputEventKey:
+		key = event.keycode
+		is_echo = event.echo
+	elif event is InputEventJoypadButton:
+		key = PAD.get(event.button_index, 0)
+	else:
+		return
+	if key == _asking.menu_key() or _asking.is_covered() or not (_is_covered() or _is_settling()):
 		return
 	get_viewport().set_input_as_handled()
 	if not event.pressed or not _is_covered():
 		return
+	if event is InputEventKey and (event.alt_pressed or event.ctrl_pressed or event.meta_pressed):
+		return # Alt and Tab only goes to the manager.
 	var all := _keys.filter(func(b): return b.visible)
 	var at := all.find(get_viewport().gui_get_focus_owner())
-	match event.keycode:
+	match key:
 		KEY_ESCAPE:
-			if not event.echo:
+			if not is_echo:
 				close()
 				_close_miss()
 		KEY_TAB, KEY_RIGHT, KEY_LEFT:
-			var back: bool = event.keycode == KEY_LEFT or event.shift_pressed
+			var back: bool = key == KEY_LEFT or (event is InputEventKey and event.shift_pressed)
 			all[posmod(at + (-1 if back else 1), all.size())].grab_focus()
 			_by_key = true
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 			# Only what was chosen with a key, because an Enter can be meant for the chat.
-			if _by_key and at >= 0 and not event.echo:
+			if _by_key and at >= 0 and not is_echo:
 				all[at].pressed.emit()
 
 func _build() -> void:
@@ -302,6 +363,7 @@ func _frame(over: Control) -> VBoxContainer:
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	over.add_child(middle)
 	var frame := PanelContainer.new()
+	frame.mouse_force_pass_scroll_events = false
 	var look := StyleBoxFlat.new()
 	look.bg_color = Color("14181c")
 	look.border_color = Color(1, 1, 1, 0.14)
@@ -360,8 +422,8 @@ func _label(text: String, size: int, colour := INK) -> Label:
 
 func _on_copy() -> void:
 	var host := _host()
-	var said := copy(host[0], host[1])
-	_copied = list_text(host[0], host[1]) if said == "" else ""
+	var said := copy(host[0], host[1], host[2])
+	_copied = host[0] if said == "" else []
 	_hand_over(host)
 	_show_rows()
 	if said != "" and not _opened:
@@ -373,11 +435,10 @@ func _hand_over(host: Array) -> void:
 	_sent = maxi(_sent + 1, int(Time.get_unix_time_from_system() * 1000.0))
 	_opened = false
 	if not host[0].is_empty():
-		_write(WANTED, JSON.stringify({"number": _sent, "text": list_text(host[0], host[1])}))
+		_write(WANTED, JSON.stringify({"number": _sent, "text": list_text(host[0], host[1], host[2])}))
 
 func _look_opened() -> void:
-	if is_open() and not _opened and int(_read(_api.resolve_path(OPENED)).get("number", 0)) == _sent:
-		_opened = true
+	if is_open() and not _opened and is_taken():
 		_show_rows()
 
 # So that the question comes back by itself, which is what the player is here for.
@@ -415,11 +476,14 @@ func _show_rows() -> void:
 		var state := ""
 		var colour := INK
 		if left.has(m[0]) and mine.has(m[0]):
-			state = "you have %s" % mine[m[0]] if not _same(mine[m[0]], m[2]) else "yours has other files"
+			state = "yours has other files" if m[2] == "" or _same(mine[m[0]], m[2]) else "you have %s" % mine[m[0]]
 			colour = GOLD
 		elif mine.has(m[0]):
 			state = "loaded"
 			colour = GOOD
+		elif left.has(m[0]) and _rests(m[0]) != "":
+			state = _rests(m[0])
+			colour = GOLD
 		elif not left.has(m[0]):
 			state = "not needed any more"
 			colour = FAINT
@@ -427,27 +491,31 @@ func _show_rows() -> void:
 	if _wanted.size() > ROWS:
 		_rows.add_child(_label("and %d more" % (_wanted.size() - ROWS), 16))
 	_copy.show()
-	_copy.text = "COPY THE MOD LIST" if _copied == "" else "COPY AGAIN"
-	var host := _host()
-	var changed := _copied != "" and _copied != list_text(host[0], host[1])
-	if changed and _opened and not left.is_empty():
+	var changed := not _copied.is_empty() and left.values().any(func(m): return not _copied.any(func(c): return c[0] == m[0] and c[2] == m[2]))
+	if changed and _opened:
 		# The manager has the old one open, so it gets the new one without another click here.
-		_copied = list_text(host[0], host[1])
+		var host := _host()
+		_copied = host[0]
 		_hand_over(host)
 		_opened = true
 		changed = false
+	_copy.text = "COPY THE MOD LIST" if _copied.is_empty() else "COPY AGAIN"
 	if left.is_empty():
 		_say.text = "You have all of them now. Next comes the question about the mods."
 		_copy.hide()
+	elif left.keys().all(func(id): return not mine.has(id) and _rests(id) != ""):
+		# A download wouldn't change anything, so don't send anybody to the manager.
+		_copy.hide()
+		_say.text = "What is missing is already on this PC. Press %s: the list of mods there turns it on again, or says why it couldn't start." % OS.get_keycode_string(_asking.menu_key())
 	elif _opened:
 		_copy.hide()
 		_say.text = "Switch to Defilade Mod Management (%s+Tab). It has the list open, shows what to download and loads it into this game. You stay in the lobby." % ("Cmd" if OS.get_name() == "macOS" else "Alt")
-	elif _copied == "":
+	elif _copied.is_empty():
 		_say.text = "Copy the list, then paste it into Defilade Mod Management. Nothing is downloaded or turned on until you say so there."
 	elif changed:
 		_say.text = "The mods in this lobby have changed since you copied the list. Copy it again and paste it into Defilade Mod Management once more. What you have already got stays."
 	else:
-		_say.text = "The list is copied. Open Defilade Mod Management and press Ctrl+V there (Cmd+V on a Mac). It shows what to download and loads it into this game. You stay in the lobby."
+		_say.text = "The list is copied. Go to Defilade Mod Management, open it if it is closed, and press %s there. It shows what to download and loads it into this game. You stay in the lobby." % ("Cmd+V" if OS.get_name() == "macOS" else "Ctrl+V")
 
 # The mod on the left may be cut off, but never what is said about it.
 func _row(text: String, state: String, colour: Color) -> HBoxContainer:
@@ -469,6 +537,18 @@ func _left() -> Dictionary:
 		left[m[0]] = m
 	return left
 
+# Why a mod that is on this PC doesn't run, or "".
+func _rests(id: String) -> String:
+	var se = _api.get_se()
+	var known = se.get("mods") if is_instance_valid(se) else null
+	var record = known.get(id) if known is Dictionary else null
+	match record.get("status") if record is Dictionary else "":
+		"disabled":
+			return "turned off here"
+		"error":
+			return "couldn't start here"
+	return ""
+
 # By id, the version of what is on here.
 func _mine() -> Dictionary:
 	var mine := {}
@@ -483,20 +563,33 @@ func _same(a: String, b: String) -> bool:
 	return a.to_lower().lstrip("v") == b.to_lower().lstrip("v")
 
 # Ids of mods that are here in the same version but with other files, which the manager can't see
-# in a list.
+# in a list. The version of a mod is left out where the lobby has no room for it.
 func _other_files() -> Array:
 	var mine := _mine()
 	var left := _left()
-	return left.keys().filter(func(id): return mine.has(id) and _same(mine[id], left[id][2]))
+	return left.keys().filter(func(id): return mine.has(id) and (left[id][2] == "" or _same(mine[id], left[id][2])))
 
-# The whole list of the lobby's owner, so that the preset is the same as theirs, and a title.
-# If the owner doesn't have the companion mod, or is us, only what is missing here.
+# The whole list of the lobby's owner, so that the preset is the same as theirs, and a title. If the
+# owner doesn't have the companion mod, or is us, the mods that are on here. What only others have
+# and is missing comes on top, or the manager would say that all is there. Last, how many more mods
+# the owner has on that the lobby has no room to name.
 func _host() -> Array:
+	var from := _owners()
+	var list: Array = from[0].duplicate()
+	for m in _left().values():
+		var at := list.find_custom(func(l): return l[0] == m[0])
+		if at < 0:
+			list.append(m)
+		else:
+			list[at] = m
+	return [list.slice(0, MOST_MODS), from[1], from[2]]
+
+func _owners() -> Array:
 	var owner_id: String = _here().owner
 	for other in _asking.consent.others():
 		if str(other.get("number")) == owner_id and not clean(other.get("mods")).is_empty():
-			return [clean(other.mods), "Lobby of %s" % str(other.get("name", ""))]
-	return [_wanted, "Mods for this lobby"]
+			return [clean(other.mods), "Lobby of %s" % str(other.get("name", "")), int(other.get("more", 0))]
+	return [clean(_asking.consent.my_mods()), "Mods for this lobby", 0]
 
 # [[id, name, version, page], ...] of what the consent part knows about others' mods, cut to what a
 # list can hold. The page is 0 if unknown.
@@ -520,21 +613,23 @@ func clean(from) -> Array:
 	return list
 
 # "" once it is in the clipboard, or why it isn't.
-func copy(good: Array, title: String) -> String:
+func copy(good: Array, title: String, more := 0) -> String:
 	if good.is_empty():
 		return "There are no mods to copy."
-	var text := list_text(good, title)
+	var text := list_text(good, title, more)
 	DisplayServer.clipboard_set(text)
 	# Windows gives line ends back in its own way.
 	if DisplayServer.clipboard_get().replace("\r\n", "\n") != text:
 		return "The list couldn't be copied. Try again."
 	return ""
 
-func list_text(good: Array, title: String) -> String:
+func list_text(good: Array, title: String, more := 0) -> String:
 	var out := "```\nDefilade mod list \"%s\": %s, in load order\n" % [_plain(title, LONGEST), "1 mod" if good.size() == 1 else "%d mods" % good.size()]
 	for i in good.size():
 		var m: Array = good[i]
 		out += "%d. %s | %s | %s | %s\n" % [i + 1, m[1], m[2] if m[2] != "" else "?", m[0], SHORT_PAGE + str(m[3]) if m[3] > 0 else "no link"]
+	if more > 0:
+		out += "And %d more that the lobby had no room to name\n" % more
 	return out + "To use it, copy all of this and choose Preset, Paste a list in Defilade Mod Management (%s208)\n```" % SHORT_PAGE
 
 func _lobbies():
@@ -551,7 +646,7 @@ func _here() -> Dictionary:
 	var lobby = lobbies.get("lobby") if lobbies != null else 0
 	var there: bool = lobby is int and lobby != 0
 	var begun: bool = _api.is_in_match() or _api.is_online_mp() or (there and lobbies.get("state") != "open")
-	var here := {"lobby": str(lobby) if there else "", "owner": str(lobbies.get("owner_id")) if there else "", "match": begun, "people": 0, "own": false, "with": "", "seat": ""}
+	var here := {"lobby": str(lobby) if there else "", "owner": str(lobbies.get("owner_id")) if there else "", "match": begun, "people": 0, "own": false, "with": "", "seat": "", "away": ""}
 	if there:
 		if lobbies.get("members") is Dictionary:
 			here.people = lobbies.members.size()
@@ -561,6 +656,9 @@ func _here() -> Dictionary:
 			here.with = str(lobbies.members.keys().filter(func(id): return id != link.get("my_id"))[0])
 		if lobbies.has_method("my_seat"):
 			here.seat = str(lobbies.my_seat())
+		var away: Array = _asking.consent.away()
+		if not away.is_empty():
+			here.away = str(away[0].name)
 	return here
 
 func _plain(text: String, longest: int) -> String:
@@ -573,7 +671,8 @@ func _plain(text: String, longest: int) -> String:
 			c = "'"
 		elif n == 0xA0 or n == 0x1680 or (n >= 0x2000 and n <= 0x200A) or n in [9, 10, 11, 12, 13, 0x85, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]:
 			c = " "
-		elif n < 32 or (n >= 0x7F and n < 0xA0) or n in [0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180E, 0x3164, 0xFEFF, 0xFFA0] or (n >= 0x200B and n <= 0x200F) or (n >= 0x202A and n <= 0x202E) or (n >= 0x2060 and n <= 0x206F) or (n >= 0xE0000 and n <= 0xE007F):
+		elif n < 32 or (n >= 0x7F and n < 0xA0) or n in [0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180E, 0x3164, 0xFEFF, 0xFFA0] or (n >= 0x200B and n <= 0x200F) or (n >= 0x202A and n <= 0x202E) or (n >= 0x2060 and n <= 0x206F) \
+				or n == 0x2800 or (n >= 0x180B and n <= 0x180F) or (n >= 0xFE00 and n <= 0xFE0F) or (n >= 0xFFF0 and n <= 0xFFFB) or (n >= 0xE0000 and n <= 0xE0FFF):
 			continue
 		if c == " " and (out == "" or out.ends_with(" ")):
 			continue

@@ -46,6 +46,32 @@ pub struct Answer {
     pub newer: Vec<Newer>,
     /// Sites that couldn't be asked.
     pub failed: Vec<Site>,
+    /// In the download from Nexus Mods, whose rules don't allow programs that update
+    /// themselves: the system to tell the person the steps for.
+    pub by_hand: Option<&'static str>,
+}
+
+#[cfg(feature = "lobby-mods")]
+impl Answer {
+    /// For tries without a connection: "" means that nothing newer is out. Nothing for what isn't a version.
+    pub fn made_up(newer: Option<&str>) -> Option<Answer> {
+        let newer = newer.map(|v| {
+            Some(Newer {
+                site: Site::Nexus,
+                version: released(v)?,
+                can_install: false,
+            })
+        });
+        let newer = match newer {
+            Some(one) => vec![one?],
+            None => vec![],
+        };
+        Some(Answer {
+            newer,
+            failed: vec![],
+            by_hand: None,
+        })
+    }
 }
 
 pub fn check(app_version: &str) -> Result<Answer> {
@@ -82,7 +108,12 @@ fn judge(
         }
     }
     newer.sort_by(|a, b| b.version.cmp(&a.version));
-    Answer { newer, failed }
+    let by_hand = (!cfg!(feature = "github")).then_some(std::env::consts::OS);
+    Answer {
+        newer,
+        failed,
+        by_hand,
+    }
 }
 
 fn nexus(app_version: &str) -> Result<Option<Version>> {

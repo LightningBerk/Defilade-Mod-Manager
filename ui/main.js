@@ -54,6 +54,18 @@ function button(id, className, onclick, ...children) {
   return node;
 }
 
+// Grey while the game runs, and says why when the mouse is over it.
+function onlyWhenClosed(control, running = view.running, otherwise = false) {
+  control.disabled = running || otherwise;
+  if (running) {
+    control.dataset.title ??= control.title;
+    control.title = "Close Defilade first, then you can change this.";
+  } else if ("title" in control.dataset) {
+    control.title = control.dataset.title;
+    delete control.dataset.title;
+  }
+}
+
 function iconButton(id, name, label, onclick) {
   const node = button(id, "bare", onclick, icon(name));
   node.setAttribute("aria-label", label);
@@ -81,7 +93,7 @@ function ask(text, yes, other = "") {
 
 const keyOf = (mod) => ({ root: mod.root, entry: mod.entry, active_folder: mod.active_folder });
 const sameKey = (a, b) => a.root === b.root && a.entry === b.entry && a.active_folder === b.active_folder;
-const nameOf = (id) => view.mods.find((m) => m.id === id)?.name ?? id;
+const nameOf = (id) => view.mods.find((m) => m.id === id)?.name ?? (id === BOX ? "The Scenario Box" : id);
 const loadable = () => view.mods.filter((m) => !m.problem);
 
 const placeOf = (mod) => `${mod.root}/${mod.entry}`;
@@ -163,6 +175,8 @@ function canDo(finding, fresh = []) {
   const more = all.length > 3 ? ` and ${all.length - 3} more` : "";
   return `${finding.text}${all.length ? `: ${all.slice(0, 3).join(", ")}${more}` : ""}`;
 }
+// What to do about it, where that isn't plain.
+const advice = (finding) => finding.kind === "sign_in" && "Never type the password of an account into a mod's window. Neither Defilade nor this app asks for one during a game.";
 const unasked = (found) => (found && !found.trusted ? found.findings.filter((f) => f.asks) : []);
 const checkOf = (mod) => checks.mods.get(placeOf(mod));
 const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
@@ -182,6 +196,11 @@ function withNeeds(mods) {
 
 // Asks about mods that reach beyond the game or were taken down. True if there is nothing to ask.
 // `what` is what is about to happen to them, for the question and its button.
+// What the player said yes to, by mod. A mod's files can change while the question is open or while
+// the mod waits for the battle to end, so nothing that wasn't named is accepted.
+const agreed = new Map();
+const kindsOf = (mod) => unasked(checkOf(mod)).map((f) => f.kind);
+
 async function sureAbout(mods, what) {
   const risky = mods.filter((m) => unasked(checkOf(m)).length);
   const down = mods.filter(takenDown);
@@ -196,10 +215,15 @@ async function sureAbout(mods, what) {
   const question = mods.length === 1
     ? `${what} ${mods[0].name}? ${why(mods[0])}${risky.length ? " Only go on if you trust whoever made it." : ""}`
     : `${what} ${count(mods.length, "mod")}? ${doubtful.length === 1 ? "One needs" : `${doubtful.length} need`} a closer look:\n\n${doubtful.map((m) => `${m.name}: ${why(m)}`).join("\n")}\n\nOnly go on if you trust whoever made them.`;
-  return Boolean(await ask(question, what));
+  const kinds = risky.map((m) => [placeOf(m), kindsOf(m)]);
+  if (!(await ask(question, what))) return false;
+  for (const [place, named] of kinds) agreed.set(place, named);
+  return true;
 }
 
 async function setAllEnabled(asked, enabled, done = "") {
+  // Right after the window opened, nobody knows yet what there is to ask about.
+  if (enabled) await waitForCheck();
   const mods = enabled ? withNeeds(asked) : asked;
   const extra = mods.slice(asked.length);
   if (extra.length)
@@ -216,50 +240,308 @@ async function setAllEnabled(asked, enabled, done = "") {
 const canTurnOn = (mods) => mods.filter((m, i) => !m.enabled
   && !view.mods.some((o) => o.id === m.id && o.enabled) && mods.findIndex((o) => o.id === m.id) === i);
 
+// Mods that the running game couldn't load. The tick for all mods leaves them out, or it would only
+// ever try these again and never turn the others off.
+const refused = new Set();
+const asTried = (mod) => JSON.stringify([mod.root, mod.entry, mod.version]);
+function allToTurnOn(mods) {
+  const all = canTurnOn(mods);
+  return mods.some((m) => m.enabled) ? all.filter((m) => !refused.has(asTried(m))) : all;
+}
+
 async function setMany(mods, enabled) {
+  if (view.running) return changeInGame(enabled ? canTurnOn(mods) : mods.filter((m) => m.enabled), enabled);
   const change = enabled ? canTurnOn(mods) : mods.filter((m) => m.enabled);
   const all = enabled ? withNeeds(change) : change;
   if (change.length) await setAllEnabled(change, enabled, `Turned ${enabled ? "on" : "off"} ${count(change.length, "mod")}`);
   return all;
 }
 
-// Loaded into the game that is running. They come last on this PC until the next start, in battles
-// too. Other players may have them in the usual place, so where two mods change the same thing,
-// PCs could differ.
-const late = new Set();
-const outOfOrder = () => view.mods.filter((m) => m.enabled && late.has(m.id) && hasClash(m));
-
-// Into the game that is running.
-async function loadNow(mod) {
-  const risky = unasked(checkOf(mod));
-  if (risky.length) {
-    const what = risky.map((f) => `it ${lowerFirst(canDo(f))}`).join("; ");
-    if (!(await ask(`Load ${mod.name}? The check found that ${what}. Only load it if you trust whoever made it.`, "Load"))) return;
-  }
-  await run(async () => {
-    if (risky.length) await trust(mod);
-    return invoke("load_now", { key: keyOf(mod) });
-  }, (later) => {
-    late.add(mod.id);
-    picked = { ...keyOf(mod), active_folder: true };
-    return `${mod.name} is loaded and stays on.${later ? " A part of it only starts the next time Defilade does." : ""}`;
+// The game can only add a mod behind those that run. Where two mods change the same thing, the order
+// decides who wins, and other players may have them in the usual one. So `to_start` names the mods
+// that have to be started again, and `fixed` those that only a restart puts right, with the reason.
+const inOrder = { to_start: [], fixed: [] };
+let places = inOrder;
+let placesFor = "";
+async function checkPlaces() {
+  // Without a way in, nothing came late.
+  const now = !view.live ? "" : JSON.stringify([view.order, view.remains, view.mods.filter((m) => m.enabled).map((m) => [placeOf(m), m.version])]);
+  if (now === placesFor) return;
+  placesFor = now;
+  const next = now ? await invoke("live_places").catch(() => inOrder) : inOrder;
+  if (now !== placesFor || JSON.stringify(next) === JSON.stringify(places)) return;
+  places = next;
+  keepFocus(() => {
+    drawIssues();
+    if ($("missing").open) drawMissing();
   });
 }
 
+// Starts mods again where the order matters, so that they run as after a restart. Says what it did.
+async function putInOrder() {
+  try {
+    const { to_start: names } = await invoke("live_places");
+    if (!names.length) return "";
+    say(`Putting ${named(names)} in order…`);
+    const done = await withWayOut(named(names), true, () => invoke("live_arrange"));
+    return done.length ? `${named(done)} started again, so that your mods run in their usual order.` : "";
+  } catch (e) {
+    return String(e);
+  }
+}
+
+// Into the game that is running.
+async function loadNow(mod) {
+  await waitForCheck();
+  const all = withNeeds([mod]).filter((m) => !m.enabled);
+  if (!(await sureAbout(all, "Load"))) return;
+  await run(async () => {
+    forget(all);
+    const { done, failed, notes, text } = await loadEach(all);
+    if (done.includes(mod)) picked = { ...keyOf(mod), active_folder: true };
+    if (failed) throw text;
+    const also = all.filter((m) => m !== mod).map((m) => m.name);
+    return `${mod.name} is loaded and stays on.${also.length ? ` So ${also.length === 1 ? "is" : "are"} ${named(also)}, which it needs.` : ""}${notes.map((n) => ` ${n}`).join("")}`;
+  }, (text) => text);
+  if (document.activeElement === document.body) document.querySelector('[data-focus="take-out"]')?.focus();
+}
+
+// What the running game does next, as { root, entry, name, on, closed }: mods to load or take out as soon as
+// the battle is over. If the game closes first, they are turned on or off for the next start.
+// With `closed` they wait for that in any case. With `items` it is a new version of a mod that runs.
+let queue = [];
+const queued = (mod) => queue.find((q) => q.root === mod.root && q.entry === mod.entry);
+const forget = (mods) => { queue = queue.filter((q) => !mods.some((m) => m.root === q.root && m.entry === q.entry)); };
+
+// These stay as they are after all. Then a mod that stays on keeps what it needs, and one that doesn't
+// come keeps away those that need it.
+function takeBack(mods) {
+  const all = [...mods];
+  const tied = (mod) => (m) => queued(m) && !queued(m).items && !all.includes(m) && m.enabled === mod.enabled
+    && (mod.enabled ? mod.needs.includes(m.id) : m.needs.includes(mod.id));
+  for (const mod of all) all.push(...view.mods.filter(tied(mod)));
+  forget(all);
+}
+
+// Loading is off, or it needs a yes that can't be saved now: during a game only the window that
+// started it can do that.
+const onlyClosed = (mods) => Boolean(view.live_problem) || (!view.adding && mods.some((m) => !m.enabled && unasked(checkOf(m)).length));
+
+async function putInQueue(mods, on) {
+  if (on) await waitForCheck();
+  const all = on ? withNeeds(mods).filter((m) => !m.enabled) : await sureToTakeOut(mods);
+  if (on && !(await sureAbout(all, "Load"))) return;
+  const closed = onlyClosed(all);
+  await run(async () => {
+    if (on && !closed) for (const mod of all) if (unasked(checkOf(mod)).length) await trust(mod);
+    // What waits for the opposite can't happen any more.
+    const waits = (m) => queued(m) && !queued(m).items && m.enabled === on && !all.includes(m);
+    takeBack(view.mods.filter((m) => waits(m) && all.some((o) => (on ? o.needs.includes(m.id) : m.needs.includes(o.id)))));
+    forget(all);
+    queue.push(...all.map((m) => ({ root: m.root, entry: m.entry, name: m.name, on, closed })));
+  });
+}
+
+// From the list: now if the game can, otherwise as soon as it can.
+async function changeInGame(mods, on) {
+  if (view.live_busy || onlyClosed(on ? withNeeds(mods) : mods)) await putInQueue(mods, on);
+  else if (mods.length === 1 && (on || withUsers(mods).length === 1)) await (on ? loadNow(mods[0]) : takeOutNow(mods[0]));
+  else {
+    if (on) await waitForCheck();
+    const all = on ? withNeeds(mods).filter((m) => !m.enabled) : await sureToTakeOut(mods);
+    if (!on || (await sureAbout(all, "Load"))) await run(async () => {
+      forget(all);
+      const { failed, text } = await (on ? loadEach(all) : takeOutEach(all));
+      if (failed) throw text;
+      return text;
+    }, (text) => text);
+  }
+  keepFocus(drawTable); // A box that was clicked shows again what is so.
+  return mods;
+}
+
+// Called after every look at the game.
+async function workOffQueue() {
+  if (!queue.length || document.body.inert || document.querySelector("dialog[open]:not(#missing)")) return;
+  const closed = !view.running && !view.guarded;
+  if (!closed && (!view.live || view.live_problem || view.live_busy)) return;
+  const now = queue.filter((q) => closed || !q.closed);
+  if (!now.length) return;
+  const updates = now.filter((q) => q.items);
+  if (updates.length) return workOffUpdates(updates, closed);
+  const find = (q) => view.mods.find((m) => m.root === q.root && m.entry === q.entry && m.enabled !== q.on);
+  const [on, off] = [true, false].map((which) => now.filter((q) => q.on === which).map(find).filter(Boolean));
+  queue = queue.filter((q) => !now.includes(q));
+  if (!on.length && !off.length) return draw();
+  const open = $("missing").open;
+  if (open) $("missing").close();
+  if (closed) {
+    // They may have changed during the game, and the look after it takes a while.
+    if (on.length) await waitForCheck();
+    const changed = on.filter((m) => kindsOf(m).some((k) => !agreed.get(placeOf(m))?.includes(k)));
+    for (const mod of changed) on.splice(on.indexOf(mod), 1);
+    await run(async () => {
+      if (off.length) await invoke("set_all_enabled", { keys: off.map(keyOf), enabled: false });
+      for (const mod of on) if (unasked(checkOf(mod)).length) await trust(mod);
+      if (on.length) await invoke("set_all_enabled", { keys: on.map(keyOf), enabled: true });
+    }, [
+      on.length && `${named(on.map((m) => m.name))} ${on.length === 1 ? "is" : "are"} on for the next start.`,
+      off.length && `${named(off.map((m) => m.name))} ${off.length === 1 ? "is" : "are"} off now.`,
+      changed.length && `${named(changed.map((m) => m.name))} changed after you said yes, so ${changed.length === 1 ? "it stays" : "they stay"} off. Look at what ${changed.length === 1 ? "it" : "they"} can do before you turn ${changed.length === 1 ? "it" : "them"} on.`,
+    ].filter(Boolean).join(" "));
+  } else {
+    const said = [];
+    await run(async () => {
+      if (off.length) said.push(await takeOutEach(off));
+      if (on.length) said.push(await loadEach(on));
+      if (said.some((s) => s.failed)) throw said.map((s) => s.text).join(" ");
+      return said.map((s) => s.text).join(" ");
+    }, (text) => text);
+    // The next battle can begin in the middle of it.
+    if (view.live_busy) queue.push(...now.filter((q) => find(q) && !queued(q)));
+    draw();
+  }
+  const inUse = await adoptIfAllRuns();
+  if (inUse) {
+    const [before, wrong] = [$("message-text").textContent, $("message").classList.contains("error")];
+    // The order of the preset only counts from now on.
+    let order = "";
+    if (view.live && !view.live_busy) await run(async () => { order = await putInOrder(); });
+    say([before, inUse, order].filter(Boolean).join(" "), wrong);
+  }
+  if (open) {
+    getting.note = $("message-text").textContent;
+    showMissing();
+  }
+}
+
+// New versions of mods that were running. The rest of the queue comes with the next look.
+async function workOffUpdates(updates, closed) {
+  queue = queue.filter((q) => !updates.includes(q));
+  const items = updates.flatMap((q) => q.items);
+  const mods = view.mods.filter((m) => m.enabled && updates.some((q) => q.root === m.root && q.entry === m.entry));
+  const open = $("missing").open;
+  if (open) $("missing").close();
+  if (closed || !mods.length) await run(() => invoke("install_mods", { items }), (names) => `Added ${named(names)}.`);
+  else await replaceInGame(withUsers(mods), items);
+  if (!open) return;
+  getting.note = $("message-text").textContent;
+  showMissing();
+}
+
+// The rest of the window is locked while the game works on a mod. A mod can freeze the game for
+// good, so after a while this offers the only thing that helps then.
+const SLOW_MS = 10000;
+async function withWayOut(name, on, action) {
+  const dialog = $("slow");
+  let timer;
+  const later = () => { timer = setTimeout(() => dialog.showModal(), SLOW_MS); };
+  $("slow-text").textContent = plain(`Defilade is still ${on ? "loading" : "taking out"} ${name}. That can take a minute, and the game stands still meanwhile. If it stays frozen, stop it. You leave your lobby then, if you're in one.`);
+  $("slow-stop").disabled = false;
+  $("slow-stop").onclick = async () => {
+    $("slow-stop").disabled = true;
+    await invoke("stop_game").catch((e) => { $("slow-text").textContent = String(e); });
+  };
+  $("slow-wait").onclick = () => dialog.close();
+  dialog.onclose = later; // Also with Escape.
+  later();
+  try {
+    return await action();
+  } finally {
+    dialog.onclose = null;
+    clearTimeout(timer);
+    if (dialog.open) dialog.close();
+  }
+}
+
+// Goes on with the others if one fails, unless the game can't do anything now: then each would
+// only fail the same way, some after a long wait.
+async function oneByOne(mods, on, pick, action) {
+  let waiting = mods;
+  const failed = [], done = [], notes = [];
+  let stuck = null;
+  while (waiting.length && !stuck) {
+    const next = pick(waiting);
+    waiting = waiting.filter((m) => m !== next);
+    say(`${on ? "Loading" : "Taking out"} ${next.name}${mods.length > 1 ? ` (${done.length + failed.length + 1} of ${mods.length})` : ""}…`);
+    try {
+      const note = await withWayOut(next.name, on, () => action(next));
+      if (note) notes.push(note);
+      done.push(next);
+    } catch (e) {
+      failed.push(String(e));
+      stuck = await invoke("live_stuck").catch(String);
+      if (on && !stuck) refused.add(asTried(next));
+      if (stuck && waiting.length) failed.push(`${named(waiting.map((m) => m.name))} ${waiting.length === 1 ? "wasn't" : "weren't"} tried.`);
+    }
+  }
+  const some = (all) => (all.length > 3 ? count(all.length, "mod") : named(all.map((m) => m.name)));
+  if (failed.length > 4) failed.splice(3, failed.length - 3, `${failed.length - 3} more ${on ? "weren't loaded" : "weren't taken out"}.`);
+  const text = [done.length && (on ? `Loaded ${some(done)} into the game.` : `Took ${some(done)} out of the game.`), ...notes, ...failed].filter(Boolean).join(" ");
+  return { done, failed: failed.length, stuck, notes, text };
+}
+
+// What a mod needs comes before the mod itself.
+async function loadEach(mods, sort = true) {
+  const said = await loadAll(mods);
+  const note = sort && said.done.length ? await putInOrder() : "";
+  if (note) {
+    said.notes.push(note);
+    said.text = `${said.text} ${note}`;
+  }
+  return said;
+}
+
+const loadAll = (mods) => oneByOne(mods, true,
+  (waiting) => waiting.find((m) => !m.missing.some((id) => waiting.some((o) => o.id === id && o !== m))) ?? waiting[0],
+  async (mod) => {
+    if (unasked(checkOf(mod)).length) await trust(mod);
+    const errors = await invoke("load_now", { key: keyOf(mod) });
+    return errors.length && `${mod.name} logged ${errors.length === 1 ? "an error" : "errors"}, so part of it may not work: ${errors.join("; ")}.`;
+  });
+
+// And here after it. Otherwise the last one that came goes first: then none has to start again because
+// another one leaves.
+const takeOutEach = (mods) => oneByOne([...mods].sort((a, b) => view.order.indexOf(b.id) - view.order.indexOf(a.id)), false,
+  (waiting) => waiting.find((m) => !waiting.some((o) => o !== m && o.needs.includes(m.id))) ?? waiting[0],
+  // What it left behind is in `view.remains` from the next look on.
+  async (mod) => { await invoke("take_out", { key: keyOf(mod) }); });
+
 // Out of the game that is running.
-const takeOutNow = (mod) => run(() => invoke("take_out", { key: keyOf(mod) }), (left) => {
+// With the mods that need it, because the game keeps a mod that another one still needs.
+function withUsers(mods) {
+  const all = [...mods];
+  for (const mod of all)
+    all.push(...view.mods.filter((m) => m.enabled && m.needs.includes(mod.id) && !all.includes(m)));
+  return all;
+}
+
+async function sureToTakeOut(mods) {
+  const all = withUsers(mods);
+  const more = all.slice(mods.length);
+  if (!more.length) return all;
+  const names = named(more.map((m) => m.name));
+  const question = `${names} ${more.length === 1 ? "needs" : "need"} ${mods.length === 1 ? mods[0].name : "what you take out"}, so ${more.length === 1 ? "it goes" : "they go"} too. Take out ${count(all.length, "mod")}?`;
+  return (await ask(question, "Take out")) ? all : [];
+}
+
+const takeOutNow = (mod) => run(() => {
+  forget([mod]);
+  say(`Taking out ${mod.name}…`);
+  return withWayOut(mod.name, false, () => invoke("take_out", { key: keyOf(mod) }));
+}, (left) => {
   picked = { ...keyOf(mod), active_folder: false };
   return left.length
     ? `${mod.name} is out and off, but it left something behind: ${left.join(", ")}. Restart Defilade before you play with others.`
     : `${mod.name} is out of the running game and off. The check found nothing left of it, but it can't see everything. If something looks odd, restart Defilade.`;
 });
 
-async function trust(mod) {
+async function trust(mod, kinds = agreed.get(placeOf(mod)) ?? []) {
   // Looked at again either way, because it refuses a mod that changed since it was checked.
   checks.asked = "";
   const found = checkOf(mod);
-  await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: unasked(found).map((f) => f.kind) } });
-  if (found) found.trusted = true; // The new check takes a moment, and nobody should be asked twice.
+  await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: kinds } });
+  if (found && kindsOf(mod).every((k) => kinds.includes(k))) found.trusted = true; // The new check takes a moment, and nobody should be asked twice.
 }
 
 async function removeMod(mod) {
@@ -279,6 +561,12 @@ function move(mod, to) {
   run(() => invoke("reorder", { keys: mods.map(keyOf) }));
 }
 
+// Here the bright button doesn't save, because most people don't want a lobby's mods in their own preset.
+async function askAboutBorrowed(from, to) {
+  const answer = await ask(`Since you saved ${from}, mods were loaded or taken out for a game. Keep ${from} as you saved it, and switch to ${to}?`, "Switch", "Save the changes first");
+  return answer === "other" || (answer && "other");
+}
+
 async function switchPreset(name) {
   const current = view.presets.list.find((p) => p.current);
   if (name === current.name && !view.presets.edited) return closeMenus();
@@ -286,6 +574,7 @@ async function switchPreset(name) {
   if (view.presets.edited) {
     const answer = name === current.name
       ? await ask(`Go back to the saved ${name}? Changes since then are lost.`, "Go back")
+      : isBorrowed() ? await askAboutBorrowed(current.name, name)
       : await ask(`Your changes to ${current.name} aren't saved. Save them before switching to ${name}?`, "Save and switch", "Don't save");
     if (!answer) return;
     save = name !== current.name && answer !== "other";
@@ -302,13 +591,22 @@ async function switchPreset(name) {
 
 // Asks once about all mods in a preset whose warnings weren't accepted yet, before a switch turns
 // them on. Returns those mods, or nothing if the person doesn't want to go on.
-async function acceptedIn(name, what, yes) {
+function acceptedIn(name, what, yes) {
   const { mods } = view.presets.list.find((p) => p.name === name);
-  const risky = view.mods.filter((m) => mods.some((key) => sameKey(m, key)) && unasked(checkOf(m)).length);
+  return accepted(view.mods.filter((m) => mods.some((key) => sameKey(m, key))), what, yes);
+}
+
+async function accepted(mods, what, yes) {
+  await waitForCheck();
+  const risky = mods.filter((m) => unasked(checkOf(m)).length);
   if (!risky.length) return risky;
   const can = risky.map((m) => `${m.name}: The check found that ${unasked(checkOf(m)).map((f) => `it ${lowerFirst(canDo(f))}`).join("; ")}.`);
   const question = `${what}? ${risky.length === 1 ? "One mod in it needs" : `${risky.length} mods in it need`} a closer look:\n\n${can.join("\n")}\n\nOnly go on if you trust whoever made ${risky.length === 1 ? "it" : "them"}.`;
-  return (await ask(question, yes)) ? risky : null;
+  // What they read now, because a mod can change until it is accepted.
+  const kinds = risky.map((m) => [placeOf(m), kindsOf(m)]);
+  if (!(await ask(question, yes))) return null;
+  for (const [place, named] of kinds) agreed.set(place, named);
+  return risky;
 }
 
 async function deletePreset(preset) {
@@ -320,6 +618,7 @@ async function deletePreset(preset) {
   run(async () => {
     for (const mod of risky) await trust(mod);
     await invoke("preset_delete", { name: preset.name });
+    listRenamed(preset.name, "");
   });
 }
 
@@ -455,7 +754,10 @@ const occupied = () => document.body.inert || Boolean(document.querySelector("di
 
 // Looks at what was chosen first, and returns what was added. A single mod with nothing to flag goes straight in.
 // `prefer` can change which of the mods found are ticked.
-async function addMods(getPaths, prefer = () => {}) {
+// `prefer` can choose among copies, and `ready` runs before anything is installed. If it gives false,
+// nothing is.
+// `expected` says of a running mod that the window told already that it gets replaced.
+async function addMods(getPaths, prefer = () => {}, expected = () => false) {
   closeMenus();
   let found;
   await run(async () => {
@@ -469,36 +771,57 @@ async function addMods(getPaths, prefer = () => {}) {
   if (!mods.length) return say(nothingFound(failed, other), true);
   prefer(mods);
   const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && isPlain(mods[0]);
-  return install(simple ? mods : await review(found));
+  return install(simple ? mods : await review(found), expected);
 }
 
 // Nothing about it needs a decision.
 const isPlain = (found) => !unasked(found).length && !found.changes?.pages;
 
-async function install(picks) {
-  if (!picks.length) return;
-  // One archive can hold several mods.
-  const items = new Map();
-  for (const { path, id, findings } of picks) {
-    if (!items.has(path)) items.set(path, { path, ids: [], accepted: {} });
-    items.get(path).ids.push(id);
-    items.get(path).accepted[id] = findings.map((f) => f.kind);
+async function install(picks, expected = () => false) {
+  const running = view.live && !view.live_problem ? runningCopies(picks) : [];
+  // The game reads some files where they are until it closes.
+  // It may also go on using what was switched off under F9 or taken out meanwhile.
+  const stays = view.live && !view.live_problem ? view.mods.filter((m) => !m.enabled && m.active_folder && isAmong(picks)(m)) : [];
+  for (const m of running) if (await invoke("live_stays", { key: keyOf(m) }).catch(() => false)) stays.push(m);
+  // The mods that need them go out of the game and in again too. Nobody can be asked about their
+  // warnings once that is under way, or later, when the battle is over.
+  const again = running.filter((m) => !stays.includes(m));
+  if (withUsers(again).length > again.length) await waitForCheck();
+  const others = withUsers(again).slice(again.length).filter((m) => unasked(checkOf(m)).length);
+  if (others.length && !(await sureAbout(others, "Reload"))) {
+    say(`Nothing was added, because ${named(others.map((m) => m.name))} would have to be loaded again with ${named(again.map((m) => m.name))}. You can also update once Defilade is closed.`);
+    return [];
   }
+  const waits = view.live_busy ? [...new Set([...running, ...stays])] : stays;
+  if (waits.length) {
+    const isFor = (m) => (p) => p.id.toLowerCase() === m.id.toLowerCase();
+    forget(waits);
+    queue.push(...waits.map((m) => ({ root: m.root, entry: m.entry, name: m.name, on: true, closed: stays.includes(m), items: itemsOf(picks.filter(isFor(m))) })));
+    picks = picks.filter((p) => !waits.some((m) => isFor(m)(p)));
+    draw();
+    say(`The new ${waits.length === 1 ? "version" : "versions"} of ${named(waits.map((m) => m.name))} ${waits.length === 1 ? "waits" : "wait"} until Defilade is ${stays.length ? "closed" : "at its main menu or in an open lobby"}.`);
+  }
+  if (!picks.length) return;
+  const items = itemsOf(picks);
   const before = new Set(view.mods.map(placeOf));
+  const used = view.live && !view.live_problem ? runningCopies(picks) : [];
+  if (used.length) return (await updateInGame(used, items, used.every(expected))) ? picks : [];
   let done = [];
   await run(() => {
     say(`Adding ${count(picks.length, "mod")}…`);
-    return invoke("install_mods", { items: [...items.values()] });
+    return invoke("install_mods", { items });
   }, (names) => (done = picks) && [`Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`, picks.length === 1 && changesOf(picks[0])].filter(Boolean).join(". "));
   // New mods start off. Selecting them makes turning them on one click.
   const added = view.mods.filter((m) => !m.problem && !m.enabled && !before.has(placeOf(m)));
   if (picks.some((p) => p.id === "DefiladeSE") && !$("message").classList.contains("error"))
     say(`${$("message-text").textContent}. It loads your mods, so it isn't in the list with them. Its version and switches are under Options.`);
+  const brings = added.filter((m) => m.addon);
+  if (brings.length && brings.length === added.length && !$("message").classList.contains("error"))
+    say(`${$("message-text").textContent}. ${addsScenarios(brings)}`);
   if (!added.length) return done;
   if (view.running) {
-    // Load now is in a mod's details.
     if (!$("message").classList.contains("error"))
-      say(`${$("message-text").textContent}. To use ${added.length === 1 ? "it" : "one"} in the running game, ${added.length === 1 ? "choose" : "open it and choose"} Load now.`);
+      say(`${$("message-text").textContent}. To use ${added.length === 1 ? "it" : "them"} in the running game, choose ${added.length > 1 ? "Turn on" : view.live_busy ? "Load when possible" : "Load now"}.`);
     if (added.length === 1) {
       $("filter").value = "";
       picked = keyOf(added[0]);
@@ -511,6 +834,127 @@ async function install(picks) {
   choose(added.map(placeOf));
   document.querySelector("tr.chosen")?.scrollIntoView({ block: "nearest" });
   return done;
+}
+
+// The mods among these that run in the game now, which holds on to their files.
+const isAmong = (picks) => (m) => picks.some((p) => p.id.toLowerCase() === m.id.toLowerCase());
+const runningCopies = (picks) => view.mods.filter((m) => m.enabled && isAmong(picks)(m));
+
+// What the backend needs to install them. One archive can hold several mods.
+function itemsOf(picks) {
+  const items = new Map();
+  for (const { path, id, findings } of picks) {
+    if (!items.has(path)) items.set(path, { path, ids: [], accepted: {} });
+    items.get(path).ids.push(id);
+    items.get(path).accepted[id] = findings.map((f) => f.kind);
+  }
+  return [...items.values()];
+}
+
+// Out of the game, replaced, and in again, with the mods that need them. Whatever goes wrong on the
+// way, those that are still there come back.
+async function updateInGame(used, items, sure) {
+  const all = withUsers(used);
+  const others = all.slice(used.length).map((m) => m.name);
+  const it = used.length === 1 ? "It is" : "They are";
+  const question = `${named(used.map((m) => m.name))} ${used.length === 1 ? "is" : "are"} running. Replace ${used.length === 1 ? "it with the new file" : "them with the new files"}? ${it} taken out of the game${others.length ? `, with ${named(others)},` : ""} and loaded again.`;
+  if (!sure && !(await ask(question, "Replace"))) return void say("Nothing was added. Mods that are running can also be updated once Defilade is closed.");
+  return replaceInGame(all, items);
+}
+
+async function replaceInGame(all, items) {
+  let added = false;
+  const placeIn = (r) => `${r.root}/${r.entry}`;
+  const before = new Set((await invoke("removed_mods").catch(() => [])).map(placeIn));
+  await outAndIn(all, async () => {
+    say(`Adding ${count(items.flatMap((i) => i.ids).length, "mod")}…`);
+    const names = await invoke("install_mods", { items });
+    added = true;
+    return `Added ${named(names)}.`;
+  }, async (bad) => {
+    // What these replaced a moment ago.
+    const old = (await invoke("removed_mods")).filter((r) => !before.has(placeIn(r)) && bad.some((m) => m.id.toLowerCase() === r.id.toLowerCase()));
+    const back = [], failed = [];
+    for (const { root, entry, name } of old) {
+      try {
+        await invoke("undo_update", { place: { root, entry } });
+        back.push(name);
+      } catch (e) {
+        failed.push(String(e));
+      }
+    }
+    const of = items.flatMap((i) => i.ids).length;
+    if (back.length === of) added = false;
+    return { back, failed, of };
+  });
+  return added;
+}
+
+// Ids of mods that the running game didn't let go.
+const held = new Set();
+
+// `undo` puts back the earlier versions of mods that the game couldn't load. Not if it can't load
+// anything now, because then the new version isn't to blame.
+const outAndIn = (all, between, undo) => run(async () => {
+  forget(all);
+  const out = await takeOutEach(all);
+  const said = [];
+  let wrong = out.failed > 0;
+  for (const m of all) wrong && !out.done.includes(m) ? held.add(m.id) : held.delete(m.id);
+  if (wrong) said.push(out.text);
+  else {
+    try {
+      said.push(await between?.());
+    } catch (e) {
+      wrong = true;
+      said.push(String(e));
+    }
+  }
+  await refresh();
+  const back = view.mods.filter((m) => !m.enabled && !m.problem && out.done.some((o) => o.id.toLowerCase() === m.id.toLowerCase()));
+  const again = await loadEach(back);
+  if (undo && !wrong && again.failed && !again.stuck) {
+    const isBad = (m) => back.some((b) => b.id === m.id && !again.done.includes(b));
+    const undone = await undo(back.filter(isBad));
+    if (undone.back.length === undone.of) said.length = 0; // Nothing was added after all.
+    said.push(again.text, ...undone.failed);
+    if (undone.back.length) {
+      await refresh();
+      // With those that only failed because they need one of them.
+      const old = view.mods.filter((m) => !m.enabled && !m.problem && isBad(m));
+      for (const m of old) refused.delete(asTried(m));
+      const last = await loadEach(old);
+      const one = undone.back.length === 1;
+      const others = last.done.map((m) => m.name).filter((n) => !undone.back.includes(n));
+      if (last.failed) said.push(`${named(undone.back)} ${one ? "is" : "are"} back in the version you had before.`, last.text);
+      else said.push(`${named(undone.back)} ${one ? "is" : "are"} on again in the version you had before.`, others.length ? `${named(others)} ${others.length === 1 ? "is" : "are"} on again, too.` : "");
+      said.push(`The new ${one ? "one is" : "ones are"} under Put back a mod in Options.`);
+    }
+    throw said.filter(Boolean).join(" ");
+  }
+  const same = wrong && back.length > 0 && !again.failed; // The old ones, because nothing took their place.
+  const text = [...said, same ? `${named(back.map((m) => m.name))} ${back.length === 1 ? "is" : "are"} on again as before.` : again.text].filter(Boolean).join(" ");
+  if (wrong || again.failed) throw text;
+  return text;
+}, (text) => text);
+
+// Mods that are on and couldn't start in the running game, such as because another one was off.
+const whyFailed = (mod) => (view.live && mod.enabled ? view.failed[mod.id] : undefined);
+
+async function startAgain(mod) {
+  const all = [mod];
+  for (const m of all) all.push(...view.mods.filter((o) => m.needs.includes(o.id) && whyFailed(o) && !all.includes(o)));
+  // One that somebody put there by hand was never asked about.
+  await waitForCheck();
+  if (await sureAbout(all, "Load")) return outAndIn(all);
+}
+
+// Into the running game, and with it those that couldn't start without it.
+async function bringNeeded(mod) {
+  await changeInGame([mod], true);
+  const now = view.mods.find((m) => placeOf(m) === placeOf(mod));
+  const waiting = view.mods.find((m) => m.needs.includes(mod.id) && whyFailed(m));
+  if (now?.enabled && !whyFailed(now) && waiting) await startAgain(waiting);
 }
 
 const agoOf = (seconds) => {
@@ -626,7 +1070,7 @@ function review({ mods, failed, other }) {
           ...found.map((f) => {
             const fresh = (mod.changes?.new_details ?? []).filter(([kind]) => kind === f.kind).map(([, what]) => what);
             const isNew = fresh.length || mod.changes?.new_kinds.includes(f.kind);
-            return el("small", "warn", icon("warn"), el("span", "", `${isNew ? "New in this version: " : ""}${canDo(f, fresh)} (${f.places.join("; ")})`));
+            return el("small", "warn", icon("warn"), el("span", "", `${isNew ? "New in this version: " : ""}${canDo(f, fresh)} (${f.places.join("; ")})`, advice(f) && el("small", "", advice(f))));
           })),
         el("span", "flags", repeat, known, !repeat && !known && el("span", "muted", "New"))));
     li.title = mod.path;
@@ -658,6 +1102,14 @@ function review({ mods, failed, other }) {
   return new Promise((done) => (dialog.onclose = () => done(dialog.returnValue === "yes" ? chosen() : [])));
 }
 
+// Enter on a box would press the form's first button, which is Cancel. What needs a closer look isn't
+// ticked, so this never says yes to that.
+$("review").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.target.type !== "checkbox") return;
+  e.preventDefault();
+  if (!e.repeat) $("review-yes").click();
+});
+
 function onDrag({ payload }) {
   const { type, paths } = payload;
   if (type === "over") return;
@@ -677,7 +1129,7 @@ window.__TAURI__.webview.getCurrentWebview().onDragDropEvent(onDrag);
 // ---- Mod list ----
 
 const matches = (text) => text.toLowerCase().includes($("filter").value.trim().toLowerCase());
-const inList = (mod) => matches(`${mod.name} ${authorOf(mod)}`);
+const inList = (mod) => matches(`${mod.name} ${authorOf(mod)}`) || hasTag(mod, $("filter").value);
 // Only what is in view counts, so nothing the filter hides is changed by surprise.
 const listedMods = () => loadable().filter(inList);
 const chosenMods = () => listedMods().filter((m) => chosen.has(placeOf(m)));
@@ -718,23 +1170,27 @@ function drawChosen() {
   const all = listedMods();
   const mods = chosenMods();
   const on = all.filter((m) => m.enabled).length;
-  const more = canTurnOn(all).length;
+  if (!view.running) refused.clear();
+  const more = allToTurnOn(all).length;
   const box = $("all-on");
   box.checked = on > 0 && !more;
   box.indeterminate = on > 0 && more > 0;
-  box.disabled = view.running || !all.length;
+  box.disabled = (view.running && !view.live) || !all.length;
   const label = `${more ? "Turn on" : "Turn off"} ${$("filter").value.trim() ? "every mod listed" : "all mods"}`;
   box.setAttribute("aria-label", label);
   box.parentElement.title = label;
   $("chosen").hidden = !mods.length;
   $("chosen-count").textContent = mods.length ? `${count(mods.length, "mod")} selected` : "";
-  $("chosen-on").disabled = view.running || !canTurnOn(mods).length;
-  $("chosen-off").disabled = view.running || !mods.some((m) => m.enabled);
+  $("chosen-on").disabled = (view.running && !view.live) || !canTurnOn(mods).length;
+  $("chosen-off").disabled = (view.running && !view.live) || !mods.some((m) => m.enabled);
 }
 
 function status(mod) {
-  if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
+  if (mod.problem) return el("span", "warn", icon("warn"), mod.may_load ? "Can't be read" : "Won't load");
+  const next = view.running && queued(mod);
+  if (next) return next.items ? `${mod.enabled ? "On" : "Off"}, update waits` : next.on ? "Off, waits" : "On, leaves soon";
   if (!mod.enabled) return "Off";
+  if (whyFailed(mod)) return el("span", "warn", icon("warn"), "Didn't start");
   if (mod.missing.length) return el("span", "warn", icon("warn"), isOpen() ? "Missing" : "Missing a mod");
   const down = takenDown(mod);
   if (down) return el("span", "warn", icon("warn"), isOpen() ? "Check this" : down.flag);
@@ -764,10 +1220,16 @@ function row(mod) {
   const toggle = el("input");
   toggle.type = "checkbox";
   toggle.checked = mod.enabled;
-  toggle.disabled = Boolean(mod.problem) || view.running;
+  toggle.disabled = Boolean(mod.problem) || (view.running && !view.live);
+  toggle.indeterminate = view.running && Boolean(queued(mod));
   toggle.dataset.focus = `on ${id}`;
-  toggle.setAttribute("aria-label", `Turn on ${mod.name}`);
-  toggle.onchange = () => setEnabled(mod, !mod.enabled);
+  toggle.setAttribute("aria-label", view.running ? `${mod.name} in the running game` : `Turn on ${mod.name}`);
+  toggle.onchange = () => {
+    if (!view.running) return setEnabled(mod, !mod.enabled);
+    if (!queued(mod)) return changeInGame([mod], !mod.enabled);
+    takeBack([mod]);
+    keepFocus(draw);
+  };
 
   const grip = el("span", "grip", icon("grip"));
   if (!mod.problem) {
@@ -790,7 +1252,7 @@ function row(mod) {
   tr.append(
     cell("td", "c-on", el("label", "", toggle)),
     order,
-    cell("th", "c-name", el("div", "", name, markButton(mod))),
+    cell("th", "c-name", el("div", "", name, tagButtons(mod))),
     cell("td", "c-version", versionOf(mod) || "Unknown"),
     cell("td", "c-author", authorOf(mod) || "Unknown"),
     cell("td", "c-status", status(mod)),
@@ -979,7 +1441,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, view.live_problem, view.adding, clashesOf(mod), markOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, view.live_problem, view.live_busy, view.partly.includes(mod.id), whyFailed(mod), queued(mod), view.adding, clashesOf(mod), tagsOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -1009,14 +1471,10 @@ function drawDetails() {
       body.append(more);
     }
   }
-  if (view.live && !mod.enabled && !mod.problem)
-    body.append(el("div", "alert info", icon("info"), el("span", "", view.live_problem
-      ? `Defilade is running, but can't load mods now. ${view.live_problem}`
-      : "Defilade is running. At its main menu, or in a lobby before the match starts, this mod can start without a restart. Most mods then count from your next battle."),
-      !view.live_problem && button("load-now", "link", () => loadNow(mod), "Load now")));
-  if (view.live && !view.live_problem && mod.enabled && !mod.problem)
-    body.append(el("div", "alert info", icon("info"), el("span", "", "Defilade is running. At its main menu, or in a lobby before the match starts, this mod can be taken out without a restart."),
-      button("take-out", "link", () => takeOutNow(mod), "Take out")));
+  const live = view.live && !mod.problem && liveRow(mod);
+  if (live) body.append(el("div", `alert${whyFailed(mod) ? "" : " info"}`, icon(whyFailed(mod) ? "warn" : "info"), el("span", "", live[0]), live[1]));
+  if (view.live && mod.enabled && view.partly.includes(mod.id))
+    body.append(el("div", "alert info", icon("info"), el("span", "", "A part of this mod only starts the next time Defilade does.")));
   const wants = mod.enabled && otherVersion(mod);
   if (wants) body.append(el("div", "alert info", icon("info"), el("span", "", `The list this preset came from has version ${wants}. You have ${mod.version}.`)));
   for (const id of mod.enabled ? mod.missing : []) {
@@ -1034,13 +1492,13 @@ function drawDetails() {
   const unpublished = !mod.source && view.developer?.mods.includes(mod.id);
   if (!mod.problem && !unpublished) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
-  body.append(markSection(mod), checkSection(mod));
+  body.append(addonSection(mod), tagSection(mod), checkSection(mod));
 
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");
     const later = button("later", "", () => move(mod, place + 1), icon("later"), "Later");
-    earlier.disabled = view.running || place === 0;
-    later.disabled = view.running || place === mods.length - 1;
+    onlyWhenClosed(earlier, view.running, place === 0);
+    onlyWhenClosed(later, view.running, place === mods.length - 1);
     body.append(el("section", "", el("h3", "", "Load order"),
       el("div", "order", placeField(mod, place, mods.length), earlier, later),
       el("p", "note", "1 loads first. If two mods change the same thing, the later one usually counts. If they use the same key, the earlier one gets it.")));
@@ -1053,7 +1511,7 @@ function drawDetails() {
   }
 
   const remove = button("remove", "", () => removeMod(mod), icon("bin"), "Remove");
-  remove.disabled = view.running;
+  onlyWhenClosed(remove);
   const dev = developerSection(mod);
   if (dev) body.append(dev);
   const foot = el("div", "foot",
@@ -1069,7 +1527,7 @@ function placeField(mod, place, total) {
   input.min = 1;
   input.max = total;
   input.defaultValue = place + 1;
-  input.disabled = view.running;
+  onlyWhenClosed(input);
   input.dataset.focus = "place";
   input.setAttribute("aria-label", "Place in the load order");
   input.onchange = () => {
@@ -1087,9 +1545,11 @@ function checkSection(mod) {
   if (!found) section.append(el("p", "muted", "Checking its files…"));
   else if (!found.findings.length) section.append(el("p", "", "Nothing found that reaches beyond the game."));
   else section.append(el("ul", "can", ...found.findings.map((f) =>
-    el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", canDo(f), el("small", "", f.places.join("; ")))))));
+    el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", canDo(f), el("small", "", f.places.join("; ")), advice(f) && el("small", "", advice(f)))))));
   if (unasked(found).length) {
-    const accept = button("trust", "", () => run(() => trust(mod)), icon("tick"), "I trust this mod");
+    const kinds = kindsOf(mod);
+    const accept = button("trust", "", () => run(() => trust(mod, kinds)), icon("tick"), "I trust this mod");
+    accept.dataset.press = JSON.stringify(found.findings); // Only for what could be read when the press began.
     accept.disabled = !view.adding;
     section.append(accept);
   }
@@ -1161,7 +1621,9 @@ async function drawSettings(mod, box) {
 
 // `changed` is told the new value instead of leaving the row as it is.
 function settingRow(mod, setting, box, changed = null) {
-  const row = el("label", "setting", el("span", "", setting.label, setting.description && el("small", "", setting.description)));
+  // It stands in our window, but it is the mod that asks.
+  const beware = setting.asks_password && el("small", "warn", "This field is from the mod. Neither Defilade nor this app ever needs the password of an account, so don't type one here.");
+  const row = el("label", "setting", el("span", "", setting.label, setting.description && el("small", "", setting.description), beware));
   if (setting.kind === "action") {
     row.append(el("small", "", "A button in the F9 menu"));
     return row;
@@ -1221,13 +1683,13 @@ function settingRow(mod, setting, box, changed = null) {
 function need(id, start) {
   const other = view.mods.find((m) => m.id === id);
   if (other && !other.problem) {
-    const on = button(`need ${id}`, "link", () => setEnabled(other, true), "Turn it on");
-    on.disabled = view.running;
+    const on = button(`need ${id}`, "link", () => (view.live ? bringNeeded(other) : setEnabled(other, true)), "Turn it on");
+    onlyWhenClosed(on, view.running && !view.live);
     return { text: `${start} ${other.name}, which is off.`, action: on };
   }
   const wanted = gone().find((g) => g.id === id);
-  const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : findOnNexus(id)), "Find it");
-  return { text: `${start} ${wanted?.name ?? nameOf(id)}, which ${other ? "won't load" : "isn't installed"}.`, action: page };
+  const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : findOnNexus(nameOf(id))), "Find it");
+  return { text: `${start} ${wanted?.name ?? nameOf(id)}, which ${!other ? "isn't installed" : other.may_load ? "can't be read" : "won't load"}.`, action: page };
 }
 
 // ---- The last game with mods ----
@@ -1337,6 +1799,27 @@ $("affected-copy").onclick = async () => {
 
 const openPage = (page) => run(() => invoke("open_page", { page }));
 
+// What the running game can do with a mod, and the button for it.
+function liveRow(mod) {
+  const on = !mod.enabled;
+  if (queued(mod))
+    return [`${queued(mod).items ? `Its new version takes its place as soon as Defilade is ${queued(mod).closed ? "closed" : "at its main menu, in an open lobby or closed"}.` : view.live_problem || queued(mod).closed ? `This mod is turned ${on ? "on" : "off"} once Defilade is closed.` : `This mod is ${on ? "loaded" : "taken out"} as soon as Defilade is at its main menu or in an open lobby.`}`,
+      button("not-then", "link", () => { takeBack([mod]); draw(); }, "Cancel")];
+  if (view.live_problem)
+    return [`Defilade is running, but can't ${on ? "load mods" : "take mods out"} now. ${view.live_problem}`,
+      button("later-now", "link", () => putInQueue([mod], on), on ? "Turn on when it closes" : "Turn off when it closes")];
+  if (on && onlyClosed([mod]))
+    return ["This mod needs your OK first. That can't be saved during this game, because this window was closed since you pressed Play.",
+      button("later-now", "link", () => putInQueue([mod], on), "Turn on when it closes")];
+  if (view.live_busy)
+    return [view.live_busy, button("later-now", "link", () => putInQueue([mod], on), on ? "Load when possible" : "Take out when possible")];
+  if (whyFailed(mod))
+    return [`This mod is on, but couldn't start in the running game. ${whyFailed(mod)}`, button("start-again", "link", () => startAgain(mod), "Try again")];
+  return on
+    ? ["Defilade is running. This mod can start without a restart. Most mods then count from your next battle.", button("load-now", "link", () => loadNow(mod), "Load now")]
+    : ["Defilade is running. This mod can be taken out without a restart.", button("take-out", "link", () => changeInGame([mod], false), "Take out")];
+}
+
 const showButton = (mod) => button(`show ${mod.root}/${mod.active_folder}/${mod.entry}`, "link", () => {
   picked = keyOf(mod);
   draw();
@@ -1351,9 +1834,21 @@ function drawIssues() {
     issues.push(li);
   };
   if (view.running && !view.guarded && extender === "installed") add(false, "Defilade is running without mods. To play with them, close it and choose Play here.");
-  else if (view.running) add(false, view.live_problem ? `Defilade is running, but can't load mods now. ${view.live_problem}` : view.live ? "Defilade is running. To load a mod or take one out now, open it here. Close the game for other changes." : "Defilade is running. Close it to change mods.");
-  if (view.running && outOfOrder().length)
-    add(true, `${named(outOfOrder().map((m) => m.name))} came in late and ${outOfOrder().length === 1 ? "changes" : "change"} the same things as another mod. Restart Defilade before you play with others, because their game may use another order.`);
+  else if (view.running) add(false, view.live_problem ? `Defilade is running, but can't load mods now. ${view.live_problem}` : view.live ? "Defilade is running. Turn mods on or off here to load them or take them out, without a restart. Close the game for other changes." : "Defilade is running. Close it to change mods.");
+  if (queue.length)
+    add(false, `${someOf(queue.map((q) => q.name))} ${queue.length === 1 ? "waits" : "wait"} for ${view.live_problem || queue.every((q) => q.closed) ? "Defilade to close" : "Defilade's main menu or an open lobby"}.`,
+      button("queue-cancel", "link", () => { queue = []; draw(); }, "Cancel"));
+  for (const mod of view.running ? view.mods.filter(whyFailed) : [])
+    add(true, `${mod.name} is on, but couldn't start in the running game. ${whyFailed(mod)}`, showButton(mod));
+  if (view.running && view.remains.length)
+    add(true, `${named(view.remains)} left something behind in the game. Restart Defilade before you play with others.`);
+  if (view.running && view.strays.length)
+    add(true, `${named(view.strays)} still ${view.strays.length === 1 ? "runs" : "run"} in this game, although the files were moved or deleted. Restart Defilade before you play with others.`);
+  if (places.to_start.length)
+    add(true, `${named(places.to_start)} change the same things, but run in another order than after a restart. For other players that can turn out differently.`,
+      !view.live_busy && button("put-in-order", "link", () => run(putInOrder, (text) => text), "Put in order"));
+  for (const [name, why] of places.fixed)
+    add(true, `${name} changes the same things as another mod, and the order can't be put right while Defilade runs. ${why} Restart Defilade before you play with others.`);
   if (view.problem) add(true, view.problem);
   if (view.damaged?.length)
     add(true, `The file with your ${view.damaged.join(" and the one with your ")} is damaged. Starting over makes a new one and keeps the damaged one beside it.`,
@@ -1373,6 +1868,11 @@ function drawIssues() {
   if (view.report?.game_updated && extender === "installed" && view.mods.some((m) => m.enabled))
     add(false, "Defilade was updated since your last game with mods. If a mod stops working, look for a newer version of it.",
       button("game-update-hide", "link", () => run(() => invoke("hide_game_update")), "Hide"));
+  const current = presets?.list.find((p) => p.current)?.name;
+  if (!view.running && !presets?.edited) borrowed.clear();
+  if (stillOn().length)
+    add(false, `${areFew(stillOn().map((m) => m.name), "is", "are")} still on from your last game. ${current} is saved without ${stillOn().length === 1 ? "it" : "them"}.`,
+      button("give-back", "link", () => switchPreset(current), `Back to ${current}`));
   if (affected.length && !view.running)
     add(true, `Defilade was updated, and ${affected.length === 1 ? `${affected[0].name} uses` : `${affected.length} mods use`} something it removed or changed.`,
       button("affected", "link", openAffected, "See what"),
@@ -1387,7 +1887,8 @@ function drawIssues() {
   for (const mod of view.mods.filter((m) => m.enabled && unasked(checkOf(m)).length))
     add(true, `${mod.name} needs a closer look before you play.`, showButton(mod));
   for (const mod of view.mods.filter((m) => m.problem))
-    add(true, `${mod.name} won't load.`, showButton(mod));
+    add(true, mod.may_load ? `The manager can't read ${mod.name}, but Defilade may still load it.` : `${mod.name} won't load.`, showButton(mod),
+      mod.may_load && !view.running && button(`off ${placeOf(mod)}`, "link", () => setEnabled(mod, false), "Turn off"));
   const seen = new Set();
   for (const mod of loadable()) {
     const id = mod.id.toLowerCase();
@@ -1409,7 +1910,9 @@ function drawIssues() {
     add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Download the .zip of its Mac version, then add it here." : "Download its .zip, then add it here."}`,
       button("update", "link", getExtender, "Get update"));
   }
-  if (canUpdate())
+  if (byHand())
+    add(false, `Version ${manager.newer[0].version} of this manager is out.`, button("manager steps", "link", updateByHand, "How to update"));
+  else if (canUpdate())
     add(false, `Version ${manager.newer[0].version} of this manager is out. Press Update below to get it.`,
       button("manager-news", "link", () => openPage("github"), "What's new"));
   else if (manager.newer?.length)
@@ -1436,8 +1939,24 @@ async function checkManager() {
 // Not if Nexus Mods has a newer one than GitHub, because only GitHub's can be installed here.
 const canUpdate = () => Boolean(manager.newer?.some((n) => n.can_install && n.version === manager.newer[0].version));
 
+// The download from Nexus Mods installs nothing itself, because of the rules there.
+const byHand = () => Boolean(manager.by_hand && manager.newer?.length);
+
+function updateByHand() {
+  closeMenus();
+  const steps = {
+    windows: ["Press Manual download for the Windows file.", "Close Defilade and this manager.", "Unpack the .zip, and put the new program where the old one is now."],
+    macos: ["Press Manual download for the Mac file.", "Close Defilade and this manager.", "Open the .dmg from the .zip, drag the app to Applications and choose Replace."],
+  };
+  const linux = ["Press Manual download for the Linux file.", "Close Defilade and this manager.", "Unpack the .zip, put the new .AppImage where the old one is now, and allow it to run as a program."];
+  $("by-hand-title").textContent = `Update to version ${manager.newer[0].version}`;
+  $("by-hand-steps").replaceChildren(...["Open the Nexus Mods page with the button below.", ...(steps[manager.by_hand] ?? linux)].map((step) => el("li", "", step)));
+  $("by-hand").showModal();
+}
+
 // Ends with this window closing and the new version opening, unless something goes wrong.
 const updateManager = () => {
+  if (byHand()) return updateByHand();
   closeMenus();
   return run(async () => {
     say("Downloading the update…");
@@ -1494,9 +2013,23 @@ async function checkExtender() {
 }
 
 // Looks at the files again only when a mod was added or updated, or when `again` is set.
-async function checkFiles(again = false) {
+let fileCheck; // The check that runs or ran last, to wait for it.
+function checkFiles(again = false) {
   const asked = JSON.stringify(view.mods.map((m) => [placeOf(m), m.version, m.source]).sort());
-  if (asked === checks.asked && !again) return;
+  if (asked !== checks.asked || again) fileCheck = lookAtFiles(asked);
+  return fileCheck;
+}
+
+// Right after the window opened, or after a mod was added, the check can still be at it.
+async function waitForCheck() {
+  const focusAgain = rememberFocus();
+  document.body.inert = true;
+  await checkFiles();
+  document.body.inert = false;
+  focusAgain();
+}
+
+async function lookAtFiles(asked) {
   checks.asked = asked;
   let found;
   try {
@@ -1584,8 +2117,15 @@ async function copyList() {
 }
 
 let reads = 0;
+// Whether the list on the screen would only be kept, because the game runs.
+let pasteLater = false;
+// The preset whose place the list takes, if the player said so.
+let pasteInstead = null;
+// The preset that was made of the same list before.
+let pasteSame = null;
 
-async function readList() {
+// `sameList` keeps a name that somebody may have typed.
+async function readList({ sameList = false } = {}) {
   const turn = ++reads;
   const text = $("paste-text").value;
   let list = null;
@@ -1619,9 +2159,23 @@ async function readList() {
   const current = view.presets.list.find((p) => p.current);
   const notes = [];
   if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
+  if (list.unnamed) notes.push(note(`Whoever leads the lobby has ${count(list.unnamed, "more mod")} on, which the lobby had no room to name. Ask them for their own list: Preset, Copy for Discord.`));
   // The next list of the same lobby takes the place of the one before.
   const again = replaces() && list.name.startsWith(getting.preset);
-  $("paste-name").value = again ? getting.preset : list.name;
+  if (!sameList) $("paste-name").value = again ? getting.preset : list.name;
+  if (!sameList) pasteInstead = null;
+  pasteLater = view.running;
+  pasteSame = pasteLater ? null : list.same;
+  const earlier = list.earlier && !again && !(pasteLater && current?.name === list.earlier) && list.earlier;
+  if (earlier && pasteInstead !== earlier) {
+    const line = note(`You have an earlier list called ${plain(earlier)}. `);
+    line.append(button("paste instead", "link", () => {
+      pasteInstead = earlier;
+      $("paste-name").value = earlier;
+      line.replaceChildren(`This list takes the place of the earlier one, ${plain(earlier)}.`);
+    }, "Replace it"));
+    notes.push(line);
+  } else if (earlier) notes.push(note(`This list takes the place of the earlier one, ${plain(earlier)}.`));
   if (view.running) {
     $("paste-use").textContent = missing.length ? "Get these mods" : "Continue";
     notes.push(note("Defilade is running, so nothing is switched yet. The list is kept as a preset, and next you see what you can load into the game."));
@@ -1631,7 +2185,11 @@ async function readList() {
   const ids = new Set(list.mods.map((m) => m.id));
   const risky = view.mods.filter((m) => !m.enabled && !m.problem && ids.has(m.id) && unasked(checkOf(m)).length);
   if (risky.length) notes.push(el("li", "warn", `This turns on ${risky.map((m) => m.name).join(", ")}, which can do things outside the game. Open ${risky.length === 1 ? "it" : "them"} in the list of mods first to see what.`));
-  $("paste-use").textContent = risky.length ? "Make preset anyway" : "Make preset";
+  $("paste-use").textContent = `${pasteSame ? "Switch to it" : "Make preset"}${risky.length ? " anyway" : ""}`;
+  if (pasteSame) {
+    $("paste-name").value = pasteSame;
+    notes.unshift(note(`You have this list already, as the preset ${pasteSame}.`));
+  }
   if (view.presets.edited) {
     const save = button("save first", "link", async () => {
       try {
@@ -1657,9 +2215,12 @@ function pasteList(text = "") {
   if ($("paste").open) $("paste").close();
   $("paste-form").reset();
   $("paste-text").value = text;
-  readList();
+  // Enter goes on, once there is something to go on with.
+  readList().then(() => { if (text && !$("paste-use").disabled && document.activeElement === $("paste-text")) $("paste-use").focus(); });
   $("paste").showModal();
   $("paste-text").focus();
+  // Whoever comes from the game and pastes at once is faster than the look at whether it runs.
+  refresh().catch(() => {});
 }
 
 $("copy-list").onclick = shareList;
@@ -1669,16 +2230,16 @@ $("paste-list").onclick = () => pasteList();
 // Pasting a list anywhere in the window does the same, also into the filter by mistake, and into the
 // window with the mods of an earlier list.
 document.addEventListener("paste", (e) => {
-  const text = e.clipboardData?.getData("text/plain") ?? "";
+  const text = (e.clipboardData?.getData("text/plain") ?? "").replaceAll("\u00a0", " ");
   const field = e.target.closest?.("input, textarea");
   const open = [...document.querySelectorAll("dialog[open]")].map((d) => d.id);
   if (field?.id === "paste-text" || document.body.inert || open.some((id) => !["missing", "paste"].includes(id))) return;
   const tell = (what) => {
     if (!open.includes("missing")) return say(what, true);
     getting.note = what;
-    keepFocus(drawMissing);
+    redrawMissing();
   };
-  if (!text.includes("Defilade mod list")) {
+  if (!text.includes("Defilade mod list") && !/^\D{0,3}\d+\. [^|\n]+ \| [^|\n]* \| [^|\n]+ \| (no link|#\d|(https:\/\/)?(www\.)?nexusmods\.com)/m.test(text)) {
     if (field || open.includes("paste")) return;
     if (e.clipboardData?.files.length) tell("To add a mod, drag its file onto this window.");
     else if (text.trim()) tell("What you copied isn't a mod list. Copy the list again, then come straight back and paste it.");
@@ -1690,20 +2251,32 @@ document.addEventListener("paste", (e) => {
   pasteList(text);
 });
 $("paste-close").onclick = () => $("paste").close();
-$("paste-text").oninput = readList;
+$("paste-text").oninput = () => readList();
+// With another name it becomes a preset of its own after all.
+$("paste-name").oninput = () => {
+  if (pasteSame) $("paste-use").textContent = $("paste-use").textContent.replace(/^(Switch to it|Make preset)/, $("paste-name").value.trim() === pasteSame ? "Switch to it" : "Make preset");
+};
 $("paste-form").onsubmit = async (e) => {
   e.preventDefault();
   if ($("paste-use").disabled) return;
   $("paste-use").disabled = true; // Until this is done, so that a double click makes one preset.
   const text = $("paste-text").value;
   const name = $("paste-name").value.trim();
-  const later = view.running;
+  // What the button said counts, unless the game was started since: then nothing can be switched.
+  if (!pasteLater) await refresh().catch(() => {});
+  const later = pasteLater || view.running;
   let list;
   let kept;
   try {
     list = await invoke("read_list", { text });
-    if (later) kept = await invoke("preset_keep_list", { text, name, instead: replaces() });
-    else await invoke("preset_add_list", { text, name });
+    if (!later) {
+      const risky = await accepted(loadable().filter((m) => list.mods.some((i) => i.id === m.id)), "Turn on the mods of this list", "Turn them on");
+      if (!risky) return void ($("paste-use").disabled = false);
+      for (const mod of risky) await trust(mod);
+    }
+    if (later) kept = await invoke("preset_keep_list", { text, name, instead: pasteInstead ?? replaces() });
+    else if (pasteSame && name === pasteSame) await invoke("preset_switch", { name });
+    else await invoke("preset_add_list", { text, name, instead: pasteInstead });
   } catch (error) {
     $("paste-problem").textContent = String(error);
     $("paste-problem").hidden = false;
@@ -1715,11 +2288,11 @@ $("paste-form").onsubmit = async (e) => {
   $("paste").close();
   if (later) {
     await run(async () => {});
-    return getForGame(kept, list.mods);
+    return getForGame(kept, list.mods, list.lost + list.unnamed);
   }
   picked = null;
-  await run(async () => {}, () => `Made the preset ${name}`);
-  if (gone().length) getForPreset();
+  await run(async () => {}, () => (pasteSame && name === pasteSame ? `Switched to ${name}` : `Made the preset ${name}`));
+  if (gone().length || inOtherVersion().length) getForPreset();
   else if ($("missing").open) $("missing").close();
 };
 
@@ -1766,7 +2339,10 @@ function drawPresets() {
         const to = input.value.trim();
         renaming = null;
         if (!to || to === preset.name) drawPresets();
-        else run(() => invoke("preset_rename", { from: preset.name, to }));
+        else run(async () => {
+          await invoke("preset_rename", { from: preset.name, to });
+          listRenamed(preset.name, to);
+        });
       };
       input.onkeydown = (e) => {
         if (e.key === "Enter") done();
@@ -1778,12 +2354,13 @@ function drawPresets() {
       li.append(input, button("done", "", done, "Done"));
       return li;
     }
-    const use = button(`use ${preset.name}`, "row", () => switchPreset(preset.name),
+    const use = button(`use ${preset.name}`, "row", () => (running ? presetInGame(preset) : switchPreset(preset.name)),
       el("span", "", preset.name), el("span", "", `${count(preset.on, "mod")}${preset.own_settings ? ", own settings" : ""}`));
     if (preset.current) use.setAttribute("aria-current", "true");
     const bin = iconButton(`delete ${preset.name}`, "bin", `Delete ${preset.name}`, () => deletePreset(preset));
-    use.disabled = running;
-    bin.disabled = running || presets.list.length === 1;
+    use.disabled = running && !view.live;
+    if (running && (!preset.current || presets.edited)) use.title = view.live ? "See what of it can be loaded into the running game" : "Close Defilade to switch presets";
+    onlyWhenClosed(bin, running, presets.list.length === 1);
     li.append(use, iconButton(`rename ${preset.name}`, "pen", `Rename ${preset.name}`, () => {
       renaming = preset.name;
       drawPresets();
@@ -1791,29 +2368,49 @@ function drawPresets() {
     }), bin);
     if (!preset.current || !presets.edited) return li;
     const back = button("undo changes", "link", () => switchPreset(preset.name), "Undo changes");
-    back.disabled = running;
+    onlyWhenClosed(back, running);
     return [li, el("li", "edited", el("span", "", "Changed since you saved it"), back)];
   }));
+}
+
+// What DefiladeSE's choice means with the mods that are on now.
+function soloText({ choice, unsaid }) {
+  if (choice === "one") return "Works with every mod. Big battles can make the picture slow.";
+  if (choice === "two") return "Keeps the picture smoother in big battles, but needs a lot more memory, and some mods may not work in solo battles.";
+  if (view.game.build === "mac") return "On a Mac, that is one process.";
+  if (!unsaid.length) return "All mods that are on say that they work in two, which keeps the picture smoother in big battles but needs a lot more memory.";
+  const more = unsaid.length - 5;
+  const names = unsaid.slice(0, 5).join(", ") + (more > 0 ? ` and ${count(more, "other")}` : "");
+  return `One process for now, because not every mod says that it works in two. Most were made before DefiladeSE asked. These don't say it: ${names}.`;
 }
 
 function drawOptions() {
   const { game, extender, extender_version: version } = view;
   $("manager-text").textContent = `Version ${versionText()}. ${managerState()}`;
-  $("manager-update").hidden = !canUpdate();
-  $("manager-update").textContent = canUpdate() ? `Update to ${manager.newer[0].version}` : "";
+  $("manager-update").hidden = !canUpdate() && !byHand();
+  $("manager-update").textContent = canUpdate() || byHand() ? `Update to ${manager.newer[0].version}` : "";
   $("check-updates").checked = view.check_updates;
   $("splash").checked = view.splash;
   $("path").textContent = game?.dir ?? "Defilade wasn't found.";
   $("choose").textContent = game ? "Change folder" : "Choose folder";
   const states = { none: "", checking: "Checking for updates…", current: "Up to date.", outdated: "An update is available.", unknown: "Can't tell if it's up to date, because its files don't match a published version.", failed: "Couldn't check for updates." };
   $("se-text").textContent = !game || extender === "missing" ? "Not installed." : `Version ${version ?? "unknown"}. ${states[update.state]}`;
-  $("saves-open").disabled = !game || view.running;
-  $("removed-open").disabled = !game || view.running;
+  onlyWhenClosed($("saves-open"), view.running, !game);
+  onlyWhenClosed($("removed-open"), view.running, !game);
   $("se-check").hidden = !game || extender === "missing";
   for (const [id, name] of Object.entries(SWITCHES)) {
     $(id).checked = view.switches?.includes(name);
-    $(id).disabled = view.running;
+    onlyWhenClosed($(id));
     $(id).parentElement.hidden = !game || extender === "missing";
+  }
+  // DefiladeSE 1.3.0 has a choice in place of the first switch.
+  const { solo } = view;
+  $("se-battles").hidden = !solo;
+  if (solo) {
+    $("se-solo").parentElement.hidden = true;
+    $("se-process").value = solo.choice;
+    $("se-process").disabled = view.running;
+    $("se-process-text").textContent = soloText(solo);
   }
   $("last-text").textContent = !view.report ? "Nothing yet. After a game with mods, this shows what went wrong."
     : view.report.problems.length ? `${count(view.report.problems.length, "problem")} found.` : "No problems found.";
@@ -1843,6 +2440,32 @@ for (const opener of document.querySelectorAll("[data-menu]"))
 document.addEventListener("pointerdown", (e) => {
   if (!e.target.closest(".menu, [data-menu], dialog")) closeMenus();
 });
+
+// The window redraws by itself, also while somebody holds a mouse button. No click comes then: on Mac and
+// Linux not even if only the text of the button was set anew. So a press that ends on what it began on counts.
+// Not for touch, whose click comes later by itself, and not with Ctrl or Shift, which such a click would lose.
+// `data-press` is for a button that can come to mean something else under the same name, such as in a row that moved up.
+const pressable = (e) => e.target.closest?.("button, input[type=checkbox]");
+const pressName = (node) => node && (node.dataset.focus ?? node.id)
+  && JSON.stringify([node.dataset.focus ?? node.id, node.innerText, node.checked, node.dataset.press, node.closest("[data-mod]")?.dataset.mod]);
+const withKeys = (e) => e.ctrlKey || e.shiftKey || e.metaKey || e.altKey;
+let pressed = "";
+let clicked = false;
+window.addEventListener("pointerdown", (e) => {
+  clicked = false;
+  pressed = e.pointerType === "mouse" && e.button === 0 && !withKeys(e) ? pressName(pressable(e)) : "";
+}, true);
+window.addEventListener("pointercancel", () => (pressed = ""), true);
+window.addEventListener("click", () => (clicked = true), true);
+window.addEventListener("pointerup", (e) => {
+  const [node, was] = [pressable(e), pressed];
+  pressed = "";
+  if (!was || withKeys(e) || pressName(node) !== was) return;
+  // The browser's own click comes first, if there is one.
+  setTimeout(() => {
+    if (!clicked && node.isConnected && !node.closest("[inert]")) node.click();
+  });
+}, true);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
   if (unsaved(e.target)) {
@@ -1916,6 +2539,8 @@ async function refresh() {
   if (turn !== loads) return; // A newer refresh has started.
   // A mod can change any other while the game runs, so all of them are looked at again.
   if ((view.running || view.guarded) && !next.running && !next.guarded) checks.asked = "";
+  // Back to a saved preset, whichever way: what was loaded for a game before says nothing any more.
+  if (view.presets?.edited && !next.presets?.edited) borrowed.clear();
   view = next;
   // Once the game is there, or closed again, this is old news.
   if (startNote.text && (view.running || Date.now() - startNote.at > 180000)) {
@@ -1923,14 +2548,16 @@ async function refresh() {
     startNote.text = "";
   }
   draw();
-  if ($("missing").open) keepFocus(drawMissing);
+  if ($("missing").open) redrawMissing();
   else drawResume();
+  if ($("paste").open && !$("paste-found").hidden && !$("paste-use").disabled && pasteLater !== view.running) readList({ sameList: true });
   if (openTab === "scenarios") readScenes();
   if (openTab === "pages") loadPages();
   checkFiles();
-  checkMarks();
+  checkTags();
+  checkPlaces();
+  if (!view.running) held.clear();
   // Reading every script takes a while, so while the game runs only if other mods are on.
-  if (!view.running && !view.guarded) late.clear();
   const on = view.mods.filter((m) => m.enabled).map(placeOf).join("\n");
   if (!clashes.found || !(view.running || view.guarded) || clashes.on !== on) checkClashes();
   clashes.on = on;
@@ -1965,6 +2592,7 @@ $("removed-open").onclick = openRemoved;
 $("removed-close").onclick = () => $("removed").close();
 $("saves-open").onclick = putBackSaves;
 $("se-check").onclick = checkExtender;
+$("se-process").onchange = () => run(() => invoke("set_solo_battles", { choice: $("se-process").value }));
 for (const [id, name] of Object.entries(SWITCHES))
   $(id).onchange = () => run(() => invoke("set_switch", { switch: name, on: $(id).checked }));
 $("last-open").onclick = openReport;
@@ -1980,13 +2608,22 @@ $("check-all").onclick = () => {
   if (canCheckExtender()) checkExtender();
 };
 $("manager-update").onclick = updateManager;
+$("by-hand-close").onclick = () => $("by-hand").close();
+$("by-hand-nexus").onclick = () => openPage("nexus");
+$("by-hand-github").onclick = () => openPage("github");
 $("check-updates").onchange = (e) => run(() => invoke("set_check_updates", { on: e.target.checked }));
 $("splash").onchange = (e) => run(() => invoke("set_splash", { on: e.target.checked }));
 $("open").onclick = () => run(() => invoke("open_mods"));
+$("discord").onclick = () => run(() => invoke("open_discord"));
 $("filter").oninput = drawTable;
 $("all-on").onchange = async () => {
   const mods = listedMods();
-  const changed = await setMany(mods, canTurnOn(mods).length > 0);
+  const on = allToTurnOn(mods).length > 0;
+  // Outside the game one more click takes it back at once. The game takes a while for each.
+  const all = on ? allToTurnOn(mods) : mods.filter((m) => m.enabled);
+  if (view.running && all.length > 1 && !(await ask(on ? `Load ${count(all.length, "mod")} into the running game?` : `Take ${count(all.length, "mod")} out of the running game?`, on ? "Load them" : "Take them out")))
+    return keepFocus(drawChosen);
+  const changed = await setMany(all, on);
   // Exactly these stay selected, so one more click takes it back.
   choose(changed.map(placeOf));
 };
@@ -2009,16 +2646,21 @@ const askWithoutCopy = (problem) => ask(`${problem.replace(/\.?$/, ".")} If a mo
 // The same as in session.rs.
 const NOT_COPIED = "Your saves weren't copied.";
 async function start(first = async () => {}) {
+  if (queue.length) await workOffQueue();
   if (!(await checkedToPlay())) return;
   let notCopied = "";
   const play = (copy) => run(async () => {
     if (copy) await first();
+    // The last game may have closed just now, and its files have to be back first.
+    const waiting = setTimeout(() => say("Getting Defilade ready to start"), 1000);
     try {
       return await invoke("play", { copy });
     } catch (e) {
       if (!String(e).startsWith(NOT_COPIED)) throw e;
       notCopied = String(e);
       return null;
+    } finally {
+      clearTimeout(waiting);
     }
   }, (left) => {
     if (!left) return "";
@@ -2046,9 +2688,9 @@ $("stop").onclick = async () => {
 window.addEventListener("DOMContentLoaded", () => run(async () => {}).then(showOutcome));
 // Show what changed on disk while the window was in the background.
 function refreshQuietly() {
-  // The window with mods to get shows what the game has, so it has to keep up.
-  const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]:not(#missing)");
-  if (!busy) refresh().catch((e) => say(String(e), true));
+  // These windows show what the game has or does, so they have to keep up.
+  const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]:not(#missing, #paste, #snapshots)");
+  if (!busy) refresh().then(workOffQueue).catch((e) => say(String(e), true));
 }
 window.addEventListener("focus", refreshQuietly);
 // Asked for from the picture that shows while Defilade starts.
@@ -2057,4 +2699,10 @@ window.__TAURI__.event.listen("show-report", async () => {
   if (view.report && !document.querySelector("dialog[open]")) openReport();
 });
 // Unlock the window again once the game closes, and show how it went.
-setInterval(() => { if (view.running || view.guarded) refreshQuietly(); }, 5000);
+const lookAtGame = () => { if (view.running || view.guarded || queue.length) refreshQuietly(); };
+setInterval(lookAtGame, 5000);
+// While the window is hidden. Nobody can answer a question there, and mods that wait would wait for it.
+window.__TAURI__.event.listen("look-at-game", () => {
+  if (queue.length) for (const dialog of document.querySelectorAll("dialog[open]:not(#missing, #slow)")) dialog.close("no");
+  lookAtGame();
+});

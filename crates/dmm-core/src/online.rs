@@ -27,6 +27,10 @@ use std::time::{Duration, SystemTime};
 const MAX_FILES: usize = 50_000;
 /// Far more than real mods have. The rest would only fill the window.
 const MAX_USES: usize = 1000;
+/// A script with more functions than this isn't followed from one to the next.
+const MAX_FUNCS: usize = 5000;
+/// How many functions may pass an answer on to each other. Real ones have two or three.
+const MAX_PASSED: usize = 50;
 const QUESTION: &str = "is_online_mp";
 /// What of `mod.json` decides what is loaded.
 const LOADED: [&str; 5] = ["id", "entry", "packs", "patches", "depends"];
@@ -218,7 +222,13 @@ pub fn look(dir: &Path) -> Record {
     }
 
     let main = check::shown(dir, &entry);
-    let uses = uses(&scripts, &main);
+    let (uses, all_uses) = uses(&scripts, &main);
+    if !all_uses {
+        unread.push(Unread {
+            file: "more places than can be looked at".into(),
+            why: Why::TooLarge,
+        });
+    }
     let asks = |u: &&Use| !matches!(u.form, Form::Own | Form::Unclear);
     let counts = || uses.iter().filter(|u| u.form != Form::Own && !u.covered);
     Record {
@@ -361,6 +371,9 @@ regexes! {
     // Names of the game and of Godot that tell who plays with whom.
     NETWORK = r"\b(?:multiplayer_peer|has_multiplayer_peer|_net_role|_in_net_match|owner_joining|(?:is_client|has_live_clients|puppet)\s*\(|Net\s*\.\s*(?:role|is_host|is_client)|multiplayer\s*\.\s*is_server)\b";
     NETWORK_NAME = r"^(?:multiplayer_peer|has_multiplayer_peer|_net_role|_in_net_match|owner_joining|is_client|has_live_clients|puppet|Net)$";
+    // The game's own scripts that know it. A mod can read them for something else, too.
+    NET_SCRIPT = r"(?:^|/)(?:net|net_lobby|net_pause|mp_split)\.gd$";
+    NET_CLASS = r"\b(?:Net|NetLobby|NetPause|MpSplit)\s*\.";
     // Written like code, not like a sentence for the player.
     CODE = r"\b(?:func|extends|return|if|var)\b[^\n]*(?:\\n|\n|:|\()";
 }
@@ -388,7 +401,8 @@ struct Func {
     end: usize,
 }
 
-fn uses(files: &[(String, Vec<u8>)], main: &str) -> Vec<Use> {
+/// Every place that asks, and whether that is all of them.
+fn uses(files: &[(String, Vec<u8>)], main: &str) -> (Vec<Use>, bool) {
     let texts: Vec<_> = files
         .iter()
         .map(|(n, b)| {
@@ -414,7 +428,20 @@ fn uses(files: &[(String, Vec<u8>)], main: &str) -> Vec<Use> {
         own.insert(QUESTION.to_string());
     }
     let mut found: Vec<Vec<Use>> = scripts.iter().map(|s| s.questions(&has)).collect();
-    loop {
+    // Whoever gets that far may ask in any way, so it can't be said that this mod doesn't.
+    if found.iter().all(Vec::is_empty) {
+        for (s, uses) in scripts.iter().zip(&mut found) {
+            uses.extend(s.net_script().map(|at| s.found(Form::Unclear, at, "")));
+        }
+    }
+    let mut complete = true;
+    let mut cut = |uses: &mut Vec<Use>| {
+        complete &= uses.len() <= MAX_USES;
+        uses.truncate(MAX_USES);
+    };
+    // Everything below looks through the whole script again for each of them.
+    found.iter_mut().for_each(&mut cut);
+    for _ in 0..MAX_PASSED {
         let before = (same.len(), own.len());
         for (s, uses) in scripts.iter().zip(&found) {
             s.passed_on(uses, &mut same, &mut own);
@@ -436,6 +463,7 @@ fn uses(files: &[(String, Vec<u8>)], main: &str) -> Vec<Use> {
         let calls = s.calls_of(&own).filter(|(_, at, _)| !known.contains(at));
         uses.extend(calls.map(|(_, at, code)| s.found(Form::Own, at, code)));
         uses.sort_by_key(|u| u.at);
+        cut(uses);
         for mut u in uses.drain(..) {
             u.moment = match s.func_at(u.at) {
                 Some(f) if at_start.contains(&(s.name, f.name.as_str())) => {
@@ -453,15 +481,16 @@ fn uses(files: &[(String, Vec<u8>)], main: &str) -> Vec<Use> {
             out.push(u);
         }
     }
-    out.truncate(MAX_USES);
-    out
+    cut(&mut out);
+    (out, complete)
 }
 
 /// The functions that only run while the mod loads, by script.
 fn at_start<'a>(scripts: &'a [Script], main: &str) -> BTreeSet<(&'a str, &'a str)> {
     const FIRST: [&str; 5] = ["_init", "_enter_tree", "_ready", "_mod_init", "_mod_ready"];
     let mut out = BTreeSet::new();
-    let Some(s) = scripts.iter().find(|s| s.name == main) else {
+    let main = scripts.iter().find(|s| s.name == main);
+    let Some(s) = main.filter(|s| s.funcs.len() <= MAX_FUNCS) else {
         return out;
     };
     for f in s.funcs.iter().filter(|f| FIRST.contains(&f.name.as_str())) {
@@ -754,6 +783,14 @@ impl<'a> Script<'a> {
         }
     }
 
+    /// The first place that names one of the game's scripts about the connection.
+    fn net_script(&self) -> Option<usize> {
+        let named = |(from, to): &&(usize, usize)| NET_SCRIPT.is_match(&self.text[*from..*to]);
+        let text = self.texts.iter().find(named).map(|(from, _)| *from);
+        let class = NET_CLASS.find(&self.code).map(|m| m.start());
+        text.into_iter().chain(class).min()
+    }
+
     /// Adds the functions that return an answer.
     fn passed_on(&self, uses: &[Use], same: &mut BTreeSet<String>, own: &mut BTreeSet<String>) {
         let known = self.calls_of(own).map(|(name, at, code)| {
@@ -981,6 +1018,17 @@ mod tests {
     }
 
     #[test]
+    fn says_so_when_there_are_too_many_places() {
+        let text = "extends Node\nfunc _process(_d):\n".to_string();
+        let r = of(&[(
+            "main.gd",
+            &(text + &"\tif api.is_online_mp(): return\n".repeat(5 * MAX_USES)),
+        )]);
+        assert_eq!((r.answer, r.swap), (Answer::Asks, Swap::Some));
+        assert_eq!((r.uses.len(), r.unread.len()), (MAX_USES, 1));
+    }
+
+    #[test]
     fn finds_the_question_however_it_is_asked() {
         for (line, form, swap) in [
             ("if _api.is_online_mp(): return", Form::Call, true),
@@ -1030,6 +1078,23 @@ mod tests {
     }
 
     #[test]
+    fn whoever_reads_the_connection_may_ask() {
+        for line in [
+            "if load(\"res://scripts/core/net.gd\").role != 0: return",
+            "if NetPause.online(): return",
+            "if Net.session != null: return",
+        ] {
+            let text = format!("extends Node\nfunc _process(_d):\n\t{line}\n");
+            assert_eq!(script(&text), [(3, Form::Unclear, false)], "{line}");
+            let record = of(&[("main.gd", &text)]);
+            assert_eq!(record.answer, Answer::CantTell, "{line}");
+        }
+        // It says nothing new about a mod that asks.
+        let text = "extends Node\nvar _api\nvar net = load(\"res://scripts/core/net.gd\")\nfunc _process(_d):\n\tif _api.is_online_mp(): return\n";
+        assert_eq!(script(text), [(5, Form::Call, true)]);
+    }
+
+    #[test]
     fn is_not_fooled_by_words() {
         for line in [
             "pass # _api.is_online_mp()",
@@ -1039,6 +1104,7 @@ mod tests {
             "multiplayer.multiplayer_peer = peer",
             "_api.call(\"notify\", \"hello\")",
             "var is_online_mp = false",
+            "load(\"res://mods/planet.gd\")",
         ] {
             let text = format!("extends Node\nvar _api\nfunc _process(_d):\n\t{line}\n");
             let record = of(&[("main.gd", &text)]);

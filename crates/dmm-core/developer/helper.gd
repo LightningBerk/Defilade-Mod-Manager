@@ -61,6 +61,9 @@ func _process(_delta: float) -> void:
 		_api.log_warn("Not reloaded, because this is an online game.")
 		return
 	_api.log_info("Reloading, because %s." % why)
+	# DefiladeSE reloads the mods of the window only.
+	if _api.has_method("where") and _api.where() == "window":
+		_api.log_warn("The battle that is running has a process of its own, so it keeps the mods as they were. The next battle starts with the new ones.")
 	_se.reload_all_mods.call_deferred()
 
 func _changed(before: String, after: String) -> String:
@@ -100,6 +103,11 @@ func _take_over(ids: Array) -> void:
 		if id != KEEP and not id in off:
 			waiting.append(id)
 	off.append_array(waiting)
+	# From 1.3.0 on, DefiladeSE has read that list by now and goes by what it noted for each mod.
+	for id in waiting:
+		var record = _se.mods.get(id)
+		if record is Dictionary and record.get("status") == "pending":
+			record["status"] = "disabled"
 	_state.waiting = true
 	_load_all.call_deferred(waiting, ids)
 

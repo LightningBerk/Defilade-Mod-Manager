@@ -1,17 +1,23 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, noextender, running, livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
-// badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
+// Add ?state=se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, unreadable (two mods the manager can't read, one of which may load), noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
+// badupdate, justupdated, wentback (after an update of the manager), githubonly, bynexus (the download from Nexus Mods), apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
-// nocopy (Play can't copy the saves),
+// failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
+// lobbychosen (chosen from the list of modded lobbies, and not in it yet),
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
-// marks (a development build with single player mods), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// tags (how mods are limited), agreed (the same with what an agreed lobby can lift), scenarios, scenariosgame (running), addon (scenarios without The Scenario Box), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
-// /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
-const state = new URLSearchParams(location.search).get("state");
+// /splash.html is the picture shown while the game starts, with ?state=long, updating (by Steam), failed, never or nomods.
+const state = new URLSearchParams(location.search).get("state") ?? "";
+let waits = { battle: "Go to Defilade's main menu first. In a battle, only some units would get the change.", starting: "Defilade is still starting. Wait until you see its main menu." }[state] ?? null;
+window.endBattle = () => { waits = null; };
+window.startBattle = () => { waits = "Go to Defilade's main menu first. In a battle, only some units would get the change."; };
+let order = [], remains = []; // Ids of the mods that were loaded late or started again.
+const failed = state === "failedmod" ? { sight: "DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod." } : {};
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
-  root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
+  root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, may_load: false, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
 });
 const bool = (key, label, value) => ({ key, label, kind: "bool", description: "", value, min: null, max: null, step: null, options: [], default: value, at_once: true });
 const number = (key, label, value, min = null, max = null) => ({ ...bool(key, label, value), kind: "int", min, max });
@@ -27,10 +33,16 @@ let mods = [
 ];
 if (["nomods", "nogame", "gonegame", "first"].includes(state)) mods = [];
 if (state === "many") for (let i = 30; i--; ) mods.push(mod(`extra${i}`, `Extra mod ${i} with a rather long name <b>x</b>`, "1.0.0-beta.12", "Someone With A Long Name", "Text. ".repeat(80), [], i ? {} : { problem: "Won't load. mod.json is not valid: EOF while parsing" }));
+if (state === "unreadable") {
+  mods.push(mod("wrapped", "wrapped", "", "", "", [], { problem: "This mod is in a folder inside its folder (wrapped), so the manager can't read it. Defilade may still load it. Turn it off, then add its download again.", may_load: true }));
+  mods.push(mod("empty", "empty", "", "", "", [], { problem: "Won't load. There is no mod.json in its folder." }));
+}
 if (state === "twice") mods.push(mod("Winter camo", "Winter Camouflage", "1.1.0", "Kestrel", "", [], { id: "winter", root: 1 }));
 // The Scenario Box, with made-up scenarios and lobbies.
 const boxed = state?.startsWith("scenarios");
-if (boxed) mods.push(mod("scenario_box", "The Scenario Box", "0.1.0", "NotInTheBand", "Scenarios and campaigns."), mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: state === "scenariosgame" }));
+if (boxed) mods.push(mod("scenario_box", "The Scenario Box", "0.1.0", "NotInTheBand", "Scenarios and campaigns."), mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: state === "scenariosgame", needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.2.0", box_is_older: true } }));
+// The same mod just added, without The Scenario Box.
+if (state === "addon") mods.push(mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: false, needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.1.0", box_is_older: false } }));
 const needOf = (id, page = null) => {
   const m = mods.find((x) => x.id === id);
   return { id, name: m?.name ?? id, key: m ? { root: 0, entry: m.entry, active_folder: m.active_folder } : null, on: Boolean(m?.active_folder), page };
@@ -59,6 +71,13 @@ const notInstalled = () => {
   return list;
 };
 const freeName = (name) => { let n = 1; while (presets.some((p) => p.name === (n > 1 ? `${name} (${n})` : name))) n++; return n > 1 ? `${name} (${n})` : name; };
+// Presets made of the same list, or of an earlier one with its name.
+const earlierList = (text) => {
+  const ids = listItems(text).map((i) => i.id).join();
+  const same = presets.find((p) => p.list && p.on.join() === ids)?.name ?? null;
+  const name = text.match(/mod list "(.*?)"/)?.[1];
+  return { same, earlier: same ? null : presets.find((p) => p.list && p.name === name)?.name ?? null };
+};
 const listItems = (text) => {
   const items = [...text.matchAll(/^\d+\. (.+?) \| (.+?) \| (.+?) \| (?:.*?(\d+)|no link)$/gm)].map(([, name, version, id, page]) => ({ id, name, version, mod_id: page ? Number(page) : null }));
   if (!items.length) throw "There is no mod list in that text.";
@@ -77,12 +96,12 @@ const find = ({ key }) => {
   return m;
 };
 if (state === "lobbyafter") preset = presets[2];
-let running = ["running", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
+let running = ["running", "frozen", "battle", "starting", "failedmod", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck", "lobbyrisky", "lobbychosen"].includes(state);
 // In a lobby of a running game. In "lobbylater" the window was closed since Play.
 let inLobby = running && state.startsWith("lobby");
 let wayBack = { lobbyleft: { step: "left", preset: "Realism" }, lobbylacks: { step: "left", preset: "With friends" }, lobbyagain: { step: "again", preset: "Gone list" }, lobbyafter: { step: "after", preset: "With friends" } }[state] ?? null;
 // What also works beside a running game.
-const canAdd = () => !running || ["running", "clashrunning", "lobby", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
+const canAdd = () => !running || ["running", "battle", "failedmod", "clashrunning", "lobby", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck", "lobbyrisky", "lobbychosen"].includes(state);
 // Pages of mods, as pages.rs works them out.
 const withChanged = (s) => ({ ...s, changed: s.default != null && s.value !== s.default });
 const keyFrom = ({ root, entry, active_folder }) => ({ root, entry, active_folder });
@@ -128,7 +147,7 @@ const findClashes = () => {
     key: { root: 0, entry: id, active_folder: true }, name: on(id).name, places: ["main.gd:12"], hotkey,
     switches: switches.map((k) => settingOf(id, k)).filter((s) => s.value === true),
   });
-  const hotkey = (by, label, id) => ({ by, label, now: keyFor[id], free: ["F6", "F7", "Insert", "PageUp"] });
+  const hotkey = (by, label, id) => ({ by, label, now: keyFor[id], free: ["F6", "F7", "Insert", "End"] });
   const list = [];
   const add = (level, what, winner, order_decides, ids, ...parts) => ids.every(on) && list.push({ level, what, winner, order_decides, underneath: [], parts: parts.map((p) => p()) });
   if (clashing) {
@@ -140,6 +159,18 @@ const findClashes = () => {
       add("order", ["vehicle.sight_range", "vehicle.hp"], "second", false, ["sight", "drone"], () => part("sight", ["vehicles"]), () => part("drone", ["path"]));
   }
   return { clashes: list, unread: clashing ? [{ key: { root: 0, entry: "winter", active_folder: true }, name: "Winter Camouflage", file: "winter.pck" }] : [], changes: made };
+};
+// The order in the running game. The game holds on to the files of Winter Camouflage.
+const runningNow = () => [...mods.filter((m) => m.active_folder && !order.includes(m.id)).map((m) => m.id), ...order];
+const madePlaces = () => {
+  const now = runningNow();
+  const pairs = [["sight", "drone"], ["tunnel", "winter"]].map((p) => p.map((id) => mods.findIndex((m) => m.id === id)).sort((a, b) => a - b).map((i) => mods[i].id));
+  const wrong = running ? pairs.filter((p) => p.every((id) => now.includes(id)) && now.indexOf(p[0]) > now.indexOf(p[1])) : [];
+  const name = (id) => mods.find((m) => m.id === id).name;
+  return {
+    to_start: wrong.filter((p) => !p.includes("winter")).flat().map(name),
+    fixed: wrong.filter((p) => p.includes("winter")).map((p) => [name(p[0]), "Winter Camouflage brings files that the game holds on to until it closes."]),
+  };
 };
 // Settings can also be changed while the game runs.
 const changeLive = (action) => (args) => { action(args); };
@@ -185,6 +216,7 @@ const names = [
 report.stopped = state === "stopped";
 report.newest = ["crash", "altered"].includes(state) ? [{ root: 0, entry: "radio", active_folder: true, name: "Quiet Radio Chatter", needs_new: false }]
   : state === "stopped" ? ["tunnel", "winter", "drone"].map((entry) => ({ root: 0, entry, active_folder: true, name: mods.find((m) => m.entry === entry).name, needs_new: entry === "drone" })) : [];
+let solo = ["se13", "se13many"].includes(state) ? { choice: "auto", unsaid: state === "se13" ? [] : mods.map((m) => m.name).slice(0, 7) } : null; // DefiladeSE 1.3.0
 let switches = ["single_process_sp", "show_corner_badge"];
 const link = { root: 0, entry: "drone", active_folder: true, folder: "D:\\Projects\\drone-controls" };
 const developer = { on: ["developer", "devgame"].includes(state), reload: true, find_mistakes: state === "devgame", mods: ["names", "drone"], godot: state === "devgame" ? "C:\\Tools\\Godot_v4.7.1-stable_win64.exe" : null, links: [link] };
@@ -216,36 +248,52 @@ const online = { ...finding("internet", "Can connect to the internet", true, "ma
 const sends = { ...finding("sends", "Can send things from your computer to the internet", true, "net/client.gd, line 9"), details: ["files from outside the game to stats.example.net"] };
 const locked = finding("packed", "Contains files this check can't look inside", true, "drone.pck");
 const lookalike = { ...finding("imitates", "Has a name that is easy to mistake for another one", true, "mod.json"), details: ['"GIass UI" looks like "Glass UI", with a capital i'] };
+if (state.endsWith("risky")) mods.find((m) => m.entry === "night").settings?.push({ ...bool("sky", "Your Skyline password", ""), kind: "text", asks_password: true });
+const signIn = { ...finding("sign_in", "Can ask you for a password or show a sign-in", true, "main.gd, line 40"), details: ["a field that hides what you type", '"Your Skyline password"'] };
 const deletes = finding("deletes", "Can delete or rename files. Many mods do this with their own saves", false, "save.gd, line 88");
-const findings = { names: [deletes], ...(state === "risky" && { drone: [online, locked], night: [online, sends] }) };
+const findings = { names: [deletes], ...(state.endsWith("risky") && { drone: [online, locked], night: [online, sends, signIn] }) };
 const trusted = new Set();
 let damaged = state === "damaged";
 const commands = {
   start_over: () => { damaged = false; return ["presets.damaged.json"]; },
   check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
-  mod_marks: () => {
-    if (state !== "marks") throw "Command mod_marks not found";
-    const single = { look: "single", label: "Single player", text: "This mod holds back all or part of itself in online matches. In lobbies the mod manager finds appropriate, it will allow hosting it in multiplayer." };
-    const unknown = { look: "unknown", label: "Single player?", text: "The manager can't tell whether this mod is single player, because the manager can't look inside all of its files: winter.pck is packed." };
-    const direct = { ...single, text: "This mod holds back all or part of itself in online matches. The mod manager can't allow it in multiplayer, because the mod looks at the connection itself." };
-    const looks = { sight: single, tunnel: direct, night: single, drone: single, winter: unknown, maps: unknown };
-    return mods.filter((m) => looks[m.id]).map((m) => ({ ...keyFrom(m), ...looks[m.id] }));
+  mod_tags: () => {
+    // As in tags.rs. The state agreed adds what src-tauri/src/lobby/marks.rs says.
+    const adds = mods.filter((m) => m.addon).map((m) => ({ ...keyFrom(m), tags: [{ about: "addon", label: "Scenario Box addon", text: `Adds ${m.addon.scenarios} scenarios to The Scenario Box, which it needs. In the game, they are under Scenarios.`, more: null, sure: true, listed: true }] }));
+    if (!["tags", "agreed"].includes(state)) return adds;
+    const online = (label, text, more = null, sure = true, listed = true) => ({ about: "online", label, text, more: state === "agreed" ? more : null, sure, listed });
+    const battle = (label, text, more = null, sure = true, listed = true) => ({ about: "battle", label, text, more, sure, listed });
+    const agreed = { title: "Can be lifted if everyone agrees", text: "With Allow Multiplayer Mods on, and in a lobby where every player says yes, the manager lets this mod run in full.", open: true };
+    const stays = { title: "Stays, even if everyone agrees", text: "The mod looks at the connection itself, so the manager can't change what it does.", open: false };
+    const f9 = { title: "You can override this", text: "In DefiladeSE's F9 menu, under Mods & Settings, set the mod's Battle Process to Two Processes. Parts of the mod may then not work.", open: true };
+    const limited = (more) => online("Limited online", "This mod checks whether a match is online. Mods do that to switch off all or part of themselves there, so it may do less than in single player.", more);
+    const quiet = online("Online: not known", "Its author hasn't said how it behaves in online matches, and the manager found no sign that it holds back there. That doesn't mean it works online.", null, false, false);
+    const one = battle("One process", "While this mod is on, all your solo battles run in one process, because its author says it needs that. Big battles can run less smoothly.", f9);
+    const unsaid = battle("One process", "While this mod is on, all your solo battles run in one process, because its author hasn't said whether it works with two. Big battles can run less smoothly.", f9, false);
+    const two = battle("Two processes", "Its author says it also works when Defilade runs a solo battle in a process of its own, which makes big battles smoother.", null, true, false);
+    const by = {
+      sight: [limited(agreed), unsaid], drone: [online("Needed by everyone", "Online, it works only if every player has the same version."), two], names: [online("Visual", "Only changes the picture on the PC that has it."), two],
+      radio: [quiet, unsaid], tunnel: [limited(stays), one], night: [online("Host only", "Online, only the PC that hosts the match needs it."), unsaid],
+      winter: [online("Online: not known", "The manager can't tell whether this mod holds back in online matches, because it can't look inside all of its files: winter.pck is packed.", null, false), two],
+      maps: [online("Not for online", "Its author keeps it out of online matches.", { ...stays, text: "Its author or its licence doesn't want that." }), one],
+    };
+    return mods.filter((m) => by[m.id]).map((m) => ({ ...keyFrom(m), tags: by[m.id] }));
   },
   trust_mod: ({ key }) => { trusted.add(key.entry); },
   load: () => {
-    const on = new Set(mods.filter((m) => m.active_folder && !m.problem).map((m) => m.id));
+    const on = new Set(mods.filter((m) => m.active_folder && !m.switched_off && !m.problem).map((m) => m.id));
     const now = snapshot();
     const same = preset.order.filter((x) => now.order.includes(x)).join() === now.order.filter((x) => preset.order.includes(x)).join()
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game_was: state === "gonegame" ? "D:\\Games\\steamapps\\common\\Defilade" : null,
       game: ["nogame", "gonegame"].includes(state) ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, live_busy: running ? waits : null, order: runningNow(), partly: order.filter((id) => id === "night"), remains, failed, strays: state === "failedmod" ? ["Old Uniforms"] : [], developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
-      guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches,
+      guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches, solo,
       extender: ["nogame", "gonegame"].includes(state) ? null : none ? "missing" : "installed",
-      extender_version: none ? null : "1.1.3",
-      mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: needs.filter((n) => !on.has(n)) })),
+      extender_version: none ? null : solo ? "1.3.0" : "1.1.3",
+      mods: mods.map(({ settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: m.needs.filter((n) => !on.has(n)) })),
       presets: damaged || ["nogame", "gonegame", "problem"].includes(state) ? null : {
         list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset, own_settings: Boolean(p.settings), mods: mods.filter((m) => !m.problem && p.on.includes(m.id)).map(keyFrom) })),
         edited: !same || Boolean(preset.settings && JSON.stringify(preset.settings) !== JSON.stringify(settingsNow())), gone: notInstalled(),
@@ -261,6 +309,7 @@ const commands = {
     if (state === "offline") return { newer: [], failed: ["nexus", "github"] };
     if (state === "many") return { newer: [], failed: [] };
     const nexus = { site: "nexus", version: "0.6.0" };
+    if (state === "bynexus") return { newer: [nexus], failed: [], by_hand: "windows" };
     if (state === "apart") return { newer: [{ site: "github", version: "0.10.0", can_install: true }, nexus], failed: [] };
     if (state === "githubonly") return { newer: [{ site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: ["nexus"] };
     return { newer: [nexus, { site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: [] };
@@ -274,7 +323,7 @@ const commands = {
   set_splash: ({ on }) => { showSplash = on; },
   splash_state: () => ({
     seconds: Math.floor((Date.now() - opened) / 1000), mods: state === "nomods" ? null : { preset: "Everyday", on: 6 },
-    failed: ["failed", "never"].includes(state), lasted: state === "failed" ? 38 : null, report: state === "failed",
+    updating: state === "updating", failed: ["failed", "never"].includes(state), lasted: state === "failed" ? 38 : null, report: state === "failed",
   }),
   splash_close: () => {}, splash_report: () => {},
   changelog: () => [
@@ -291,7 +340,7 @@ const commands = {
   },
   keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
   open_mod_page: () => {}, find_on_nexus: () => {},
-  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: ({ copy }) => {
+  choose_game: () => true, open_mods: () => {}, open_discord: () => {}, open_mod: () => {}, open_page: () => {}, play: ({ copy }) => {
     if (state === "nocopy" && copy) throw "Your saves weren't copied. Could not copy your saves, because the disk is full. Make some room on it, then try again.";
     return { battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] };
   },
@@ -299,7 +348,7 @@ const commands = {
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: changeBeside(({ paths }) => {
-    const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "lookalike" ? [lookalike] : id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], changes: null, trusted: false });
+    const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "lookalike" ? [lookalike] : id === "smoke" || (id === "input_helper" && state.endsWith("risky")) ? [online, deletes] : [], changes: null, trusted: false });
     // `<id>@<version>.zip`, for tries that need a certain one.
     const exact = paths.map((path) => [path, ...(path.match(/([^\\]+)@(.+)\.zip$/) ?? [])]).filter((m) => m[1]);
     if (exact.length) return { failed: [], other: [], mods: exact.map(([path, , id, version]) => {
@@ -321,7 +370,7 @@ const commands = {
         found("Drone Controls Plus.7z", "drone", "Drone Controls Plus", "2.0.3", "same", "2.0.3", false, false),
         found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0"),
         { ...found("sight.zip", "sight", "Longer Sight Ranges", "1.0", "newer", "0.9.1"), findings: [locked, { ...online, details: ["api.example.com", "stats.example.net"] }], changes: { changed: 3, added: 1, gone: 0, new_kinds: ["packed"], new_details: [["internet", "stats.example.net"]], pages: null } },
-        ...(state === "risky" ? [found("GIass UI.zip", "lookalike", "GIass UI", "1.0")] : []),
+        ...(state.endsWith("risky") ? [found("GIass UI.zip", "lookalike", "GIass UI", "1.0")] : []),
         found("radio.rar", "radio", "Quiet Radio Chatter", "1.0.0", "older", "1.1.0", false, false),
         found("Squad Names 5 7 2026-12-19T08-10Z aa82Hs.zip", "names", "Squad Names", "1.0.4", "adds_page", "1.0.4"),
         { ...found("winter.zip", "winter", "Winter Camouflage", "1.2.0", "different", "1.2.0"), changes: { changed: 0, added: 0, gone: 2, new_kinds: [], new_details: [], pages: [6, 131] } },
@@ -337,16 +386,26 @@ const commands = {
       const [, , version] = path.match(/([^\\]+)@(.+)\.zip$/) ?? [];
       const now = mods.find((m) => m.id === id);
       if (!version) continue;
-      if (now && running && now.active_folder) throw `Close Defilade to update "${now.name}". The game may be using it.`;
-      if (now) now.version = version;
-      else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false }));
+      if (now && running && now.active_folder) throw `${id}.zip: Close Defilade to update "${now.name}", or take it out of the game first.`;
+      if (now) {
+        removed.unshift({ root: 0, entry: `${Date.now()}-${id}`, name: now.name, version: now.version, at: Date.now() / 1000 });
+        now.version = version;
+      } else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false, ...(window.pageOf?.[id] && { source: { mod_id: window.pageOf[id], size: 1 } }) }));
     }
+    for (const now of mods.filter((m) => ids.includes(m.id) && ["radio", "sight"].includes(m.id))) if (!items.some((i) => i.path.includes("@"))) now.version = { radio: "1.2.0", sight: "1.0" }[now.id];
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
+  live_stays: ({ key }) => find({ key }).id === "sight",
+  live_stuck: () => (running ? waits : "Defilade isn't running any more."),
   take_out: ({ key }) => {
     const mod = find({ key });
+    if (window.stuckMods.includes(mod.id)) throw `${mod.name} wasn't taken out. Another mod needs it. Take that out first.`;
+    if (waits) throw `${mod.name} wasn't taken out. ${waits}`;
     mod.active_folder = mod.enabled = false;
+    delete failed[mod.id];
+    order = order.filter((id) => id !== mod.id);
+    if (mod.id === "winter") remains.push(mod.name);
     return mod.id === "winter" ? ["vehicle.gd: snow", "files that take the place of the game's"] : [];
   },
   new_downloads: () => {
@@ -359,7 +418,16 @@ const commands = {
       ...(mods.some((m) => m.id === "smoke") ? [] : [{ ...wait("smoke", "Better Smoke", "1.3", "new", null, 1500), findings: [online, deletes] }]),
     ];
   },
-  removed_mods: () => removed.map((m) => ({ ...m, installed: mods.find((x) => x.id === m.entry.split("-")[1])?.version ?? null })),
+  removed_mods: () => removed.map((m) => ({ ...m, id: m.entry.split("-")[1], installed: mods.find((x) => x.id === m.entry.split("-")[1])?.version ?? null })),
+  undo_update: changeBeside(({ place }) => {
+    const m = removed.find((x) => x.entry === place.entry);
+    const now = mods.find((x) => x.id === m.entry.split("-")[1]);
+    if (now.active_folder) throw "Close Defilade first.";
+    removed = removed.filter((x) => x !== m);
+    removed.unshift({ ...m, entry: `${Date.now()}-${now.id}`, version: now.version });
+    now.version = m.version;
+    return m.name;
+  }),
   look_at_removed: ({ place }) => {
     const m = removed.find((x) => x.entry === place.entry);
     const id = m.entry.split("-")[1];
@@ -376,18 +444,34 @@ const commands = {
     } else mods.push(mod(id, m.name, m.version, "Kestrel", "", [], { active_folder: false }));
     return m.name;
   }),
-  load_now: ({ key }) => {
+  live_places: () => madePlaces(),
+  live_arrange: async () => {
+    if (waits) throw `The order of your mods wasn't changed. ${waits}`;
+    await new Promise((done) => setTimeout(done, 300));
+    const { to_start } = madePlaces();
+    const again = mods.filter((m) => to_start.includes(m.name)).map((m) => m.id);
+    order = [...order.filter((id) => !again.includes(id)), ...again];
+    return to_start;
+  },
+  load_now: async ({ key }) => {
     const mod = find({ key });
-    if (mod.id === "maps") throw `${mod.name} wasn't loaded. Go to Defilade's main menu first. In a battle, only some units would get the change.`;
+    while (state === "frozen" && running) await new Promise((done) => setTimeout(done, 200));
+    if (state === "frozen") throw `Defilade closed while it was loading ${mod.name}, so that mod may have crashed it. It is off again, so Play starts without it.`;
+    if (waits) throw `${mod.name} wasn't loaded. ${waits}`;
+    const lacks = mods.find((m) => mod.needs.includes(m.id) && !m.active_folder);
+    if (lacks) throw `${mod.name} wasn't loaded. It needs ${lacks.name}, which isn't running.`;
+    if (window.broken.includes(`${mod.id}@${mod.version}`)) throw `${mod.name} wasn't loaded. DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod.`;
+    if (mod.id === "maps") throw `${mod.name} wasn't loaded. DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod.`;
     mod.active_folder = mod.enabled = true;
-    return false;
+    order.push(mod.id);
+    return mod.id === "drone" ? ["[drone] Could not read waypoints.json"] : [];
   },
   set_all_enabled: change((a) => { for (const m of a.keys.map((key) => find({ key }))) m.active_folder = a.enabled; }),
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
   mod_settings: (a) => find(a).settings.map(withChanged),
   change_setting: changeLive((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
   reset_settings: changeLive((a) => { for (const s of find(a).settings) if (!a.setting || a.setting === s.key) s.value = s.default; }),
-  mod_pages: () => mods.filter((m) => m.active_folder && !m.problem).map((m) => ({ ...keyFrom(m), page: Boolean(pageFor[m.id]), settings: m.settings.map(withChanged) })),
+  mod_pages: () => mods.filter((m) => m.active_folder && !m.switched_off && !m.problem).map((m) => ({ ...keyFrom(m), page: Boolean(pageFor[m.id]), settings: m.settings.map(withChanged) })),
   mod_page: (a) => pageFor[find(a).id](),
   press_button: ({ button, row }) => {
     if (button === "restart") began = Date.now();
@@ -424,7 +508,7 @@ const commands = {
   developer_open: () => {},
   scenario_list: () => !boxed ? [] : [
     scene("own", "ridge", "The ridge at noon", "Made by you", 0, 1, "", []),
-    scene("river", "crossing", "Night crossing", "River Nights", 20, 2, "Take the crossing before dawn and hold it until the column is over. The other side knows that you're coming.", ["river", "winter"]),
+    scene("river", "crossing", "Night crossing", "River Nights", 20, 2, "Take the crossing before dawn and hold it until the column is over. The other side knows that you're coming.", ["river", "winter"], { made_with: "0.2.0" }),
     scene("river", "home", "<b>The long way</b> home", "River Nights", 15, 1, "What is left of the platoon has to get back.", ["river", "better_roads"]),
     scene("small", "stand", "Last stand", "The Scenario Box", 10, 1, "Twelve men and a trench.", [], { unfinished: true }),
   ],
@@ -469,6 +553,7 @@ const commands = {
     const i = made.keys.findIndex((k) => k.mod_id === modId && k.action === action);
     keyFor[modId] = made.keys.splice(i, 1)[0].from;
   }),
+  set_solo_battles: change(({ choice }) => { solo.choice = choice; }),
   set_switch: change((a) => { switches = switches.filter((s) => s !== a.switch).concat(a.on ? a.switch : []); }),
   take_out_files: () => { report.problems = []; },
   put_mods_back: () => { report.problems = report.problems.slice(1); return 0; },
@@ -507,37 +592,53 @@ const commands = {
     return { text, too_long: state === "many", no_link: on.filter((m) => !m.source).map((m) => m.name), left_out: [] };
   },
   read_list: ({ text }) => ({
-    name: freeName(text.match(/mod list "(.*?)"/)?.[1] ?? "Shared list"), lost: 0, mods: listItems(text).map((i) => {
+    ...earlierList(text),
+    name: freeName(text.match(/mod list "(.*?)"/)?.[1] ?? "Shared list"), lost: 0, unnamed: Number(text.match(/^And (\d+) more/m)?.[1] ?? 0), mods: listItems(text).map((i) => {
       const m = mods.find((x) => x.id === i.id);
       return { ...i, name: m?.name ?? i.name, installed: Boolean(m), have: m && m.version !== i.version ? m.version : null };
     }),
   }),
-  preset_add_list: change(({ text, name }) => {
+  preset_add_list: change(({ text, name, instead }) => {
     const items = listItems(text);
     for (const i of items) listed[i.id] = i;
-    presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
+    presets = presets.filter((p) => p.name !== instead);
+    presets.push({ name, list: true, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     commands.preset_switch({ name });
   }),
+  preset_mods: ({ name }) => presets.find((p) => p.name === name).on.map((id) => ({ id, name: mods.find((m) => m.id === id)?.name ?? listed[id]?.name ?? id, version: listed[id]?.version ?? "", mod_id: listed[id]?.mod_id ?? null })),
   preset_keep_list: ({ text, name, instead }) => {
     const items = listItems(text);
     for (const i of items) listed[i.id] = i;
-    const same = presets.find((p) => p.on.join() === items.map((i) => i.id).join() && p !== preset);
+    const same = presets.find((p) => p.on.join() === items.map((i) => i.id).join());
     if (same) return { name: same.name, made: false };
     presets = presets.filter((p) => p === preset || p.name !== instead);
     if (presets.some((p) => p.name === name)) throw `There is already a preset called ${name}`;
-    presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
+    presets.push({ name, list: true, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     return { name, made: true };
+  },
+  preset_adopt: ({ name }) => {
+    const to = presets.find((p) => p.name === name);
+    if (mods.every((m) => m.active_folder === to.on.includes(m.id)) && !to.settings && !preset.settings) preset = to;
+    return preset === to;
   },
   closed_pages: ({ pages }) => { if (!checkUpdates) return {}; return pages.includes(66) ? { 66: "staff" } : {}; },
   listed_downloads: ({ wanted, seen }) => {
     if (!canAdd()) throw "Close Defilade first.";
     const files = window.inDownloads.filter((f) => wanted.some((w) => w.id === f.id));
-    const mark = JSON.stringify([files, wanted, mods.map((m) => m.version)]);
-    return { mark, files: mark === seen ? null : files, unfinished: window.unfinished };
+    const mark = JSON.stringify([files, window.noMod, wanted, mods.map((m) => m.version)]);
+    return { mark, files: mark === seen ? null : files, unfinished: window.unfinished, no_mod: window.noMod ?? null };
   },
-  lobby_here: () => ({ begun: false, running, other_files: running ? window.otherFiles : [], open: running && inLobby, alone: state === "lobbyalone", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
-    why: "", was: "Everyday", open: state !== "lobbyalone", own: state === "lobbyhost", updated: false, ...wayBack,
+  multiplayer_mods: () => window.allowed ?? false,
+  set_multiplayer_mods: ({ on }) => { window.allowed = on; },
+  can_keep_mods: () => true,
+  private_mods: () => mods.filter((m) => m.enabled).map((m) => [m.id, m.name, false]),
+  set_private_mod: () => {},
+  lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, chosen: running && inLobby && state === "lobbychosen", alone: state === "lobbyalone", away: "", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
+    why: "", was: "Everyday", open: state !== "lobbyalone", first: state === "lobbychosen", own: state === "lobbyhost", updated: false, ...wayBack,
     mods: presets.find((p) => p.name === wayBack.preset)?.on.map((id) => ({ id, name: mods.find((m) => m.id === id)?.name ?? listed[id]?.name ?? id, version: listed[id]?.version ?? "", mod_id: listed[id]?.mod_id ?? null })) ?? null } }),
+  // `wished` is what "Get missing mods" in the game left: [number, list, whether it was opened].
+  lobby_wanted: ({ seen }) => (window.wished && window.wished[0] !== seen ? window.wished : null),
+  lobby_opened: () => {},
   lobby_leave: ({ preset }) => {
     if (state === "lobbystuck") { wayBack = { step: "closing", preset }; setTimeout(() => { running = inLobby = false; wayBack.step = "left"; }, 5000); throw "Defilade is still closing. If it doesn't, press Stop game. You can go back to the lobby afterwards."; }
     running = inLobby = false;
@@ -550,7 +651,7 @@ const commands = {
     wayBack = { ...wayBack, tried: true, step: "coming" };
     const then = (step, ms) => setTimeout(() => {
       Object.assign(wayBack, { step, why: step === "missed" ? "That lobby is full." : "" });
-      if (step !== "slow") running = true;
+      if (step !== "slow") window.startGame();
       inLobby = step === "arrived";
     }, ms);
     if (!tried && state === "lobbyslow") return void then("slow", 2000);
@@ -559,7 +660,7 @@ const commands = {
   lobby_forget: () => { wayBack = null; },
   preset_forget: ({ id }) => { preset.on = preset.on.filter((x) => x !== id); preset.order = preset.order.filter((x) => x !== id); },
   open_gone_page: () => {},
-  preset_rename: ({ from, to }) => { presets.find((p) => p.name === from).name = to; },
+  preset_rename: ({ from, to }) => { presets.find((p) => p.name === from).name = to; if (wayBack?.preset === from) wayBack.preset = to; },
   preset_delete: change(({ name }) => {
     const current = preset.name === name;
     presets = presets.filter((p) => p.name !== name);
@@ -581,7 +682,7 @@ commands.restore_saves = change(({ id, parts }) => {
 });
 window.calls = [];
 // What a try can put into the downloads folder, and what the lobby says about files.
-Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], closeGame: () => { running = inLobby = false; } });
+Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], broken: [], failing: {}, closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; order = []; remains = []; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
 let progress;
@@ -589,6 +690,7 @@ const event = { listen: async (name, f) => { if (name === "update-progress") pro
 window.__TAURI__ = { webview, event, core: { invoke: async (name, args = {}) => {
   await new Promise((r) => setTimeout(r, 15));
   window.calls.push([name, args]);
+  if (window.failing[name]) throw window.failing[name];
   if (!commands[name]) throw `Unknown command ${name}`;
-  return structuredClone(commands[name](args));
+  return structuredClone(await commands[name](args));
 } } };

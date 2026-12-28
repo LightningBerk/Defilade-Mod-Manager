@@ -6,7 +6,8 @@ from the game's makers. It describes the structure in our own words and names th
 that a mod is most likely to need. It holds none of the game's code.
 
 **Checked against Defilade v0.1.261 (21 December 2026) and DefiladeSE 1.1.3, unless a line says otherwise.** The big
-battles were measured with DefiladeSE 1.2.1. The game is in early access and changes often. In another version, treat
+battles were measured with DefiladeSE 1.2.1. For v0.1.275 (25 December 2026) all names in this guide were looked up again
+and are still there, and lines that name that version are new. The rest wasn't tried again there. The game is in early access and changes often. In another version, treat
 every name here as a guess until you have seen it.
 
 How sure each part is:
@@ -48,6 +49,7 @@ to what you need:
 | Make a mod faster, or measure it | [Big battles](#big-battles), [What things cost](#what-things-cost) |
 | Know when your code runs | [How a battle runs](#how-a-battle-runs), [One step and one frame](#one-step-and-one-frame) |
 | Know whether it works online | [Online games](#online-games), [A battle can run in a second process](#a-battle-can-run-in-a-second-process) |
+| Tell players how your mod is limited | [What mod.json tells players](#what-modjson-tells-players) |
 | Find a name that isn't here | [Where things are](#where-things-are), [Finding out more](#finding-out-more) |
 
 Everything in order: [The short version](#the-short-version), [The engine](#the-engine),
@@ -60,6 +62,7 @@ Everything in order: [The short version](#the-short-version), [The engine](#the-
 [Effects and sound](#effects-and-sound), [Camera and panels](#camera-and-panels), [Text and speech](#text-and-speech),
 [Files and text from others](#files-and-text-from-others), [Threads](#threads),
 [Big battles](#big-battles), [A battle can run in a second process](#a-battle-can-run-in-a-second-process), [Online games](#online-games),
+[What mod.json tells players](#what-modjson-tells-players),
 [Ways to change the game, safest first](#ways-to-change-the-game-safest-first), [Saved battles](#saved-battles),
 [What things cost](#what-things-cost), [What goes wrong most](#what-goes-wrong-most),
 [Finding out more](#finding-out-more), [Rules that keep players safe](#rules-that-keep-players-safe).
@@ -168,7 +171,7 @@ to one quick check.
 A skirmish ends for a side when it has lost its last base, or all its soldiers if it never had a base. `match_over`,
 `winner` and `win_reason` hold the result, and `ui/match_end.gd` shows it. **[code]**
 
-**Defilade keeps one saved war, and a Defend battle can overwrite it.** Only the campaign's own code writes that file, and
+**Up to v0.1.261, a Defend battle can overwrite the one war that Defilade keeps.** v0.1.275 repairs that. **[code]** Only the campaign's own code writes that file, and
 Skirmish and Sandbox don't use it. Defend does, with a file of its own, but goes back to the player's file a moment too
 early when you leave. **[code]** We lost a saved war that way once, and haven't repeated it on purpose. So before you ask
 someone to try a mod in Defend, tell them to copy their saves. Defilade Mod Management does that when it starts a modded
@@ -515,8 +518,8 @@ For a mod that sets up a battle and lets things happen in it. All **[code]**, an
   soldiers. **[code]**
 - The radar is `ui/rts_radar.gd`, the panels are `ui/hud.gd`, `ui/squad_bar.gd` and `ui/unit_roster.gd`, and fog of war is
   `ui/fog_of_war.gd`.
-- Keys the game uses: F3, F4, F8 and F11. F9 is DefiladeSE's menu and F12 is Steam's. Players can change the
-  game's keys. **[seen]**
+- Keys the game uses: F3, F4, F8 and F11, and F10 since v0.1.275. F9 is DefiladeSE's menu and F12 is Steam's. Players can change the
+  game's keys. **[seen]** Home, Page Up and Page Down look into the storeys of a building. **[code]**
 
 ## Text and speech
 
@@ -594,12 +597,28 @@ To measure your own mod:
 
 - **Without mods**, a battle for one player normally runs in a second `Defilade.exe`, while the first one is the window
   that draws it. They talk over a local connection. **[seen]** The script is `core/solo_split.gd`. Only the `RTS` mode does this,
-  and not on Mac. **[code]**
+  and not on Mac. Since v0.1.275 Frontlines and Defend do it too, and with little free memory none of them does. **[code]**
+- **Since v0.1.275 the second copy can start before the battle**, as soon as the player opens a page to set one up. It has
+  loaded the mods and their settings by then. **[code]** Defilade Mod Management has the game start a new one when they
+  change after that. A file that your mod writes for the battle can come too late, so read it when the battle begins.
 - **DefiladeSE turns this off** by default (`single_process_sp`), so with mods the battle normally runs in the game you
   see. **[seen]** If a player turns it back on, a change made from a key or a menu reaches only the copy that draws, and
   the battle overwrites it. **[mods]** `api.is_solo_split_active()` tells whether it is in use, and the static `is_child`
   in `core/solo_split.gd` which copy you are in. In one short try with 400 soldiers the picture was
   smoother and the battle no faster. **[seen]** Both copies share DefiladeSE's settings and log.
+- **DefiladeSE 1.3.0 changes this.** It worked both ways in battles for one player. **[seen]** The rest is read in its
+  scripts, unless it says otherwise. **[mods]** Solo battles run in two processes if every mod that is on has
+  `"battle_process": "works"` in its `mod.json`. One mod without that line keeps them in one, and a message names it.
+  Players can also choose one or two themselves.
+  - Add the line only after you have tried the mod in a battle both ways. Without it, nothing breaks.
+  - A changed setting reaches the battle's copy by itself, at once. **[seen]** For a key or a button, register the change in both copies with
+    `api.register_battle_action(action, callback)` and call it with `api.in_battle(action, values)`. `values` can hold only
+    plain values. `api.where()` tells which copy you are in.
+  - In one process, `api.in_battle` calls the same function right there. In an online game it does nothing and gives false.
+  - Older versions don't have these functions, so ask `api.has_method("in_battle")` first.
+  - The battle's copy writes its own log, `defiladese_battle.log`.
+  - Switching a mod off in the F9 menu doesn't reach a battle that is running in its own copy. **[seen]** Neither does
+    **Reload Mods**. Both count there from the next battle on.
 - **The window's units are copies.** They glide between the states the battle sends, up to 20 a second, so they lag slightly.
   Their minds are placeholders. **[code]**
 - Works in both: looks, panels, sounds, and rules you set the same way at every start. Doesn't work: changing the battle from a
@@ -633,6 +652,26 @@ So `role` alone doesn't say whether a game is online.
   join later. A mod for looks or panels can stay on. A mod that changes the battle should do nothing.
 - To be sure, ask the game as well: if `role` isn't off, and `is_child` and `joined()` are both no, treat the game as
   online. The table in [A battle can run in a second process](#a-battle-can-run-in-a-second-process) shows why.
+
+## What mod.json tells players
+
+Two optional lines in `mod.json` say how a mod is limited. Defilade Mod Management shows them as tags beside the mod's name.
+Without them it says that nobody knows, so write them once you have tried it, and leave a line out if you haven't.
+
+| Line | Value | When it is true |
+| --- | --- | --- |
+| `"battle_process"` | `"works"` | You tried the mod in a solo battle with one process and with two |
+| | `"one"` | It needs the battle and the window in one process |
+| `"lobby_mods"` | `"visual"` | It only changes the picture on the PC that has it, and gives no advantage |
+| | `"host"` | In an online match, only the host needs it |
+| | `"everyone"` | In an online match, it works only if every player has the same version |
+| | `"never"` | It has to stay out of online matches |
+
+- `battle_process` is read by DefiladeSE 1.3.0 and newer. One mod that is on without `"works"` keeps all solo battles in one
+  process, unless the player decides otherwise in the F9 menu. **[mods]** That is a limit and no fault.
+- `lobby_mods` is read by the manager only. From 0.6.2 on it can ask everybody in a lobby whether mods may be on (experimental).
+  After everybody's yes, `api.is_online_mp()` answers "not online" to the mods they agreed to, and the truth again as soon as that no
+  longer holds. So keep asking, each time. The guide: https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/main/docs/lobby-mods-for-authors.md
 
 ## Ways to change the game, safest first
 
@@ -694,7 +733,8 @@ hurts is doing them for every pair of soldiers, or for all soldiers in one frame
 ## What goes wrong most
 
 - **Treating squad members as soldiers.** `squad.members[0].hp` gives nothing. It is `squad.members[0].body.hp`.
-- **Keeping a unit too long.** Soldiers and vehicles are freed. Check `is_instance_valid(it)` each time.
+- **Keeping a unit too long.** Soldiers and vehicles are freed. Check `is_instance_valid(it)` each time. Check it before
+  `it is Node` or any other class: with something freed, `is` silently ends your function. **[tested]**
 - **Counting the dead.** Skip whoever is `dead`, `downed` or `retired`.
 - **Doing much for every unit in every frame.** One physics step took up to 3 to 4.5 ms with only 22 soldiers on a fast computer, and a
   whole frame at 60 a second has 16.7 ms. **[seen]** Spread work over frames, or look a few times a second.

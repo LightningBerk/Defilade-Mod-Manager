@@ -1,5 +1,3 @@
-// dmm-lobby-mods-not-for-release
-//
 // Closes the game and comes back to the same lobby with the host's preset, for what can't be
 // loaded into a running game. A row in the window with a lobby's mods (ui/missing.js) begins it.
 // From then on a bar in the main window says where the player stands and what they can do, until
@@ -23,6 +21,9 @@ addEventListener("DOMContentLoaded", () => {
 
   let where = { open: false, alone: false, own: false, back: null };
   let busy = false;
+  let going = false; // Asked for, and nothing seen of it yet. They can be there before the first look.
+  const BACK = ["You're back in the lobby.", "You're back. The match has already begun."];
+  const IN = "You're in the lobby.";
   // What is still to do once a game that closes slowly is gone.
   let onward = { steps: [], until: 0 };
 
@@ -35,9 +36,13 @@ addEventListener("DOMContentLoaded", () => {
   const leave = async () => {
     say("Closing Defilade. This takes a few seconds…");
     await invoke("lobby_leave", { preset: getting.preset });
+    held.clear();
   };
   let copy = true; // Of the saves, before the start.
-  const back = () => invoke("lobby_return", { copy });
+  const back = async () => {
+    await invoke("lobby_return", { copy });
+    going = true;
+  };
 
   // Each step can fail by itself. The bar then says where the player stands.
   const go = async (steps, done = "") => {
@@ -70,7 +75,10 @@ addEventListener("DOMContentLoaded", () => {
     $("missing").close();
     await checkFiles();
     const on = turnedOn(mods);
-    if (await sureAbout(on, "Turn on")) return go([...first, accept(on), back]);
+    if (await sureAbout(on, "Turn on")) {
+      if (await go([...first, accept(on), back]) || !where.open) return;
+      getting.note = $("message-text").textContent; // Still in the lobby, so nothing has changed.
+    }
     if (wasOpen) showMissing();
   };
 
@@ -96,23 +104,27 @@ addEventListener("DOMContentLoaded", () => {
     const list = plain(b.preset);
     const missing = (b.mods ?? []).filter((m) => !copyOf(m));
     const get = missing.length > 0 && [missing.length === 1 ? "Get the missing mod" : `Get the ${missing.length} missing mods`, seeMods];
-    const again = [b.open ? "Go back to the lobby" : "Start Defilade", () => start(b.mods)];
+    // Chosen from the list of modded lobbies, and never been in it.
+    const to = b.first ? "Go to the lobby" : "Go back to the lobby";
+    const again = [b.open ? to : "Start Defilade", () => start(b.mods)];
     const never = ["Forget it", forget];
     // Only while the lobby's preset is still in use.
-    const own = b.was && view.presets?.list.find((p) => p.current)?.name === b.preset && [`Back to ${plain(b.was)}`, putBack];
+    const own = b.was && inUse() === b.preset && [`Back to ${plain(b.was)}`, putBack];
     const updated = b.updated ? " Steam has updated Defilade since, so the others need the new version too." : "";
-    const mods = b.mods ? ` Defilade then starts with the mods of ${list}${missing.length ? `, without ${named(missing.map((m) => m.name))}` : ""}.`
-      : " The preset for it is gone, so Defilade then starts with the mods that are on now.";
+    const without = missing.length ? `, without ${named(missing.map((m) => m.name))}` : "";
+    const starts = b.open ? `Going ${b.first ? "there" : "back"} starts Defilade` : "Defilade starts";
+    const mods = b.mods ? ` ${starts} with the mods of ${list}${without}.` : ` The preset for it is gone. ${starts} with the mods that are on now.`;
     const how = b.open ? `${b.own ? " Somebody else leads the lobby now, and you come back as a player." : ""}${mods}`
-      : ` Nobody else was in it, so it has closed. Open a new one afterwards.${mods}`;
+      : ` Nobody else was in it, so it has closed, and you can open a new one.${mods}`;
     switch (b.step) {
-      case "closing": return ["Defilade is still closing. If it doesn't, press Stop game. The way back to the lobby is kept."];
-      case "left": return [`You left the lobby to change mods.${how}${updated}`, ...(get ? [get] : []), again, never];
+      case "closing": return [`Defilade is still closing. If it doesn't, press Stop game. The way ${b.first ? "" : "back "}to the lobby is kept.`];
+      case "left": return [`${b.first ? "Defilade is closed, to change mods for the lobby you chose." : "You left the lobby to change mods."}${how}${updated}`, ...(get ? [get] : []), again, own || never];
       case "again": return [`Defilade closed again before you were in the lobby.${how}${updated}`, again, ...(get ? [get] : []), own || never];
-      case "coming": return ["Going back to the lobby. This can take a minute."];
+      case "coming": return [`Going ${b.first ? "" : "back "}to the lobby. This can take a minute.`];
       case "slow": return ["Steam hasn't started Defilade yet. It may be updating it, or asking you something in its own window.", ["Ask Steam again", retry]];
       case "missed": return [`Defilade is running, but you aren't in the lobby. ${b.why || "It may be full, closed or already playing."}${updated}`, ["Try again", retry], never];
-      case "elsewhere": return view.running && b.open ? ["Defilade is running, but you aren't back in the lobby.", ["Go there now", retry], never] : null;
+      case "vanilla": return b.open ? ["Defilade is running without mods, because it was started from Steam. Close it, then you can go to the lobby from here.", never] : null;
+      case "elsewhere": return view.running && b.open ? [`Defilade is running, but you aren't ${b.first ? "" : "back "}in the lobby.`, ["Go there now", retry], never] : null;
       case "after": {
         if (!own && !b.open) return null;
         return [b.open ? "Defilade closed while you were in the lobby." : `Your mods are still those of ${list}.`,
@@ -127,70 +139,74 @@ addEventListener("DOMContentLoaded", () => {
     const said = where.back && !busy ? says(where.back) : null;
     const now = JSON.stringify(said);
     bar.hidden = !said;
+    // Play would lead to the main menu, with the mods from before. So only one button stands out.
+    $("play").classList.toggle("primary", !said || !where.back.open || !["left", "again", "after"].includes(where.back.step));
     bar.style.cssText = said ? "flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--picked)" : "";
     if (!said || now === drawn) return drawn = now;
     drawn = now;
     const [line, ...buttons] = said;
-    text.style.flex = "1";
+    text.style.cssText = "flex: 1; min-width: 0; overflow-wrap: anywhere";
     text.textContent = line;
-    does.style.cssText = "flex: none; display: flex; gap: 8px";
+    // Names of presets can be long.
+    does.style.cssText = "flex: none; max-width: 65%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px";
     keepFocus(() => does.replaceChildren(...buttons.map(([name, action], i) => {
-      const node = make("button", { textContent: name, onclick: action, className: i ? "" : "primary" });
+      const node = make("button", { textContent: name, onclick: action, className: i || name === "Forget it" ? "" : "primary" });
       node.dataset.focus = `lobby-back ${name}`;
+      node.style.cssText = "display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap";
+      node.title = name;
       return node;
     })));
   }
 
   // ---- The row in the window with the mods ----
 
-  const needed = () => toRestart().length + outOfOrder().length + notListed().length + getting.remains.size;
+  const needed = () => toRestart().length + places.fixed.length + notListed().length + view.remains.length;
+
+  // Two who restart at the same time would both come back to a lobby that is gone.
+  const alone = (text) => (where.away ? `${plain(where.away)} is restarting and will be back here. Wait for that, because the lobby closes if you leave it now.` : text);
 
   function drawRow() {
     // One without a link may be nowhere to be found, and that shouldn't keep anybody here.
     const left = canGet().filter((i) => i.page).length;
     // Coming back with the same wrong version would help nobody.
-    const other = otherOn().length;
+    const other = toSwapClosed().length + atClose().length;
     const step = where.back?.step;
     const gone = Boolean(getting.preset) && where.back?.preset === getting.preset && (step === "left" || step === "again");
     const open = Boolean(getting.preset) && where.open;
     const toClose = open && ((left && !view.adding) || other);
-    const restart = open && !toClose && needed();
-    // Nothing goes into the game during a match, so that everybody keeps the same mods.
-    const later = where.begun && forRunning() && toLoad().length > 0;
-    if (later) {
-      $("missing-on").disabled = true;
-      $("missing-on").classList.remove("primary");
-    }
-    act.hidden = later;
-    const shown = Boolean(toClose || restart || gone || later);
+    const restart = open && !toClose && !waitingFiles().length && lookedForAll() && needed(); // One thing after the other.
+    const shown = Boolean(toClose || restart || gone);
     row.hidden = !shown;
     row.style.cssText = shown ? "display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px" : "";
     if (!shown) return;
-    if (later) return void (about.textContent = "The match has begun. You can load the rest as soon as it is over and you are back in the lobby. Until then they stay off for you.");
     act.style.flex = "none";
     // A mod that only this player has keeps nobody from playing, so that restart is an offer.
     const must = needed() > notListed().length;
     // Once this window was closed, no download can be added before Defilade is closed.
     const first = toClose && !view.adding && !toLoad().length;
-    act.classList.toggle("primary", Boolean(gone ? !left : first || (must && restart && !left && !toLoad().length)));
-    if (first) $("missing-next").classList.remove("primary");
-    const come = where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
+    const blocked = where.alone && where.away;
+    act.classList.toggle("primary", !blocked && Boolean(gone ? !left && !["missing-next", "missing-found", view.running && "missing-on"].some((id) => $(id)?.matches(".primary:not([hidden])"))
+      : first || (must && restart && !canGet().length && !otherOn().length && !toLoad().length)));
+    if (first && !blocked) $("missing-next").classList.remove("primary");
+    // It switches to the preset as well.
+    if (act.classList.contains("primary")) for (const id of ["missing-use", "missing-on"]) $(id).classList.remove("primary");
+    const come = where.chosen ? "It may be full or playing by then." : where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
     if (gone) {
       const back = where.back.open;
-      act.textContent = back ? "Go back to the lobby" : "Start Defilade";
-      about.textContent = `Defilade starts with exactly the mods of ${plain(getting.preset)}${left ? " that you have" : ""}${back ? " and joins the lobby again, if it is still open and has a place." : ". The lobby has closed, because nobody else was in it."}`;
+      act.textContent = !back ? "Start Defilade" : where.back.first ? "Go to the lobby" : "Go back to the lobby";
+      about.textContent = `Defilade starts with exactly the mods of ${plain(getting.preset)}${left ? " that you have" : ""}${back ? ` and joins the lobby${where.back.first ? "" : " again"}, if it is still open and has a place.` : ". The lobby has closed, because nobody else was in it."}`;
       act.onclick = () => start(where.back.mods);
-      // Going back switches as well, and only that way leads into the lobby.
-      if (!left) $("missing-use").classList.remove("primary");
     } else if (toClose) {
       act.textContent = `Close Defilade to add ${left + other === 1 ? "it" : "them"}`;
-      about.textContent = where.alone ? "You are alone in the lobby, so it closes too. Open a new one afterwards."
+      about.textContent = where.chosen ? "You can go to the lobby from here afterwards."
+        : where.alone ? alone("You are alone in the lobby, so it closes too. Open a new one afterwards.")
         : `You leave the lobby for that, and can go back to it from here. ${come}`;
       act.onclick = close;
     } else {
       act.textContent = where.alone ? "Restart Defilade" : "Restart into the lobby";
-      about.textContent = where.alone ? "You are alone in the lobby, so a restart closes it. Open a new one afterwards."
-        : `A restart takes you out of the lobby and back in, with exactly the mods on the list${left ? " that you have" : ""}. ${come}`;
+      const takes = where.chosen ? "Defilade starts again and takes you into the lobby" : "A restart takes you out of the lobby and back in";
+      about.textContent = where.alone ? alone("You are alone in the lobby, so a restart closes it. Open a new one afterwards.")
+        : `${takes}, with exactly the mods on the list${left ? " that you have" : ""}${getting.unnamed ? ", so without those it doesn't name" : ""}.${otherOn().length ? ` ${named(otherOn().map((i) => i.name))} would still be the wrong one.` : ""} ${come}`;
       act.onclick = () => start(null, [leave]);
     }
   }
@@ -198,6 +214,23 @@ addEventListener("DOMContentLoaded", () => {
   // ---- Looking ----
 
   let turn = 0;
+  const inUse = () => view.presets?.list.find((p) => p.current)?.name ?? "";
+  let used = "";
+  // The last switch by hand. The way back may turn up a moment later than the switch.
+  let switched = null;
+  // The player can also switch to the lobby's preset themselves, before they go back.
+  async function noticeSwitch() {
+    const [was, preset] = [used, inUse()];
+    if (busy) return;
+    used = preset;
+    if (was && was !== preset) switched = { was, preset, at: Date.now() };
+    if (switched && (switched.preset !== preset || Date.now() - switched.at > 10000)) switched = null;
+    if (switched && where.back?.preset === preset && !where.back.was) {
+      const from = switched.was;
+      switched = null;
+      await invoke("lobby_use", { preset, was: from }).then(look, () => {});
+    }
+  }
   async function look() {
     if (!view.game) return; // Nothing has been read yet.
     const now = ++turn;
@@ -205,17 +238,20 @@ addEventListener("DOMContentLoaded", () => {
     const waits = view.running && getting.preset && (toGet().length || otherOn().length || needed());
     const next = await invoke("lobby_here", { preset: waits ? getting.preset : "" }).catch(() => null);
     if (now !== turn || !next) return;
-    // The window doesn't look by itself while a dialog is open.
-    if (next.running !== view.running && !busy && $("missing").open) refresh().catch(() => {});
-    const came = next.back?.step === "arrived" && where.back && where.back.step !== "arrived";
+    // The window doesn't look by itself while the game is closed.
+    if (next.running !== view.running && !busy) refresh().catch(() => {});
+    const came = next.back?.step === "arrived" && (going || (where.back && where.back.step !== "arrived"));
+    if (next.back) going = false;
     where = next;
     // The game knows which files others have, and the list only their versions.
     const others = new Set(where.open ? where.other_files : []);
     if ([...others].join() !== [...getting.otherFiles].join()) {
       getting.otherFiles = others;
-      if ($("missing").open) keepFocus(drawMissing); // This looks again.
+      if ($("missing").open) redrawMissing(); // This looks again.
     }
-    if (came && next.back.open) say("You're back in the lobby.");
+    if (came && next.back.open) say(next.back.first && !where.begun ? IN : BACK[Number(Boolean(where.begun))]);
+    // Old news once the game has closed again.
+    else if (next.back?.step !== "arrived" && [...BACK, IN].includes($("message-text").textContent)) say("");
     drawBar();
     drawRow();
     if (next.back?.step === "left" && onward.until && !busy) {
@@ -229,6 +265,7 @@ addEventListener("DOMContentLoaded", () => {
   // "Get missing mods" in the game does here what pasting its list would do. Nothing is downloaded
   // or loaded by that. If something else is open here, it waits until that is done.
   let asked = 0;
+  let failed = 0;
   let taking = false;
   async function take() {
     const other = document.querySelector("dialog[open]:not(#missing)");
@@ -245,18 +282,45 @@ addEventListener("DOMContentLoaded", () => {
         const again = replaces() && read.name.startsWith(getting.preset);
         const kept = await invoke("preset_keep_list", { text: list, name: again ? getting.preset : read.name, instead: replaces() });
         await refresh();
-        getForGame(kept, read.mods);
+        getForGame(kept, read.mods, read.lost + read.unnamed);
         await invoke("lobby_opened", { number });
+        failed = 0;
       }
     } catch (e) {
+      // It can be a moment in which something else changes the presets. The player waits for this list.
+      if (++failed < 4) asked = 0;
+      else failed = 0;
       if (!$("missing").open) say(String(e), true);
     } finally {
       taking = false;
     }
   }
   setInterval(take, 1000);
+  // Whoever has just pressed "Get them first" for a lobby in the list comes over at once.
+  addEventListener("focus", async () => {
+    if (view.running && !where.open) await look();
+    take();
+  });
 
-  addEventListener("missing-drawn", look);
+  setInterval(noticeSwitch, 300); // Before they can switch once more.
+  // At once with what is known, or two buttons would light up until the answer is there.
+  addEventListener("missing-drawn", () => {
+    if (view.game) drawRow();
+    look();
+  });
+  // The host may send a newer list while the game is closed. The way back then leads there with it.
+  let before = "";
+  $("paste-form").addEventListener("submit", () => {
+    const own = switched?.preset === inUse() ? switched.was : inUse();
+    before = where.back && !view.running ? own : "";
+  }, true);
+  $("paste").addEventListener("close", async () => {
+    const [was, preset] = [before, $("paste-name").value.trim()];
+    before = "";
+    if (!was || was === preset) return;
+    await invoke("lobby_use", { preset, was }).catch(() => {});
+    look();
+  });
   const first = setInterval(() => {
     if (!view.game) return;
     clearInterval(first);

@@ -1,5 +1,3 @@
-//! dmm-lobby-mods-not-for-release
-//!
 //! Closing the game and coming back to the same lobby with the host's mods. In two steps, because
 //! some mods can only be added while the game is closed. `back.js` shows where the player stands.
 
@@ -15,7 +13,7 @@ use dmm_core::{
     saves::LeftOut,
     session, Result,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Manager, State, UserAttentionType};
 
@@ -30,6 +28,8 @@ struct Ways {
     /// The same as in the file.
     back: Option<Back>,
     read: bool,
+    /// The file couldn't be written, so it is older than `back`.
+    unsaved: bool,
     /// The player has the host's list open and is still in the lobby. They may close the game
     /// themselves, as most people would.
     maybe: Option<Back>,
@@ -48,19 +48,40 @@ impl Left {
 }
 
 impl Ways {
-    fn keep(&mut self, back: Option<Back>, file: &PathBuf) -> Result<()> {
-        if self.back != back {
-            match &back {
-                Some(b) => b.write(file)?,
-                None => std::fs::remove_file(file).or_else(|e| match e.kind() {
-                    std::io::ErrorKind::NotFound => Ok(()),
-                    _ => Err(format!("Could not forget the lobby: {e}")),
-                })?,
-            }
-            self.back = back;
+    fn follow(&mut self, from: &str, to: &str, file: &Path) {
+        if let Some(maybe) = &mut self.maybe {
+            maybe.follow(from, to);
         }
-        Ok(())
+        let mut back = self.back.clone();
+        if let Some(back) = &mut back {
+            back.follow(from, to);
+        }
+        self.keep(back, file);
     }
+
+    /// From memory it works all the same, so a full disk stops nobody from going back.
+    fn keep(&mut self, back: Option<Back>, file: &Path) {
+        if self.back == back && !self.unsaved {
+            return;
+        }
+        let kept = match &back {
+            Some(b) => b.write(file).is_ok(),
+            None => match std::fs::remove_file(file) {
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+                Ok(()) => true,
+            },
+        };
+        self.unsaved = !kept;
+        self.back = back;
+    }
+}
+
+/// So that a preset with another name is still the one to come back with.
+pub fn renamed(app: &AppHandle, from: &str, to: &str) -> Result<()> {
+    let left = app.state::<Left>();
+    let (mut ways, file) = left.ways(app)?;
+    ways.follow(from, to, &file);
+    Ok(())
 }
 
 #[derive(serde::Serialize)]
@@ -70,10 +91,12 @@ pub struct Where {
     other_files: Vec<String>,
     /// The running game is in a lobby whose match hasn't begun.
     open: bool,
-    /// The match of that lobby has begun.
-    begun: bool,
+    /// The player has only chosen that lobby from the list and isn't in it yet.
+    chosen: bool,
     /// Nobody else is in that lobby.
     alone: bool,
+    /// Somebody who is restarting and means to come back to it, or nothing.
+    away: String,
     /// The player opened that lobby.
     own: bool,
     back: Option<Way>,
@@ -90,6 +113,8 @@ struct Way {
     was: String,
     /// The lobby may still be there.
     open: bool,
+    /// The player has never been in it.
+    first: bool,
     own: bool,
     /// Steam updated the game meanwhile.
     updated: bool,
@@ -103,6 +128,12 @@ struct Wanted {
     mod_id: Option<u32>,
 }
 
+/// What Steam was last asked for, if that was the way back to a lobby.
+pub fn asked(config_dir: &Path) -> Option<String> {
+    let back = Back::read(&config_dir.join(FILE)).filter(Back::sent)?;
+    back.link().ok()
+}
+
 fn presets(app: &AppHandle, game: &Game) -> Option<Presets> {
     Presets::read(&config_dir(app).ok()?.join(PRESETS), &mods::list(game)).ok()
 }
@@ -114,17 +145,20 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
     let seen = Seen::of(&game);
     let (mut ways, file) = left.ways(&app)?;
     let running = seen.running || seen.guarded;
-    let begun = running && seen.here.as_ref().is_some_and(|p| p.begun);
-    let lobby = seen.here.as_ref().filter(|p| running && !p.begun);
+    let chosen = catchup::aim(&game).filter(|_| seen.here.is_none());
+    let lobby = seen.here.as_ref().or(chosen.as_ref());
+    let lobby = lobby.filter(|p| running && !p.begun);
     let lobby = lobby.map(|p| (p.people == 1, p.own, p.clone()));
-    if running {
-        // Also once they have left it, or its match has begun.
+    let last = ways.back.clone();
+    if seen.running {
+        // Also once they have left it, or its match has begun. While the guard cleans up after
+        // the game, the lobby is no longer named, which means nothing.
         ways.maybe = lobby
             .as_ref()
             .filter(|_| !preset.is_empty())
-            .map(|(.., p)| Back::new(p, &preset, game.steam_build(), now()));
-    } else if let Some(back) = ways.maybe.take() {
-        ways.keep(Some(back), &file)?;
+            .map(|(.., p)| Back::new(p, &preset, game.steam_build(), now()).after(last.as_ref()));
+    } else if let Some(back) = ways.maybe.take_if(|_| !running) {
+        ways.keep(Some(back), &file);
     }
     let mut way = None;
     if let Some(mut back) = ways.back.clone() {
@@ -145,12 +179,12 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
                 mods: mods.map(|m| m.into_iter().map(wanted).collect()),
                 was: was.map_or(String::new(), |_| back.was.clone()),
                 open: back.open(),
+                first: back.first_time(),
                 own: back.own,
                 updated: back.updated(&game),
             }
         });
-        // The way back still works from memory if the disk is full.
-        let _ = ways.keep(way.is_some().then_some(back), &file);
+        ways.keep(way.is_some().then_some(back), &file);
     }
     Ok(Where {
         running: seen.running,
@@ -160,8 +194,9 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
             vec![]
         },
         open: lobby.is_some(),
-        begun,
+        chosen: lobby.is_some() && chosen.is_some(),
         alone: lobby.as_ref().is_some_and(|l| l.0),
+        away: lobby.as_ref().map_or(String::new(), |l| l.2.away.clone()),
         own: lobby.as_ref().is_some_and(|l| l.1),
         back: way,
     })
@@ -193,10 +228,8 @@ pub fn lobby_leave(app: AppHandle, left: State<Left>, preset: String) -> Result<
     catchup::leave(&game, |place| {
         let (mut ways, file) = left.ways(&app)?;
         ways.maybe = None;
-        let back = Back::new(place, &preset, game.steam_build(), now());
-        if ways.keep(Some(back.clone()), &file).is_err() {
-            ways.back = Some(back);
-        }
+        let back = Back::new(place, &preset, game.steam_build(), now()).after(ways.back.as_ref());
+        ways.keep(Some(back), &file);
         Ok(())
     })
 }
@@ -215,24 +248,39 @@ pub fn lobby_return(
     let mut back = ways.back.clone().ok_or("There is no lobby to go back to")?;
     let game = game(&app)?;
     let link = back.open().then(|| back.link()).transpose()?;
+    session::let_close(&game);
     if session::active(&game) {
+        let waiting = session::waiting(&game);
+        if !back.closed() || !(waiting || session::game_running(game.build)) {
+            return Err("Defilade is still closing. Try again in a moment.".into());
+        }
         let link = link.ok_or("Defilade is already running or starting")?;
-        back.send(&game, now());
-        crate::open_link(link)?;
-        ways.keep(Some(back), &file)?;
+        if waiting {
+            session::ask_again(&game, || crate::open_link(link))?;
+            back.send(&game, now());
+        } else {
+            back.send(&game, now());
+            // The helper joins a lobby that the player has only chosen, so Steam has nothing to do.
+            if !back.first_time() {
+                crate::open_link(link)?;
+            }
+        }
+        ways.keep(Some(back), &file);
         return Ok(LeftOut::default());
     }
-    if presets(&app, &game).is_some_and(|p| p.items(&back.preset).is_some()) {
+    if let Some(items) = presets(&app, &game).and_then(|p| p.items(&back.preset)) {
         let mut was = None;
         change_presets(&app, &game, |p, _| {
-            was = p.step_aside(&back.preset, &game)?;
+            was = p.step_aside(&back.preset, &back.lacked, &game)?;
             Ok(())
         })?;
-        if let Some(was) = was.filter(|_| back.was.is_empty()) {
-            back.was = was;
-            // Before the start, which can fail.
-            ways.keep(Some(back.clone()), &file)?;
-        }
+        back.came_from(was);
+        let there = mods::list(&game);
+        let lacked = items.into_iter().map(|i| i.id);
+        let lacked = lacked.filter(|id| !there.iter().any(|m| m.id == *id));
+        back.lacked = lacked.collect();
+        // Before the start, which can fail.
+        ways.keep(Some(back.clone()), &file);
     }
     let dir = config_dir(&app)?;
     let early = found_early(&app);
@@ -243,15 +291,39 @@ pub fn lobby_return(
     if !there {
         back.gone();
     }
-    let _ = ways.keep(Some(back), &file);
+    ways.keep(Some(back), &file);
     show_splash(&app, game);
     Ok(left_out)
+}
+
+/// The player switched to the lobby's preset themselves, or pasted a newer list while the game was
+/// closed. `was` is what they had before that.
+#[tauri::command(async)]
+pub fn lobby_use(app: AppHandle, left: State<Left>, preset: String, was: String) -> Result<()> {
+    let game = game(&app)?;
+    let there = |name: &str| presets(&app, &game).is_some_and(|p| p.items(name).is_some());
+    let (mut ways, file) = left.ways(&app)?;
+    let Some(mut back) = ways.back.clone().filter(|_| there(&preset)) else {
+        return Ok(());
+    };
+    if was != preset && there(&was) {
+        back.came_from(Some(was));
+    }
+    if back.preset != preset {
+        back.preset = preset;
+        back.lacked.clear();
+    }
+    ways.keep(Some(back), &file);
+    Ok(())
 }
 
 /// The player doesn't want to go back any more.
 #[tauri::command(async)]
 pub fn lobby_forget(app: AppHandle, left: State<Left>) -> Result<()> {
+    let playing = session::active(&game(&app)?);
     let (mut ways, file) = left.ways(&app)?;
     ways.maybe = None;
-    ways.keep(None, &file)
+    let kept = ways.back.clone().and_then(|b| b.forget(playing));
+    ways.keep(kept, &file);
+    Ok(())
 }

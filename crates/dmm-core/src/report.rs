@@ -22,10 +22,10 @@ use crate::{
     write_json, Result,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -122,6 +122,24 @@ pub fn now() -> u64 {
 fn read_start(path: &Path) -> String {
     let mut bytes = Vec::new();
     let _ = fs::File::open(path).map(|f| f.take(MAX_FILE).read_to_end(&mut bytes));
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The start and the end of a log. A crash is in its last lines, however long it got before.
+fn read_log(path: &Path) -> String {
+    let size = fs::metadata(path).map_or(0, |m| m.len());
+    if size <= MAX_FILE {
+        return read_start(path);
+    }
+    let half = MAX_FILE / 2;
+    let mut bytes = Vec::new();
+    let _ = fs::File::open(path).and_then(|mut f| {
+        (&mut f).take(half).read_to_end(&mut bytes)?;
+        bytes.extend_from_slice(b"\n");
+        f.seek(SeekFrom::Start(size - half))?;
+        // It may still grow.
+        f.take(half).read_to_end(&mut bytes)
+    });
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
@@ -254,7 +272,7 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
         started,
         build,
         exits,
-        played,
+        mut played,
         stopped,
         changed,
         beside,
@@ -266,6 +284,10 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
     let ended = now();
     let length = ended.saturating_sub(started);
     let mods = mods::list(game);
+    let late = mods.iter().filter(|m| loaded.contains(&m.entry));
+    let late: Vec<_> = late.cloned().collect();
+    // These can have crashed it like any other.
+    played.extend(newest::lineup(game, &late));
     let logs = Logs::read(game, started);
     let mut problems = logs.problems(&mods, length, &exits);
     let mut meddling = tampering(&changed, beside);
@@ -290,8 +312,7 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
     if stopped {
         notes.push_str("Ended with the manager's Stop button.\n");
     }
-    let loaded = mods.iter().filter(|m| loaded.contains(&m.entry));
-    let loaded: Vec<_> = loaded.map(|m| m.name.as_str()).collect();
+    let loaded: Vec<_> = late.iter().map(|m| m.name.as_str()).collect();
     if !loaded.is_empty() {
         notes.push_str(&format!(
             "Loaded while you played: {}.\n",
@@ -457,6 +478,11 @@ fn not_looked_at(places: Vec<String>) -> Option<Problem> {
 const STARTED: &str = "Initialized v";
 /// How DefiladeSE starts these messages.
 const RELOAD: &str = "[INFO] [DefiladeSE] Hot-reloading all mods...";
+/// What our helper `live/main.gd` logs before it loads a mod into the running game.
+const LATE: &str = "] [INFO] [dmm_live] Starting mod: ";
+/// The game's own words in the log of a solo battle's own process, and there about its window.
+const OWN_BATTLE: &str = "[solosplit] the battle's process";
+const OTHER_MAP: &str = "[net] fingerprint mismatch";
 const NEEDS: &str = "Missing or inactive dependency: ";
 const NO_PACK: &str = "Pack not found: ";
 const BAD_PACK: &str = "Failed to mount resource pack: ";
@@ -466,6 +492,8 @@ const BAD_PACK: &str = "Failed to mount resource pack: ";
 struct Logs {
     /// DefiladeSE's scripts, which load the mods.
     runtime: String,
+    /// The same from the process of a solo battle, since DefiladeSE 1.3.0. Only the last battle's.
+    battle: String,
     /// DefiladeSE's library, which starts those scripts.
     native: String,
     /// The game itself. It runs battles in processes of their own, each with a log.
@@ -485,11 +513,12 @@ impl Logs {
         let places = [extender::folder(game), user_data.map(PathBuf::from)];
         let own = |name: &str| {
             let mut files = places.iter().flatten().map(|d| d.join(name));
-            files.find(|f| fresh(f)).map(|f| read_start(&f))
+            files.find(|f| fresh(f)).map(|f| read_log(&f))
         };
         let logs = user_data.and_then(|d| fs::read_dir(d.join("logs")).ok());
         Logs {
             runtime: own("defiladese_runtime.log").unwrap_or_default(),
+            battle: own("defiladese_battle.log").unwrap_or_default(),
             native: own("defiladese_native.log").unwrap_or_default(),
             game: logs
                 .into_iter()
@@ -498,7 +527,7 @@ impl Logs {
                 .map(|e| e.path())
                 .filter(|p| p.extension().is_some_and(|e| e == "log") && fresh(p))
                 .take(20)
-                .map(|p| read_start(&p))
+                .map(|p| read_log(&p))
                 .collect(),
         }
     }
@@ -506,9 +535,11 @@ impl Logs {
     fn problems(&self, mods: &[Mod], length: u64, exits: &[Exit]) -> Vec<Problem> {
         let mut found = Found::default();
         self.loader(&mut found, length);
-        let (before, now) = self.runtime.split_at(self.reloaded());
-        let lines = before.lines().map(|l| (l, true));
-        for (line, over) in lines.chain(now.lines().map(|l| (l, false))) {
+        let reloaded = self.reloaded();
+        let starts = self.starts();
+        let lines = self.runtime.lines().map(|l| (l, self.place(l)));
+        // The battle may have been before a reload or a new start that put things right.
+        for (line, at) in lines.chain(self.battle.lines().map(|l| (l, 0))) {
             // [12:34:56] [ERROR] [source] message
             let Some((source, message)) = line
                 .split_once("] [ERROR] [")
@@ -517,15 +548,27 @@ impl Logs {
                 continue;
             };
             let message = message.trim();
-            // A reload starts every mod again and reports again what is still wrong.
-            if over && (source == extender::EXTENDER_FOLDER || is_about_loading(message)) {
-                continue;
+            // A reload starts every mod again and reports again what is still wrong. The same goes
+            // for a single mod that the player loaded or updated in the running game.
+            let from_loader = source == extender::EXTENDER_FOLDER;
+            if from_loader || is_about_loading(message) {
+                let id = match from_loader {
+                    true => message.split_once(" in: ").map(|(_, p)| id_of(mods, p)),
+                    false => Some(source.to_string()),
+                };
+                let started = id.and_then(|id| starts.get(id.as_str()).copied());
+                if at < reloaded.max(started.unwrap_or(0)) {
+                    continue;
+                }
             }
             if source == extender::EXTENDER_FOLDER {
                 self.loader_line(&mut found, mods, message, line);
             } else {
                 mod_line(&mut found, mods, source, message, line);
             }
+        }
+        if let Some(line) = self.split_failed() {
+            found.add(None, true, "A solo battle couldn't run in two processes", "The map wasn't the same in both. A mod is the likely cause, but the game doesn't say which. Such a battle may not start properly, or runs less smoothly than you'd expect. Under Options, let solo battles run in one process while you use these mods.", line);
         }
         if let Some((title, advice, line)) = self.crash(exits) {
             found.add(None, true, title, advice, line);
@@ -547,6 +590,26 @@ impl Logs {
         } else {
             None
         }
+    }
+
+    /// The line that says that the window and the process of a solo battle had different maps. A
+    /// host's log can say the same about a player who joins, which is another matter.
+    fn split_failed(&self) -> Option<&str> {
+        let own = self.game.iter().filter(|l| l.contains(OWN_BATTLE));
+        own.flat_map(|l| l.lines()).find(|l| l.contains(OTHER_MAP))
+    }
+
+    /// Where a line of the log begins.
+    fn place(&self, line: &str) -> usize {
+        line.as_ptr() as usize - self.runtime.as_ptr() as usize
+    }
+
+    /// Where each mod was last loaded into the running game, by id.
+    fn starts(&self) -> HashMap<&str, usize> {
+        let lines = self.runtime.lines();
+        lines
+            .filter_map(|l| Some((l.split_once(LATE)?.1, self.place(l))))
+            .collect()
     }
 
     /// Where DefiladeSE last loaded all mods again during the game, or the start.
@@ -595,11 +658,12 @@ impl Logs {
             if entry == extender::EXTENDER_FOLDER {
                 return; // Reported by the message above.
             }
-            let what =
-                match self.runtime[self.reloaded()..].contains(&format!("Loaded mod: {name} v")) {
-                    true => format!("Part of {name} didn't load"),
-                    false => format!("{name} didn't load"),
-                };
+            let started = self.starts().get(id_of(mods, path).as_str()).copied();
+            let since = self.reloaded().max(started.unwrap_or(0));
+            let what = match self.runtime[since..].contains(&format!("Loaded mod: {name} v")) {
+                true => format!("Part of {name} didn't load"),
+                false => format!("{name} didn't load"),
+            };
             let title = format!("{what}, because of a mistake in its script");
             found.add(Some(entry), true, &title, "It may not fit this version of Defilade. Look for a newer version of the mod, and turn it off until then.", line);
         }
@@ -663,6 +727,12 @@ fn owner(mods: &[Mod], path: &str) -> (String, String) {
         let folder = folders.last().copied().unwrap_or("A mod").to_string();
         (folder.clone(), folder)
     })
+}
+
+fn id_of(mods: &[Mod], path: &str) -> String {
+    let (entry, _) = owner(mods, path);
+    let known = mods.iter().find(|m| m.active_folder && m.entry == entry);
+    known.map_or(entry, |m| m.id.clone())
 }
 
 #[derive(Default)]
@@ -750,6 +820,12 @@ fn write_up(
     for line in log.lines().take(MAX_LINES) {
         let _ = writeln!(out, "{}", shorten(line));
     }
+    if !logs.battle.is_empty() {
+        out.push_str("\nDefiladeSE's log of the last battle's own process:\n");
+        for line in logs.battle.lines().take(MAX_LINES) {
+            let _ = writeln!(out, "{}", shorten(line));
+        }
+    }
     let more = log.lines().count().saturating_sub(MAX_LINES);
     if more > 0 {
         let _ = writeln!(out, "({more} more lines)");
@@ -836,6 +912,56 @@ mod tests {
     }
 
     #[test]
+    fn says_when_a_solo_battle_could_not_run_in_two_processes() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let log = g.dir.join("user/logs/godot.log");
+        let other = "WARNING: [net] fingerprint mismatch from 12345: boxes\n";
+        // Somebody who joined a lobby.
+        fs::write(&log, other).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert!(titles(&g, true).is_empty());
+
+        let own = "[solosplit] the battle's process 77 builds its window's match: mode 4\n";
+        fs::write(&log, format!("{own}{other}{other}")).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        let title = "A solo battle couldn't run in two processes";
+        assert_eq!(titles(&g, true), [title]);
+        assert!(report(&g).text.contains("mismatch"));
+    }
+
+    #[test]
+    fn reads_what_went_wrong_in_the_battles_own_process() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let battle = g.mod_roots[0]
+            .join(EXTENDER_FOLDER)
+            .join("defiladese_battle.log");
+        let wrong = "[21:50:01] [ERROR] [sight] no such soldier\n\
+                     [21:50:01] [ERROR] [drone] Missing or inactive dependency: maps\n";
+        fs::write(&battle, format!("{START}{wrong}")).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert_eq!(titles(&g, false), ["sight reported a problem"]);
+        assert_eq!(titles(&g, true), ["drone didn't load, because maps didn't"]);
+        assert!(report(&g).text.contains("no such soldier"));
+
+        // The mods may have been put right after that battle.
+        let g = played(t.path(), &format!("{START}[21:52:00] {RELOAD}\n"));
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert!(titles(&g, true).is_empty());
+
+        // From an earlier game.
+        fs::File::options()
+            .write(true)
+            .open(&battle)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert!(titles(&g, false).is_empty());
+    }
+
+    #[test]
     fn forgets_mistakes_fixed_before_the_last_reload() {
         let t = tempfile::tempdir().unwrap();
         let loaded = "[21:44:27] [INFO] [DefiladeSE] Loaded mod: sight v1.0 by me\n";
@@ -861,6 +987,39 @@ mod tests {
             [
                 "sight didn't load, because of a mistake in its script",
                 "drone didn't load, because sight didn't",
+            ]
+        );
+    }
+
+    #[test]
+    fn forgets_mistakes_of_a_mod_that_was_started_again() {
+        let wrong =
+            "[21:44:28] [ERROR] [DefiladeSE] Compile error (43) in: C:/g/mods/sight/main.gd\n\
+             [21:44:28] [ERROR] [drone] Missing or inactive dependency: sight\n\
+             [21:44:28] [ERROR] [maps] Missing or inactive dependency: sight\n";
+        let start = |id: &str| {
+            format!(
+                "[21:50:00] [INFO] [dmm_live] Starting mod: {id}\n\
+                 [21:50:00] [INFO] [DefiladeSE] Loaded mod: {id} v1.1 by me\n"
+            )
+        };
+        let t = tempfile::tempdir().unwrap();
+        let (sight, drone) = (start("sight"), start("drone"));
+        let g = played(t.path(), &format!("{START}{wrong}{sight}{drone}"));
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        // Only the one that nobody started again.
+        assert_eq!(titles(&g, true), ["maps didn't load, because sight didn't"]);
+
+        // What went wrong after that still counts.
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), &format!("{START}{sight}{drone}{wrong}"));
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert_eq!(
+            titles(&g, true),
+            [
+                "Part of sight didn't load, because of a mistake in its script",
+                "drone didn't load, because sight didn't",
+                "maps didn't load, because sight didn't",
             ]
         );
     }
@@ -934,6 +1093,19 @@ mod tests {
         .unwrap();
         record_with(&g, now() - 60, None, &[]).unwrap();
         assert_eq!(titles(&g, true), ["The graphics card stopped answering"]);
+    }
+
+    #[test]
+    fn finds_a_crash_at_the_end_of_a_very_long_log() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let log = g.dir.join("user/logs/godot.log");
+        let line = "a mod prints this in every frame\n";
+        let long = line.repeat(MAX_FILE as usize / line.len() + 1);
+        fs::write(&log, format!("{long}handle_crash: Program crashed\n")).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert_eq!(titles(&g, true), ["Defilade crashed"]);
+        assert!(read_log(&log).len() as u64 <= MAX_FILE + 1);
     }
 
     #[test]
@@ -1078,6 +1250,34 @@ mod tests {
             .iter()
             .all(|t| !t.contains("New program files")));
         assert_eq!(titles(&g, true).len(), 2);
+    }
+
+    #[test]
+    fn a_mod_loaded_during_the_game_counts_as_new() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let start = newest::lineup(&g, &mods::list(&g));
+        let long = now() - GOOD_TIME;
+        let seen = |started, stopped, loaded: &[&str]| Seen {
+            played: start.clone(),
+            started,
+            stopped,
+            loaded: loaded.iter().map(|l| l.to_string()).collect(),
+            ..Seen::default()
+        };
+        let new = |g: &Game| -> Vec<_> {
+            let newest = report(g).newest.into_iter();
+            newest.map(|n| n.key.entry).collect()
+        };
+        record(&g, seen(long, false, &[])).unwrap();
+        add(&g.mod_roots[0], "fresh", "");
+        record(&g, seen(now(), true, &["fresh"])).unwrap();
+        assert_eq!(new(&g), ["fresh"]);
+        assert!(report(&g).text.contains("went well: fresh"));
+        // And one that ran well is known from then on.
+        record(&g, seen(long, false, &["fresh"])).unwrap();
+        record(&g, seen(now(), true, &["fresh"])).unwrap();
+        assert!(new(&g).is_empty());
     }
 
     #[test]

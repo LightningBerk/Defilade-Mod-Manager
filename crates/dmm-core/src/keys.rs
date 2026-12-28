@@ -21,19 +21,21 @@ pub(crate) const FOLDER: &str = "dmm_keys";
 const SCRIPT: &str = include_str!("../helper/main.gd");
 const PLAN: &str = "plan.json";
 /// The keys on offer: ones without a use while typing, in the game, or in what runs with it.
-pub(crate) const OFFERED: [&str; 11] = [
-    "F1", "F2", "F5", "F6", "F7", "F10", "Insert", "Home", "End", "PageUp", "PageDown",
-];
+pub(crate) const OFFERED: [&str; 7] = ["F1", "F2", "F5", "F6", "F7", "Insert", "End"];
 /// Keys that are never on offer, with who uses them for what. The game's are its defaults, from
-/// its menu (F3, F11) and tried in it (F4, F8, F11). A mod on F11 stops it going fullscreen.
+/// its menu (F3, F11), tried in it (F4, F8, F11) and read in v0.1.275 (F10, Home, PageUp, PageDown). A mod on F11 stops it going fullscreen.
 /// F12 is Steam's default.
-pub(crate) const USED: [(&str, &str); 6] = [
+pub(crate) const USED: [(&str, &str); 10] = [
     ("F3", "Defilade uses to show the frame time"),
     ("F4", "Defilade uses to hide what it shows over your units"),
     ("F8", "Defilade uses for its tilt-shift view"),
     ("F9", "DefiladeSE uses for its mod menu"),
+    ("F10", "Defilade uses to change the lighting"),
     ("F11", "Defilade uses for fullscreen"),
     ("F12", "Steam uses for screenshots"),
+    ("Home", "Defilade uses to close up a building you look into"),
+    ("PageUp", "Defilade uses to look one storey higher"),
+    ("PageDown", "Defilade uses to look one storey lower"),
 ];
 
 /// Every key we know by name.
@@ -64,6 +66,7 @@ fn manifest() -> serde_json::Value {
         "author": "Defilade Mod Management",
         "description": "Gives other mods the keys you chose in Defilade Mod Management.",
         "entry": "main.gd",
+        (mods::BATTLE_PROCESS): "works",
     })
 }
 
@@ -76,7 +79,8 @@ pub(crate) fn is_ours(dir: &Path) -> bool {
     dir.file_name().is_some_and(|n| n == FOLDER)
         && fs::read_dir(dir).is_ok_and(|mut d| d.all(|e| e.is_ok_and(known)))
         && fs::read_to_string(dir.join("main.gd")).is_ok_and(|s| s == SCRIPT)
-        && read_json(&dir.join("mod.json")).is_ok_and(|m| m == manifest())
+        && read_json(&dir.join("mod.json"))
+            .is_ok_and(|m| crate::leftovers::same_manifest(&m, &manifest()))
 }
 
 /// Every moved key.
@@ -117,6 +121,19 @@ pub fn undo(game: &Game, mod_id: &str, action: &str) -> Result<()> {
     write(game, &moves)
 }
 
+/// This helper stays in place between games, unlike the others. So one that an older version of the
+/// app wrote gets what `manifest` says now.
+pub(crate) fn renew(game: &Game) -> Result<()> {
+    let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
+        return Ok(());
+    };
+    let file = dir.join("mod.json");
+    if read_json(&file).is_ok_and(|m| m == manifest()) {
+        return Ok(());
+    }
+    write_json(&file, &manifest(), "Could not renew the keys")
+}
+
 fn write(game: &Game, moves: &[Move]) -> Result<()> {
     let what = "Could not change the keys";
     let dir = folder(game).ok_or("No mod folder found")?;
@@ -143,6 +160,31 @@ mod tests {
     use super::*;
     use crate::mods::tests::game;
 
+    #[test]
+    fn a_helper_from_an_older_version_is_renewed() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        renew(&g).unwrap();
+        assert!(!folder(&g).unwrap().exists());
+        set(&g, to("F7")).unwrap();
+        let file = folder(&g).unwrap().join("mod.json");
+        // With the line about two processes or without it, whichever isn't what we write now.
+        let mut other = manifest();
+        let all = other.as_object_mut().unwrap();
+        if all.remove(mods::BATTLE_PROCESS).is_none() {
+            all.insert(mods::BATTLE_PROCESS.into(), "works".into());
+        }
+        write_json(&file, &other, "").unwrap();
+        renew(&g).unwrap();
+        assert_eq!(read_json(&file).unwrap(), manifest());
+        assert_eq!(moves(&g).len(), 1);
+
+        // Somebody else's stays as it is.
+        fs::write(&file, r#"{"id":"dmm_keys","entry":"other.gd"}"#).unwrap();
+        renew(&g).unwrap();
+        assert!(fs::read_to_string(&file).unwrap().contains("other.gd"));
+    }
+
     fn to(key: &str) -> Move {
         let s = String::from;
         Move {
@@ -150,7 +192,7 @@ mod tests {
             action: s("welcome"),
             mod_name: s("The Undead"),
             label: s("Welcome"),
-            from: s("F10"),
+            from: s("F5"),
             to: s(key),
         }
     }
@@ -170,7 +212,7 @@ mod tests {
         set(&g, again).unwrap();
         assert_eq!(moves(&g), [to("F6")]);
         assert!(set(&g, to("Escape")).is_err() && set(&g, to("F11")).is_err());
-        set(&g, to("F10")).unwrap();
+        set(&g, to("F5")).unwrap();
         assert!(!dir.exists());
         set(&g, to("F7")).unwrap();
         undo(&g, "undead", "welcome").unwrap();
@@ -222,6 +264,10 @@ mod tests {
         };
         set(&g, other).unwrap();
         assert_eq!(moves(&g)[0], to("F11"));
+        // Defilade looks into buildings with these, and a mod's key never reaches the game.
+        for key in ["Home", "PageUp", "PageDown"] {
+            assert!(set(&g, to(key)).is_err(), "{key}");
+        }
         assert!(OFFERED
             .iter()
             .all(|k| USED.iter().all(|(used, _)| k != used)));

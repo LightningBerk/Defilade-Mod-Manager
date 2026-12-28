@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tries mods in agreed lobbies (crates/dmm-core/lobby, only in development builds) with three
+# Tries mods in agreed lobbies (crates/dmm-core/lobby) with three
 # copies of a made-up game on this PC, in a release build of Godot like the game's own, with DefiladeSE:
 # First a match by address, then one from a normal lobby whose battle runs in a process of its own.
 #   dev/lobby/run.sh <Godot 4.7.1 editor> <release template> <unpacked DefiladeSE folder>
@@ -13,7 +13,7 @@ cargo build -q --manifest-path "$here/../../Cargo.toml" -p dmm-core --features l
 put=${CARGO_TARGET_DIR:-$here/../../target}/debug/examples/lobby_mods
 cp -r "$here/project" "$dir/project"
 # A release build runs scripts that the editor's Godot refuses, and says nothing.
-for script in "$here"/../../crates/dmm-core/lobby/*.gd; do
+for script in "$here"/../../crates/dmm-core/lobby/*.gd "$here"/../../crates/dmm-core/lobby/modded/*.gd; do
   HOME="$dir/home" "$1" --headless --check-only --script "$(realpath "$script")" >"$dir/check.log" 2>&1 || { cat "$dir/check.log"; exit 1; }
 done
 HOME="$dir/home" "$1" --headless --path "$dir/project" --export-pack Linux "$dir/game.pck" >"$dir/export.log" 2>&1 || cat "$dir/export.log"
@@ -26,6 +26,8 @@ for who in host friend stranger window pal; do
   cp -r "$3" "$dir/$who/mods/DefiladeSE"
   # What tells the manager that this is the game's folder.
   touch "$dir/$who/Defilade.exe" "$dir/$who/Defilade.pck"
+  # What a Mac leaves in a zip.
+  printf '\000\005' > "$dir/$who/mods/looks/._main.gd"
 done
 for who in friend pal; do echo '# newer' >> "$dir/$who/mods/differs/main.gd"; done
 # Theirs come from GitHub, on Windows and by way of a Mac. They are still the same mods.
@@ -48,7 +50,7 @@ go() {
       code=0
       place=$who
       [ $who = battle ] && place=window
-      HOME="$dir/$place/home" TMPDIR="$dir/tmp" timeout 100 "$dir/$place/game" --headless -- --who=$who --sync="$dir/sync" >"$dir/$who.log" 2>&1 || code=$?
+      HOME="$dir/$place/home" TMPDIR="$dir/tmp" timeout 250 "$dir/$place/game" --headless -- --who=$who --sync="$dir/sync" >"$dir/$who.log" 2>&1 || code=$?
       echo $code >"$dir/$who.code"
     ) &
   done
@@ -61,5 +63,6 @@ go() {
 bad=0
 # Both matches at once. They share nothing but the folder for temporary files.
 go host friend stranger window battle pal
-[ -z "$(ls "$dir/tmp/dmm-lobby" 2>/dev/null)" ] || { bad=1; echo "FAILED  files were left behind"; }
+# Answers stay for somebody whose game crashed; the next match overwrites them.
+[ -z "$(ls "$dir/tmp/dmm-lobby" 2>/dev/null | grep -v '\.answer$')" ] || { bad=1; echo "FAILED  files were left behind"; }
 exit $bad

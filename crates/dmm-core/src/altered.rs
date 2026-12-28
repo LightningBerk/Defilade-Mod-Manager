@@ -83,6 +83,8 @@ struct File {
 
 /// How the mods were before a game. Only in memory, where mods can't easily change it.
 pub(crate) struct Mods {
+    /// How much is read of files that weren't there before.
+    most: u64,
     files: BTreeMap<Place, File>,
     /// Every mod's folder, also one without any program file.
     folders: BTreeSet<Place>,
@@ -164,14 +166,29 @@ fn is_part(path: &str) -> bool {
     path == MANIFEST || is_kind(path, &CODE) || is_kind(path, &SCENES)
 }
 
+/// What stands for the fingerprint of a file that isn't read.
+fn by_date(about: &fs::Metadata) -> String {
+    let time = about.modified().ok();
+    let time = time.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok());
+    format!("{} {time:?}", about.len())
+}
+
+/// The fingerprint in the same form as an earlier one. Otherwise a file that was read only one of
+/// the two times would look changed.
+fn print_like(path: &Path, is_manifest: bool, earlier: &str, left: &mut u64) -> Option<String> {
+    if earlier.contains(' ') {
+        let about = fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
+        return Some(by_date(&about));
+    }
+    read(path, is_manifest, left).map(|(print, _)| print)
+}
+
 /// The fingerprint of a file and what is in it, where that is worth reading.
 fn read(path: &Path, is_manifest: bool, left: &mut u64) -> Option<(String, Option<Vec<u8>>)> {
     let about = fs::symlink_metadata(path).ok().filter(|m| m.is_file())?;
     let size = about.len();
     if size > MAX_READ.min(*left) {
-        let time = about.modified().ok();
-        let time = time.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok());
-        return Some((format!("{size} {time:?}"), None));
+        return Some((by_date(&about), None));
     }
     *left -= size;
     let mut bytes = Vec::new();
@@ -190,19 +207,25 @@ fn read(path: &Path, is_manifest: bool, left: &mut u64) -> Option<(String, Optio
     Some((print, Some(bytes)))
 }
 
-/// Helpers of ours, which come and go or are written to while the game runs.
+/// Helpers of ours, which come and go or are written to while the game runs. Another name that
+/// only looks like one is a mod.
 fn is_helper(entry: &str) -> bool {
-    entry.starts_with("dmm_")
+    crate::install::HELPERS.contains(&entry)
 }
 
 impl Mods {
     pub fn take(game: &Game) -> Mods {
+        Mods::take_with(game, MAX_READ_ALL)
+    }
+
+    fn take_with(game: &Game, most: u64) -> Mods {
         let mut mods = Mods {
+            most,
             files: BTreeMap::new(),
             folders: BTreeSet::new(),
             working_on: crate::developer::working_on(game),
         };
-        let (mut left, mut room) = (MAX_READ_ALL, MAX_KEPT_ALL);
+        let (mut left, mut room) = (most, MAX_KEPT_ALL);
         for place in look(game, &mut mods.folders) {
             let Some(path) = path_of(game, &place) else {
                 continue;
@@ -221,6 +244,14 @@ impl Mods {
     pub fn add(&mut self, game: &Game, added: Added) {
         let Added { whole, files } = added;
         self.files.retain(|p, _| !p.is_in(&whole));
+        // An update of a mod that was on: taken out, replaced, and maybe loaded again by now. Then
+        // the version from before the game is gone, unless both places have a copy.
+        let old = whole.elsewhere();
+        let there = |p: &Place| path_of(game, p).is_some_and(|dir| is_real_folder(&dir));
+        if !(there(&whole) && there(&old)) {
+            self.files.retain(|p, _| !p.is_in(&old));
+            self.folders.remove(&old);
+        }
         let mut left = MAX_READ_ALL;
         for (path, print) in files {
             let place = Place {
@@ -254,12 +285,22 @@ impl Mods {
         let mut changes = Changes::default();
         let mut copies = vec![];
         let mut folders = BTreeSet::new();
-        let mut left = MAX_READ_ALL;
+        // Apart, so that new files don't use up what the others need. Twice as much for those,
+        // because they can have grown.
+        let (mut left, mut left_known) = (self.most, self.most.saturating_mul(2));
         let mut now = BTreeMap::new();
         for place in look(game, &mut folders) {
-            let path = path_of(game, &place);
-            let read = path.and_then(|p| read(&p, place.path == MANIFEST, &mut left));
-            if let Some((print, _)) = read {
+            let Some(path) = path_of(game, &place) else {
+                continue;
+            };
+            let is_manifest = place.path == MANIFEST;
+            let before = self.files.get(&place);
+            let before = before.or_else(|| self.files.get(&place.elsewhere()));
+            let print = match before {
+                Some(f) => print_like(&path, is_manifest, &f.print, &mut left_known),
+                None => read(&path, is_manifest, &mut left).map(|(print, _)| print),
+            };
+            if let Some(print) = print {
                 now.insert(place, print);
             }
         }
@@ -434,8 +475,12 @@ impl Change {
         // A mod that was removed since has nothing left to put back.
         let there = path_of(game, &self.place.whole()).is_some_and(|p| is_real_folder(&p));
         let mut left = MAX_READ;
-        let now = read(&path, self.place.path == MANIFEST, &mut left);
-        there && now.map(|(print, _)| print) == self.now
+        let is_manifest = self.place.path == MANIFEST;
+        let same = match &self.now {
+            Some(now) => print_like(&path, is_manifest, now, &mut left).as_ref() == Some(now),
+            None => read(&path, is_manifest, &mut left).is_none(),
+        };
+        there && same
     }
 
     fn can_undo(&self) -> bool {
@@ -578,6 +623,21 @@ mod tests {
     }
 
     #[test]
+    fn tells_of_a_mod_named_like_a_helper() {
+        let t = tempfile::tempdir().unwrap();
+        let g = setup(t.path());
+        let before = Mods::take(&g);
+        put(&g, "mods/dmm_something/main.gd", "x");
+        put(
+            &g,
+            "mods/dmm_something/mod.json",
+            "{\"id\": \"dmm_something\"}",
+        );
+        let found = before.changes(&g, &[]);
+        assert!(!found.all.is_empty());
+    }
+
+    #[test]
     fn leaves_what_the_player_did_since() {
         let t = tempfile::tempdir().unwrap();
         let g = setup(t.path());
@@ -627,6 +687,27 @@ mod tests {
         assert!(g.dir.join("mods_disabled/resting/main.gd").exists());
         assert!(!g.dir.join("mods/sleeper").exists());
         assert!(!g.dir.join("mods_disabled/sleeper").exists());
+    }
+
+    #[test]
+    fn many_new_files_do_not_make_other_mods_look_changed() {
+        let t = tempfile::tempdir().unwrap();
+        let g = setup(t.path());
+        // Room for about what is there. A new mod that is looked at before the others needs more.
+        let before = Mods::take_with(&g, 2000);
+        put(&g, "mods/a_new_one/main.gd", &"x".repeat(1900));
+        put(&g, "mods/a_new_one/more.gd", &"x".repeat(1900));
+        let found = before.changes(&g, &[]);
+        assert_eq!(found.new, ["a_new_one"]);
+        assert!(found.different.is_empty(), "{:?}", found.different);
+
+        // The other way round: what wasn't read before counts by its date again.
+        let before = Mods::take_with(&g, 0);
+        assert_eq!(before.changes(&g, &[]), Changes::default());
+        put(&g, "mods/victim/main.gd", "extends Node # and more");
+        let found = before.changes(&g, &[]);
+        assert_eq!(found.different, ["victim"]);
+        assert!(found.all.iter().all(|c| c.is_there(&g)));
     }
 
     #[test]
@@ -721,6 +802,40 @@ mod tests {
         let found = before.changes(&g, &loaded);
         assert_eq!(found.new, ["spoiled", "stowaway"]);
         assert!(found.different.is_empty() && found.gone.is_empty());
+    }
+
+    #[test]
+    fn an_update_of_a_mod_that_was_on_is_no_change() {
+        let name = ["victim".to_string()];
+        // The guard can hear of it before or after the new version is loaded, or while it is off.
+        for (heard_late, loads) in [(false, true), (true, true), (true, false)] {
+            let t = tempfile::tempdir().unwrap();
+            let g = setup(t.path());
+            let mut before = Mods::take(&g);
+            let (on, off) = (
+                g.dir.join("mods/victim"),
+                g.dir.join("mods_disabled/victim"),
+            );
+            fs::create_dir_all(g.dir.join("mods_disabled")).unwrap();
+            fs::rename(&on, &off).unwrap();
+            put(&g, "mods_disabled/victim/main.gd", "extends Node # new");
+            let added = mods::list(&g).into_iter().find(|m| m.entry == "victim");
+            let added = Added::of(&g, &added.unwrap()).unwrap();
+            if !heard_late {
+                before.add(&g, added.clone());
+            }
+            if loads {
+                fs::rename(&off, &on).unwrap();
+            }
+            if heard_late {
+                before.add(&g, added);
+            }
+            assert_eq!(before.changes(&g, &name), Changes::default());
+            let now = if loads { "mods" } else { "mods_disabled" };
+            put(&g, &format!("{now}/victim/main.gd"), "extends Node # worse");
+            let found = before.changes(&g, &name);
+            assert_eq!([found.different, found.new].concat(), name);
+        }
     }
 
     #[test]

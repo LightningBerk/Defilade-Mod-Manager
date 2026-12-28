@@ -154,6 +154,12 @@ fn lock(work: &Path) -> Option<fs::File> {
     file.try_lock().ok().map(|()| file)
 }
 
+/// Whether the helper, or a window that is downloading, is at work on this copy.
+pub fn under_way(place: &Place) -> bool {
+    fs::File::open(place.file(LOCK))
+        .is_ok_and(|file| matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)))
+}
+
 /// Removes what an update left behind, unless one is under way.
 pub fn clean(place: &Place) {
     let work = place.work();
@@ -479,9 +485,13 @@ fn put_back(place: &Place) -> Result<()> {
     match place.kind {
         // Copied, because the helper runs from it.
         Kind::Windows => {
-            let mut from = ctx(fs::File::open(old), WHAT)?;
+            let mut from = ctx(fs::File::open(&old), WHAT)?;
             let copy = |to: &mut fs::File| std::io::copy(&mut from, to).map(drop);
-            ctx(crate::files::replace(&place.target, copy), WHAT)
+            let copied = crate::files::replace(&place.target, copy);
+            // On a full disk, which may be why the installer stopped. A program that runs can
+            // still be moved.
+            let put = copied.or_else(|e| fs::rename(&old, &place.target).map_err(|_| e));
+            ctx(put, WHAT)
         }
         Kind::AppImage => ctx(fs::rename(old, &place.target), WHAT),
         // It never moved, if that was what failed.
@@ -669,11 +679,13 @@ mod tests {
             target: t.path().join("app"),
         };
         clean(&place);
+        assert!(!under_way(&place));
         let lock = begin(&place).unwrap();
         assert!(begin(&place).is_err());
         clean(&place);
-        assert!(place.work().exists());
+        assert!(under_way(&place));
         drop(lock);
+        assert!(!under_way(&place));
         clean(&place);
         assert!(!place.work().exists());
     }

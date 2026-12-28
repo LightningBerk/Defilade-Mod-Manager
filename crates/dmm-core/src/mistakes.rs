@@ -19,7 +19,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -39,6 +39,10 @@ gdscript/warnings/unreachable_code=2
 const TIME_LIMIT: Duration = Duration::from_secs(60);
 const MAX_FILES: usize = 500;
 const MAX_SIZE: u64 = 4 * 1024 * 1024;
+/// What is named in one script, by us and by Godot. One slip can repeat in every line.
+const MOST_CALLS: usize = 200;
+/// No function has a longer name.
+const LONGEST_NAME: usize = 60;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Mistake {
@@ -421,9 +425,17 @@ fn check_calls(
             }
         }
     }
+    // Good mods ask first, for the sake of other versions of DefiladeSE.
+    let asked = script.text.split("has_method(\"").skip(1);
+    let asked: BTreeSet<&str> = asked.filter_map(|t| Some(t.split_once("\")")?.0)).collect();
+    let looks_first = script.text.contains("file_exists");
+    let mut named = 0;
     let lines = script.text.lines().zip(code.lines());
     for (i, (text, code)) in lines.enumerate() {
         let mut from = 0;
+        // How far `text` has been followed. A line can be as long as the file, so never from
+        // its beginning again.
+        let (mut text, mut followed) = (text.chars(), 0);
         while let Some(at) = code[from..].find('.').map(|n| n + from) {
             from = at + 1;
             let before = &code[..at];
@@ -437,31 +449,41 @@ fn check_calls(
             if !own || !names.contains(&before[start..]) || !after.starts_with('(') {
                 continue;
             }
+            if named >= MOST_CALLS {
+                let text = "There may be more like these in this script.";
+                return add(&script.file, Some(i + 1), text.into(), false);
+            }
             if !functions.is_empty()
                 && !functions.contains(function)
                 && !OBJECT.contains(&function)
-                // Good mods ask first, for the sake of other versions of DefiladeSE.
-                && !script.text.contains(&format!("has_method(\"{function}\")"))
+                && !asked.contains(function)
             {
+                let function: String = function.chars().take(LONGEST_NAME).collect();
                 let mut text =
                     format!("DefiladeSE has no {function}(). The game skips it without a word.");
-                let near = functions.iter().map(|f| (distance(f, function), f)).min();
+                let near = functions.iter().map(|f| (distance(f, &function), f)).min();
                 if let Some((_, f)) = near.filter(|(d, _)| *d <= 3) {
                     text.push_str(&format!(" Did you mean {f}()?"));
                 }
                 add(&script.file, Some(i + 1), text, true);
+                named += 1;
             }
             // The blanked line has the same characters, but not always the same bytes.
-            let skip = code[..from + function.len() + 1].chars().count();
-            let rest: String = text.chars().skip(skip).collect();
-            if let Some(file) = loaded_file(function, &rest) {
+            let to = from + function.len() + 1;
+            let skip = code[followed..to].chars().count();
+            followed = to;
+            if skip > 0 {
+                text.nth(skip - 1);
+            }
+            if let Some(file) = loaded_file(function, text.as_str()) {
                 if !holds(dir, file) {
+                    named += 1;
                     add(
                         &script.file,
                         Some(i + 1),
                         format!("It loads {file}, which isn't in the mod."),
                         // It may look first whether the file is there.
-                        !script.text.contains("file_exists"),
+                        !looks_first,
                     );
                 }
             }
@@ -583,24 +605,31 @@ fn ask_godot(godot: &Path, scripts: &[(String, Script)]) -> Result<(Vec<Mistake>
     let answer = answer.ok_or(
         "That Godot can't do the check, so only the basic one was done. Defilade uses Godot 4.7.",
     )?;
+    let mut names: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (id, script) in scripts {
+        names.entry(id).or_default().extend(declared(&script.text));
+    }
     let mut found = Vec::new();
     for ((id, script), results) in scripts.iter().zip(&answer.results) {
         let last = script.text.lines().count().max(1);
+        // Godot sometimes says the same thing in two ways.
+        let mut seen = BTreeSet::new();
         for (line, text) in results {
-            let Some((text, sure)) = understand(text) else {
+            if seen.len() >= MOST_CALLS {
+                break;
+            }
+            let Some((text, sure)) = understand(text, &names[id.as_str()]) else {
                 continue;
             };
-            let mistake = Mistake {
-                id: id.clone(),
-                file: script.file.clone(),
-                line: Some((*line).clamp(1, last)),
-                text: without_user_name(&text),
-                sure,
-            };
-            // Godot sometimes says the same thing in two ways.
-            let same = |m: &Mistake| (&m.id, &m.file, m.line) == (id, &mistake.file, mistake.line);
-            if !found.iter().any(same) {
-                found.push(mistake);
+            let line = (*line).clamp(1, last);
+            if seen.insert(line) {
+                found.push(Mistake {
+                    id: id.clone(),
+                    file: script.file.clone(),
+                    line: Some(line),
+                    text: without_user_name(&text),
+                    sure,
+                });
             }
         }
     }
@@ -614,9 +643,18 @@ fn ask_godot(godot: &Path, scripts: &[(String, Script)]) -> Result<(Vec<Mistake>
     Ok((found, note))
 }
 
+/// The functions, variables and so on that a script has. Too many do no harm.
+fn declared(text: &str) -> impl Iterator<Item = &str> {
+    let mut words = text.split(|c| !is_word(c)).filter(|w| !w.is_empty());
+    std::iter::from_fn(move || {
+        words.find(|w| ["func", "var", "const", "signal", "enum", "class"].contains(w))?;
+        words.next()
+    })
+}
+
 /// Godot's message in the form shown, and whether it is certain. Nothing if it says nothing
-/// about the mod.
-fn understand(text: &str) -> Option<(String, bool)> {
+/// about the mod, whose scripts have the names in `own`.
+fn understand(text: &str, own: &BTreeSet<&str>) -> Option<(String, bool)> {
     let text = text.strip_prefix("Parse Error: ").unwrap_or(text);
     // Our own last line.
     if text.contains("__dmm_") {
@@ -624,11 +662,24 @@ fn understand(text: &str) -> Option<(String, bool)> {
     }
     if let Some(warning) = text.strip_suffix(" (Warning treated as error.)") {
         // Ways to say "anything", which is how mods hold the game's own objects.
-        let vague = ["Variant", "Object", "RefCounted", "Resource", "InputEvent"];
+        let vague = [
+            "Variant",
+            "Object",
+            "RefCounted",
+            "Resource",
+            "InputEvent",
+            "Node",
+            "GDScript",
+        ];
         if vague
             .iter()
             .any(|v| warning.contains(&format!("type \"{v}\"")))
         {
+            return None;
+        }
+        // Godot doesn't know that an object has one of the mod's own scripts.
+        let name = warning.split('"').nth(1).unwrap_or_default();
+        if own.contains(name.trim_end_matches("()")) {
             return None;
         }
         return Some((warning.into(), false));
@@ -721,6 +772,34 @@ func _mod_init(api) -> void:
     }
 
     #[test]
+    fn a_long_line_takes_no_longer_than_many_short_ones() {
+        let long = |call: &str| {
+            let text = format!(
+                "func _mod_init(api):\n\t{}",
+                format!("{call};").repeat(1 << 16)
+            );
+            let begun = Instant::now();
+            let c = check_mod(
+                &[("mod.json", r#"{"id":"mine"}"#), ("main.gd", &text)],
+                None,
+            );
+            // About a second without optimization. It was minutes.
+            assert!(begun.elapsed() < Duration::from_secs(30), "{call}");
+            c.mistakes
+        };
+        let found = long("api.nope()");
+        assert_eq!(found.len(), MOST_CALLS + 1);
+        assert!(found[MOST_CALLS].text.contains("more"));
+        // Nothing wrong with these, so nothing ends the search early.
+        assert!(long("api.load_script(\"main.gd\")").is_empty());
+        // A name can be as long as the file.
+        let name = "x".repeat(1 << 20);
+        let text = format!("func _mod_init(api):\n\tapi.{name}()");
+        let files = [("mod.json", r#"{"id":"mine"}"#), ("main.gd", &text)];
+        assert!(check_mod(&files, None).mistakes[0].text.len() < 200);
+    }
+
+    #[test]
     fn finds_broken_scripts() {
         let find = |text: &str| {
             let c = check_mod(&[("mod.json", r#"{"id":"mine"}"#), ("main.gd", text)], None);
@@ -745,7 +824,8 @@ func _mod_init(api) -> void:
 
     #[test]
     fn sorts_godots_messages() {
-        let sure = |t: &str| understand(t).map(|(_, sure)| sure);
+        let own: BTreeSet<_> = declared("static func mine(a):\n\tvar other := 1\n").collect();
+        let sure = |t: &str| understand(t, &own).map(|(_, sure)| sure);
         assert_eq!(
             sure("Parse Error: Expected \":\" after \"if\" condition."),
             Some(true)
@@ -766,7 +846,12 @@ func _mod_init(api) -> void:
             format!("Parse Error: The method \"a()\" is not present on the inferred type \"{t}\" (but may be present on a subtype). (Warning treated as error.)")
         };
         assert_eq!(sure(&unsafe_on("Variant")), None);
+        assert_eq!(sure(&unsafe_on("Node")), None);
         assert_eq!(sure(&unsafe_on("Label")), Some(false));
+        for name in ["mine", "other"] {
+            let text = unsafe_on("Label").replace("\"a()\"", &format!("\"{name}()\""));
+            assert_eq!(sure(&text), None);
+        }
     }
 
     /// Needs Godot: DMM_TEST_GODOT=<path> cargo test -p dmm-core with_a_real_godot
@@ -778,7 +863,7 @@ func _mod_init(api) -> void:
         let ran = std::env::temp_dir().join(format!("dmm-ran-{}", std::process::id()));
         let script = format!(
             "extends Node\nstatic var x = FileAccess.open(\"{}\", FileAccess.WRITE)\nfunc a():\n\tvar l := Label.new()\n\tl.set_txt(\"a\")\n\tmissing = 1\n",
-            ran.display()
+            ran.display().to_string().replace('\\', "/")
         );
         let files = [
             ("mod.json", r#"{"id":"mine"}"#),

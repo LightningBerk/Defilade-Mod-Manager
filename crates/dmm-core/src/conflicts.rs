@@ -184,10 +184,60 @@ pub fn find(game: &Game) -> Report {
     report
 }
 
+/// Two mods that change the same thing.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Shared {
+    pub ids: [String; 2],
+    /// Starting them the other way round can end differently.
+    pub by_order: bool,
+}
+
+/// All pairs that share something, whatever comes of it: when one leaves the running game, it puts
+/// back what it found when it came, and that can undo what the other did. Keys don't count, because
+/// they are each player's own. With the mods in `also`, although they are off.
+pub(crate) fn shared(game: &Game, also: &[String]) -> Vec<Shared> {
+    let mods = mods::list(game).into_iter();
+    let mods = mods.filter(|m| m.enabled || also.contains(&m.id)).collect();
+    let read = read_these(game, mods, &mut vec![]);
+    let mut out = vec![];
+    for (i, a) in read.iter().enumerate() {
+        for b in &read[i + 1..] {
+            let same = |x: &Touch, y: &Touch| match (&x.act, &y.act) {
+                // Both work in any order, but adding first and then doubling comes to something else.
+                (Act::Set(_), Act::Set(_)) if x.relative && y.relative => {
+                    Some(x.when != When::Asked && y.when != When::Asked)
+                }
+                (Act::Set(_), Act::Set(_)) => {
+                    Some(judge(x, y).is_some_and(|(_, _, by_order)| by_order))
+                }
+                // Both swap it at the same moment, and then the one that started later comes last.
+                (Act::Swap(_), Act::Swap(_)) => Some(true),
+                _ => None,
+            };
+            let all = a.touches.iter().flat_map(|x| {
+                let there = b.touches.iter().filter(|y| y.target == x.target);
+                there.filter_map(move |y| same(x, y))
+            });
+            if let Some(by_order) = all.reduce(|a, b| a || b) {
+                out.push(Shared {
+                    ids: [a.info.id.clone(), b.info.id.clone()],
+                    by_order,
+                });
+            }
+        }
+    }
+    out
+}
+
 fn read_all(game: &Game, unread: &mut Vec<Unread>) -> Vec<Read> {
+    let on = mods::list(game).into_iter().filter(|m| m.enabled);
+    read_these(game, on.collect(), unread)
+}
+
+fn read_these(game: &Game, mods: Vec<Mod>, unread: &mut Vec<Unread>) -> Vec<Read> {
     let moves = keys::active(game);
     let mut read = Vec::new();
-    for info in mods::list(game).into_iter().filter(|m| m.enabled) {
+    for info in mods {
         let dir = mods::path_of(game, &info);
         let files = settings::scripts(&dir);
         let mut touches = script::touches(&files, &|name| holds(&dir, name));
@@ -307,6 +357,12 @@ fn packs(files: &[(String, String)], manifest: &Value) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether a mod puts files of its own among the game's.
+pub(crate) fn has_packs(dir: &Path) -> bool {
+    let manifest = mods::read_json(&dir.join("mod.json")).unwrap_or_default();
+    !packs(&settings::scripts(dir), &manifest).is_empty()
 }
 
 fn compare(a: &Read, b: &Read, all: &[Read]) -> Vec<Clash> {
@@ -472,13 +528,13 @@ mod tests {
 var _api
 var god := false
 var menu_only := false
-var menu_key := KEY_F10
+var menu_key := KEY_F5
 func _mod_init(api):
 	_api = api
 	_api.register_setting("god", {"type": "bool", "label": "God mode", "default": true,
 		"callback": func(v): god = bool(v)})
 	god = bool(_api.get_setting("god", true))
-	_api.register_setting("menu_key", {"type": "choice", "options": ["F7", "F9", "F10", "F11"], "default": "F10"})
+	_api.register_setting("menu_key", {"type": "choice", "options": ["F7", "F9", "F5", "F11"], "default": "F5"})
 	_api.register_hotkey("menu", menu_key, "Menu", _toggle)
 func _toggle():
 	menu_only = not menu_only
@@ -497,7 +553,7 @@ var _api
 func _mod_init(api):
 	_api = api
 	_api.register_setting("smoulder", {"type": "bool", "label": "Long fires", "default": true})
-	_api.register_hotkey("fire", KEY_F10, "Fire", func(): pass)
+	_api.register_hotkey("fire", KEY_F5, "Fire", func(): pass)
 func _process(_delta):
 	if not bool(_api.get_setting("smoulder", true)):
 		return
@@ -514,6 +570,27 @@ func _process(_delta):
         let json = format!(r#"{{"id":"{id}","name":"{id}","priority":{priority}}}"#);
         fs::write(dir.join("mod.json"), json).unwrap();
         fs::write(dir.join("main.gd"), script).unwrap();
+    }
+
+    #[test]
+    fn copes_with_endless_expressions() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g, "god", 1, GOD);
+        let many = 40_000;
+        for value in [
+            format!("{}1{}", "(".repeat(many), ")".repeat(many)),
+            format!("{}b", "a.".repeat(many)),
+            format!("{}b", "a if b else ".repeat(many)),
+            // Short enough to be read, and still far deeper than anybody writes.
+            format!("{}b", "a.".repeat(1900)),
+            format!("{}b", "a if b else ".repeat(330)),
+        ] {
+            let long = format!("extends Node\nfunc _process(_d):\n\tvar x = {value}\n");
+            add(&g, "fire", 2, &(long + FIRE));
+            // What is on the lines of a usual length still counts.
+            assert!(!find(&g).clashes.is_empty());
+        }
     }
 
     #[test]
@@ -575,16 +652,19 @@ func _process(_delta):
         add(&g, "god", 2, GOD);
         add(&g, "fire", 1, FIRE);
         let key = &find(&g).clashes[0];
-        assert_eq!(key.what, ["key F10"]);
+        assert_eq!(key.what, ["key F5"]);
         assert_eq!((key.level, key.winner), (Level::Choose, Winner::First));
         assert_eq!(key.parts[0].name, "fire");
         let rebind = |p: &Part| p.hotkey.clone().unwrap();
         let [fire, god] = key.parts.each_ref().map(rebind);
         assert_eq!(god.by, Handle::Setting("menu_key".into()));
         // F9 opens DefiladeSE's menu, and F11 is the game's.
-        assert_eq!((god.free, god.now.as_str()), (vec!["F7".into()], "F10"));
+        assert_eq!((god.free, god.now.as_str()), (vec!["F7".into()], "F5"));
         assert_eq!(fire.by, Handle::Action("fire".into()));
-        assert_eq!((fire.label.as_str(), fire.free.len()), ("Fire", 10));
+        assert_eq!(
+            (fire.label.as_str(), fire.free.len()),
+            ("Fire", keys::OFFERED.len() - 1)
+        );
     }
 
     #[test]
@@ -610,7 +690,7 @@ func _process(_delta):
         assert!(clashes().is_empty());
 
         let made = changes(&g, &file).unwrap();
-        assert_eq!((made.keys[0].from.as_str(), made.keys.len()), ("F10", 1));
+        assert_eq!((made.keys[0].from.as_str(), made.keys.len()), ("F5", 1));
         assert_eq!(made.settings[0].label, "God mode");
         keys::undo(&g, "fire", "fire").unwrap();
         choices::undo(&g, &file, "god", "god").unwrap();
@@ -629,8 +709,8 @@ func _process(_delta):
         move_key(&g, &file, &god.key, &by, "F7").unwrap();
         assert!(move_key(&g, &file, &god.key, &by, "F11").is_err());
         assert!(move_key(&g, &file, &god.key, &by, "Q").is_err());
-        assert_eq!(changes(&g, &file).unwrap().settings[0].shown, "F10");
-        move_key(&g, &file, &god.key, &by, "F10").unwrap();
+        assert_eq!(changes(&g, &file).unwrap().settings[0].shown, "F5");
+        move_key(&g, &file, &god.key, &by, "F5").unwrap();
         assert!(changes(&g, &file).unwrap().settings.is_empty());
     }
 

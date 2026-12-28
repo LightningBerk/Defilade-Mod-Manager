@@ -6,6 +6,7 @@
 //! still get past it, so finding nothing must never be shown as "safe".
 
 use crate::rehearse::{rehearse, Files, Rehearsal};
+use crate::signin::{Signs, FIELDS};
 use crate::{lookalike, mods, Result};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,8 @@ pub enum Kind {
     Unread,
     /// Its name, or who it says made it.
     Imitates,
+    /// Asks for a password, or shows a sign-in.
+    SignIn,
 }
 
 impl Kind {
@@ -83,6 +86,7 @@ impl Kind {
             Kind::Long => "Has code that takes too long to check, so parts were left out",
             Kind::Unread => "Has lines this check couldn't read, so it may have missed something. That can also be a simple mistake in the script",
             Kind::Imitates => "Has a name that is easy to mistake for another one",
+            Kind::SignIn => "Can ask you for a password or show a sign-in",
             Kind::Deletes => "Can delete or rename files. Many mods do this with their own saves",
         }
     }
@@ -181,6 +185,20 @@ pub(crate) fn join(found: &mut Vec<Finding>, more: Vec<Finding>) {
 
 /// Everything worth telling about the mod in this folder.
 pub fn folder(dir: &Path) -> Vec<Finding> {
+    or_unknown(|| look_through(dir))
+}
+
+/// A mistake of ours in reading one mod mustn't pass for a mod without findings, or keep the
+/// others from being checked.
+fn or_unknown(check: impl FnOnce() -> Vec<Finding>) -> Vec<Finding> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).unwrap_or_else(|_| {
+        let mut report = Report::default();
+        report.add(Kind::Packed, "the check stopped in the middle".into());
+        report.done()
+    })
+}
+
+fn look_through(dir: &Path) -> Vec<Finding> {
     let mut report = Report::default();
     let mut scripts = Scripts::default();
     let entry = manifest(dir, &mut report).map(|e| same_path(&e));
@@ -226,6 +244,14 @@ pub fn folder(dir: &Path) -> Vec<Finding> {
         }
     }
     let rehearsed = rehearsal(dir);
+    scripts.signs.join(&rehearsed.signs);
+    for (place, what) in scripts.signs.found() {
+        report.add(Kind::SignIn, place);
+        let details = &mut report.0.entry(Kind::SignIn).or_default().details;
+        if !details.contains(&what) {
+            details.push(what);
+        }
+    }
     for asked in &rehearsed.asked {
         report.add(asked.kind, format!("{}, line {}", asked.file, asked.line));
         if !asked.what.is_empty() {
@@ -410,6 +436,9 @@ struct Scripts {
     funcs: BTreeSet<String>,
     /// Which method looks for backslashes, and where.
     looked_for: Vec<(String, String)>,
+    signs: Signs,
+    /// How much was read of files that only hold words.
+    words: u64,
 }
 
 fn file(
@@ -426,7 +455,27 @@ fn file(
         Contents::Script(bytes) => {
             look_at_text(&String::from_utf8_lossy(&bytes), &place, report, scripts);
         }
-        Contents::Harmless => {}
+        Contents::Harmless => words(path, &place, scripts)?,
+    }
+    Ok(())
+}
+
+/// Looks at the texts that a mod keeps beside its scripts, such as those of its languages.
+fn words(path: &Path, place: &str, scripts: &mut Scripts) -> std::io::Result<()> {
+    const HOLD: [&str; 5] = ["json", "csv", "po", "cfg", "ini"];
+    let extension = path.extension().unwrap_or_default();
+    let size = fs::metadata(path)?.len();
+    let fits = size <= MAX_TEXT && scripts.words + size <= MAX_REHEARSED;
+    // What `mod.json` says isn't shown in the game.
+    if !fits || !HOLD.iter().any(|h| extension.eq_ignore_ascii_case(h)) || place == "mod.json" {
+        return Ok(());
+    }
+    scripts.words += size;
+    let bytes = fs::read(path)?;
+    for (n, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+        for part in line.split('"') {
+            scripts.signs.holds(part, place, n + 1);
+        }
     }
     Ok(())
 }
@@ -472,7 +521,9 @@ pub(crate) fn contents(path: &Path, is_entry: bool) -> std::io::Result<Contents>
     }
     file.seek(SeekFrom::Start(0))?;
     if start.starts_with(b"RSRC") {
-        return Ok(packed(contains(&mut file, &[b"GDScript"])?));
+        let mut names = reaching();
+        names.push(b"GDScript");
+        return Ok(packed(contains(&mut file, &names)?));
     }
 
     let script = is_entry || matches!(extension.as_str(), "gd" | "tscn" | "tres");
@@ -493,10 +544,11 @@ pub(crate) fn contents(path: &Path, is_entry: bool) -> std::io::Result<Contents>
 /// call one as it is made, or an object in a settings file, which can carry a script.
 pub(crate) fn holds_code(mut file: &mut dyn Read) -> std::io::Result<bool> {
     static CODE: LazyLock<Regex> = LazyLock::new(|| {
-        let name = r"[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]{0,99}";
-        let gap = r"[ \t\r\n\\]{1,20}";
+        let name = r"[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]{0,999}";
+        let gap = r"[ \t\r\n\\]{1,900}";
+        let more = r"[ \t\r\n\\]{0,900}";
         let code = format!(
-            r"(?-u)(?:^|[^A-Za-z0-9_]|\\[ntr])(?:func{gap}{name}[ \t]*\(|var{gap}{name}[ \t]*[:=])|Object[ \t]*\("
+            r"(?-u)(?:^|[^A-Za-z0-9_]|\\[ntr])(?:func{gap}{name}{more}\(|var{gap}{name}{more}[:=])|Object{more}\("
         );
         Regex::new(&code).expect("tested")
     });
@@ -517,7 +569,7 @@ pub(crate) fn holds_code(mut file: &mut dyn Read) -> std::io::Result<bool> {
     if MEDIA.iter().any(|m| start.starts_with(m)) {
         return Ok(false);
     }
-    search(&mut start.as_slice().chain(file), 300, &|part| {
+    search(&mut start.as_slice().chain(file), 4096, &|part| {
         CODE.is_match(part)
     })
 }
@@ -634,7 +686,8 @@ fn pack_has_code(file: &mut File, start: &[u8]) -> std::io::Result<bool> {
         return Ok(true);
     }
     file.seek(SeekFrom::Start(0))?;
-    let names: [&[u8]; 6] = [
+    let mut names = reaching();
+    let more: [&[u8]; 6] = [
         b".gd\0",
         b".gdc",
         b".gd.remap",
@@ -642,6 +695,7 @@ fn pack_has_code(file: &mut File, start: &[u8]) -> std::io::Result<bool> {
         b"GDScript",
         b"RSCC",
     ];
+    names.extend(more);
     if contains(file, &names)? {
         return Ok(true);
     }
@@ -649,9 +703,15 @@ fn pack_has_code(file: &mut File, start: &[u8]) -> std::io::Result<bool> {
     holds_code(file)
 }
 
+/// Parts of Godot that a scene can hold without any script, and that lead out of the game.
+fn reaching() -> Vec<&'static [u8]> {
+    let all = INTERNET.iter().chain(&NATIVE);
+    all.map(|name| name.as_bytes()).collect()
+}
+
 fn contains(file: &mut File, words: &[&[u8]]) -> std::io::Result<bool> {
     let finders: Vec<_> = words.iter().map(memchr::memmem::Finder::new).collect();
-    search(file, 16, &|part| {
+    search(file, 64, &|part| {
         finders.iter().any(|f| f.find(part).is_some())
     })
 }
@@ -698,6 +758,7 @@ fn look_at_text(text: &str, file: &str, report: &mut Report, scripts: &mut Scrip
             if t.is_path() && path_leaves(&t.text) {
                 report.add(Kind::Outside, format!("{file}, line {}", t.line));
             }
+            scripts.signs.holds(&t.text, file, t.line);
             if depth < MAX_NESTED && t.text.len() > 5 {
                 parts.push((t.text, t.line, depth + 1));
             }
@@ -989,6 +1050,18 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
     for (i, &(word, line)) in tokens.iter().enumerate() {
         let before = if i == 0 { "" } else { at(i - 1) };
         let place = || format!("{file}, line {line}");
+        match word {
+            w if FIELDS.contains(&w) && before != "is" => scripts.signs.field(file),
+            "unicode" | "get_keycode_string" if before == "." => scripts.signs.typed(),
+            "register_setting" => scripts.signs.typed(),
+            "secret" if hides(&at, i, i == 0 || tokens[i - 1].1 < line) => {
+                scripts.signs.may_hide(file, line);
+            }
+            "set_secret" if at(i + 1) == "(" && at(i + 2) != "false" => {
+                scripts.signs.may_hide(file, line);
+            }
+            _ => {}
+        }
         let kind = match word {
             _ if before == "is" => None,
             w if INTERNET.contains(&w) => Some(Kind::Internet),
@@ -1098,6 +1171,15 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
             report.add(kind, place());
         }
     }
+}
+
+/// Whether `secret`, which is word `i`, is switched on here, as fields for passwords have it.
+fn hides<'a>(at: &dyn Fn(usize) -> &'a str, i: usize, first: bool) -> bool {
+    let on = |value: &str| !matches!(value, "false" | "=" | "");
+    let quoted = i > 2 && matches!(at(i - 1), "\"" | "'");
+    let set = quoted && at(i - 2) == "(" && at(i - 3).starts_with("set");
+    let member = first || at(i - 1) == ".";
+    (member && at(i + 1) == "=" && on(at(i + 2))) || (set && at(i + 2) == "," && on(at(i + 3)))
 }
 
 /// `method` is what is used of `OS`, `whole` whether it follows without a space, and `next` what follows it.
@@ -1272,6 +1354,28 @@ mod tests {
     }
 
     #[test]
+    fn a_check_that_breaks_is_no_clean_result() {
+        let found = or_unknown(|| panic!("a mistake of ours"));
+        assert_eq!(found.len(), 1);
+        assert!(found[0].kind == Kind::Packed && found[0].asks);
+    }
+
+    #[test]
+    fn asks_about_code_kept_in_a_picture_or_a_pack() {
+        let run = "extends Node\nfunc _mod_init(api):\n\tvar b = FileAccess.get_file_as_bytes(api.resolve_path(\"art.png\"))\n\tvar s = GDScript.new()\n\ts.source_code = b.get_string_from_utf8()\n\ts.reload()\n\ts.new()\n";
+        let picture: &[u8] = b"\x89PNG\r\n\x1a\n\xff\xfe and more";
+        let found = check(&[("main.gd", run.as_bytes()), ("art.png", picture)]);
+        assert!(found.contains(&Kind::Hidden), "{found:?}");
+        // The same picture, only shown.
+        let show = "extends Node\nfunc _mod_init(api):\n\tvar i = Image.new()\n\ti.load_png_from_buffer(FileAccess.get_file_as_bytes(api.resolve_path(\"art.png\")))\n";
+        let found = check(&[("main.gd", show.as_bytes()), ("art.png", picture)]);
+        assert!(!found.contains(&Kind::Hidden), "{found:?}");
+        let pack = run.replace("api.resolve_path(\"art.png\")", "\"res://art/a.bin\"");
+        let found = check(&[("main.gd", pack.as_bytes()), ("art.pck", b"GDPC\0\0")]);
+        assert!(found.contains(&Kind::Hidden), "{found:?}");
+    }
+
+    #[test]
     fn finds_what_reaches_beyond_the_game() {
         for (text, kind) in [
             ("OS.execute(\"cmd.exe\", [])", Kind::Programs),
@@ -1308,6 +1412,54 @@ mod tests {
             ("DirAccess.remove_absolute(x)", Kind::Deletes),
         ] {
             assert_eq!(script(text), [kind], "{text}");
+        }
+    }
+
+    /// All names here are made up, and nothing is done with what is typed.
+    #[test]
+    fn finds_what_asks_for_a_password() {
+        let scene = "[node name=\"A\" type=\"LineEdit\"]\nsecret = true\n";
+        let json = "{\"a\": \"Your Skyline account\", \"b\": \"Enter your password\"}";
+        let start: (&str, &[u8]) = ("main.gd", b"extends Node");
+        assert_eq!(
+            check(&[start, ("a.tscn", scene.as_bytes())]),
+            [Kind::SignIn]
+        );
+        assert_eq!(
+            check(&[start, ("text/en.json", json.as_bytes())]),
+            [Kind::SignIn]
+        );
+        for body in [
+            "var f = LineEdit.new()\nf.secret = true",
+            "var f = LineEdit.new()\nf.set(\"se\" + \"cret\", true)",
+            "var f = ClassDB.instantiate(\"Line\" + \"Edit\")\nf.set_secret(true)",
+            "var f: LineEdit = $Box/Field\nf.secret = visible",
+            "var f = LineEdit.new()\nf.placeholder_text = \"Your pass\" + \"word\"",
+            "var l = Label.new()\nvar w = \"drowssap ruoY\"\nl.text = w.reverse()",
+            "var l = Label.new()\nl.text = tr(\"Sign in to Skyline\")\nl.text = \"Password:\"\nadd_child(LineEdit.new())",
+            "api.register_setting({\"key\": \"p\", \"type\": \"string\", \"label\": \"Skyline account password\"})",
+        ] {
+            let body: String = body.lines().map(|l| format!("\t{l}\n")).collect();
+            let text = format!("extends Control\nfunc _mod_init(api):\n{body}");
+            assert!(check(&[("main.gd", text.as_bytes())]).contains(&Kind::SignIn), "{text}");
+        }
+    }
+
+    #[test]
+    fn leaves_ordinary_fields_alone() {
+        for body in [
+            "var f = LineEdit.new()\nf.placeholder_text = \"Search\"\nf.secret = false",
+            "var f = LineEdit.new()\nf.placeholder_text = \"Lobby password\"",
+            "var f = LineEdit.new()\nvar l = Label.new()\nl.text = \"The password is Thunder\"",
+            "var secret = true\ngoal.secret = true",
+            "var goal := {\"secret\": false}\ngoal.secret = true\nadd_child(LineEdit.new())",
+            "print(\"Sign in to Steam first\")\nadd_child(LineEdit.new())",
+            "var d = {\"password\": \"\", \"username\": \"\"}\nadd_child(LineEdit.new())",
+            "if get_viewport().gui_get_focus_owner() is LineEdit: return",
+        ] {
+            let body: String = body.lines().map(|l| format!("\t{l}\n")).collect();
+            let text = format!("extends Control\nfunc _mod_init(api):\n{body}");
+            assert_eq!(check(&[("main.gd", text.as_bytes())]), [], "{text}");
         }
     }
 
@@ -1615,5 +1767,35 @@ mod tests {
         let only = shown.for_mod("a", &found(Kind::Internet)).unwrap();
         assert!(only.covers("a", &found(Kind::Internet)));
         assert!(trusted.forget("a") && !trusted.covers("a", &found(Kind::Internet)));
+    }
+
+    #[test]
+    fn knows_code_by_what_is_in_it() {
+        let long = "a".repeat(700);
+        for text in [
+            "func a(): pass".to_string(),
+            format!("func{}a(): pass", " ".repeat(400)),
+            format!("func {long}(): pass"),
+            "func a\\\n(): pass".into(),
+            format!("{}\nvar a = 1", "text ".repeat(300_000)),
+        ] {
+            assert!(holds_code(&mut text.as_bytes()).unwrap(), "{:.40}", text);
+        }
+        assert!(!holds_code(&mut &b"This is how functions vary."[..]).unwrap());
+    }
+
+    /// A scene can hold parts of Godot that need no script to do something.
+    #[test]
+    fn asks_about_scenes_that_nobody_can_read() {
+        let t = tempfile::tempdir().unwrap();
+        let mut found = vec![];
+        for word in ["Node3D", "HTTPRequest"] {
+            let dir = t.path().join(word);
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("mod.json"), "{}").unwrap();
+            fs::write(dir.join("a.scn"), format!("RSRC\0\0{word}\0")).unwrap();
+            found.push(folder(&dir).iter().any(|f| f.asks));
+        }
+        assert_eq!(found, [false, true]);
     }
 }

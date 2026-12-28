@@ -5,13 +5,14 @@ use super::read::{self, Class, Do, Expr, Func, Kind as Is, Stmt, GAP};
 use super::values::*;
 use super::{Asked, Files, Name, Rehearsal};
 use crate::check::Kind;
+use crate::signin::Signs;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 /// For the whole mod. Each step takes about 50 ns.
-const MAX_STEPS: u64 = 80_000_000;
+const MAX_STEPS: u64 = 100_000_000;
 /// What all functions together should stay below in one round. It is shared out among them.
 const ROUND_STEPS: u64 = 12_000_000;
 /// For one function with everything it calls. After its share, loops and calls are cut short,
@@ -24,7 +25,10 @@ pub const EXTRA: u64 = 40_000_000;
 const MAX_NEST: usize = 6000;
 /// Rounds of a loop that nobody knows the end of.
 const ROUNDS: usize = 10;
-const MAX_ASKED: usize = 400;
+/// How often a function gets values of the mod's own by a guess.
+const MAX_HANDED: usize = 60;
+/// For each kind, so that many harmless things can't take the room of the others.
+const MAX_ASKED: usize = 200;
 /// The steps should end every rehearsal long before this. It is for work that isn't counted in
 /// them as it should be, so that no script can keep the window waiting.
 const MAX_TIME: Duration = Duration::from_secs(if cfg!(debug_assertions) { 200 } else { 20 });
@@ -110,6 +114,9 @@ pub struct Stage<'a> {
     later: Vec<(Val, Vec<Val>)>,
     runs: HashMap<usize, Calls>,
     asked: BTreeMap<(Kind, String), (String, usize)>,
+    /// How many there are of each kind.
+    counts: BTreeMap<Kind, usize>,
+    signs: Signs,
     /// Everything that was changed since the last fork, if both ways are tried.
     log: Option<Log>,
     /// How many of the ways we are on may not be taken.
@@ -117,6 +124,14 @@ pub struct Stage<'a> {
     /// What was written to which file.
     pub written: HashMap<String, Val>,
     pub sources: HashSet<Name>,
+    /// The functions that we are in.
+    stack: Vec<usize>,
+    /// Functions that did something with a value we didn't know, where it matters which it is.
+    missing: HashSet<usize>,
+    /// How often those got something in a way that is only a guess.
+    handed: HashMap<usize, usize>,
+    /// The functions of variables that we are in.
+    inside: Vec<usize>,
     unread: Vec<(String, usize)>,
     file: Name,
     line: usize,
@@ -125,7 +140,7 @@ pub struct Stage<'a> {
     /// How much of `EXTRA` was used before this entry.
     extra: u64,
     share: u64,
-    cut_short: bool,
+    pub cut_short: bool,
     started: Instant,
     /// When to look at the clock again, in steps and calls.
     next_look: Cell<u64>,
@@ -137,6 +152,8 @@ pub struct Stage<'a> {
     used_extra: usize,
     nest: usize,
     pub inside_built: usize,
+    /// Goes both ways at every condition.
+    pub both: bool,
 }
 
 impl Stage<'_> {
@@ -154,10 +171,16 @@ impl Stage<'_> {
             later: Vec::new(),
             runs: HashMap::new(),
             asked: BTreeMap::new(),
+            counts: BTreeMap::new(),
+            signs: Signs::default(),
             log: None,
             forks: 0,
             written: HashMap::new(),
             sources: HashSet::new(),
+            stack: Vec::new(),
+            missing: HashSet::new(),
+            handed: HashMap::new(),
+            inside: Vec::new(),
             unread: Vec::new(),
             file: "".into(),
             line: 0,
@@ -174,6 +197,7 @@ impl Stage<'_> {
             used_extra: 0,
             nest: 0,
             inside_built: 0,
+            both: false,
         }
     }
 
@@ -195,15 +219,56 @@ impl Stage<'_> {
             failed: false,
             steps: self.steps,
             unread: self.unread,
+            signs: self.signs,
         }
     }
 
     /// Notes that a script asked for this.
     pub fn ask(&mut self, kind: Kind, what: String) {
-        if self.asked.len() < MAX_ASKED {
-            let place = || (self.file.to_string(), self.line);
-            self.asked.entry((kind, what)).or_insert_with(place);
+        let key = (kind, what);
+        if self.asked.contains_key(&key) {
+            return;
         }
+        let count = self.counts.entry(kind).or_default();
+        if *count < MAX_ASKED {
+            *count += 1;
+            let place = (self.file.to_string(), self.line);
+            self.asked.insert(key, place);
+        } else if kind.asks() {
+            // Nobody hears of the rest otherwise.
+            self.cut_short = true;
+        }
+    }
+
+    /// Notes a text that players get to see.
+    pub fn shows(&mut self, text: &Val) {
+        for text in text.each() {
+            let V::Text(t) = &text.v else { continue };
+            self.steps += 1 + t.len().min(4000) as u64 / 8;
+            // More than fits on a screen is cut, at a whole letter.
+            let end = (0..=t.len().min(4000))
+                .rev()
+                .find(|n| t.is_char_boundary(*n));
+            let shown = &t[..end.unwrap_or(0)];
+            self.signs.shows(shown, &self.file, self.line);
+        }
+    }
+
+    /// Notes that this object hides something, which is a password if it is a field.
+    pub fn hides(&mut self, object: &Val, value: &Val) {
+        let (file, line) = (&self.file, self.line);
+        match &object.v {
+            _ if value.truth() == Some(false) => {}
+            V::Object(o) if &*o.native == "LineEdit" => self.signs.hides(file, line),
+            // The script has a variable of that name.
+            V::Object(o) if o.get("secret").is_some() => self.signs.hides_other(file, line),
+            V::Dict(_) => self.signs.hides_other(file, line),
+            _ => self.signs.may_hide(file, line),
+        }
+    }
+
+    pub fn field(&mut self) {
+        self.signs.field(&self.file);
     }
 
     /// Whether to leave this function, or everything.
@@ -295,10 +360,33 @@ impl Stage<'_> {
                 }
             }
             self.runs.clear();
+            self.handed.clear();
             if self.steps - self.extra > ROUND_STEPS {
                 break;
             }
         }
+        // What is only behind a condition that never came true above, because something in the
+        // game changes a value that we don't see change.
+        self.both = true;
+        self.runs.clear();
+        for def in &all {
+            self.go_through(def);
+            self.runs.clear();
+        }
+    }
+
+    /// Something was done here with a value that we don't know. So whoever calls these functions
+    /// with a known one is worth following, also where that takes a guess.
+    pub fn missed(&mut self) {
+        self.missing.extend(&self.stack);
+    }
+
+    /// Whether something is true, or `None` to try both ways.
+    fn truth(&self, v: &Val) -> Option<bool> {
+        if self.both {
+            return None;
+        }
+        v.truth()
     }
 
     pub fn add_script(&mut self, path: &str, text: &str) -> Rc<Def> {
@@ -329,7 +417,11 @@ impl Stage<'_> {
 
     /// Makes a class of a script that another one put together.
     pub fn build(&mut self, text: &str) -> Option<Rc<Def>> {
-        if self.inside_built > 4 || !self.sources.insert(text.into()) || self.sources.len() > 3000 {
+        if !self.sources.insert(text.into()) {
+            return None;
+        }
+        if self.inside_built > 4 || self.sources.len() > 3000 {
+            self.cut_short = true;
             return None;
         }
         let class = Rc::new(read::script(text));
@@ -449,7 +541,8 @@ impl Stage<'_> {
         let object = self.main_object(def);
         for func in def.class.funcs.clone() {
             self.start_entry();
-            let args = func.params.iter().map(|_| Val::unknown(0)).collect();
+            let made_up = |_| Val::unknown(MADE_UP);
+            let args = func.params.iter().map(made_up).collect();
             self.maybe(|s| {
                 s.call(&func, def, Some(object.clone()), args, None);
             });
@@ -528,7 +621,7 @@ impl Stage<'_> {
     pub fn call_later(&mut self, args: &[Val], from: From) {
         for f in args.iter().flat_map(|a| a.each()).filter(Val::is_callable) {
             if self.later.len() < 5000 {
-                self.later.push((f, vec![Val::unknown(from); 4]));
+                self.later.push((f, vec![Val::unknown(from | MADE_UP); 4]));
             }
         }
     }
@@ -595,9 +688,12 @@ impl Stage<'_> {
         if self.nest > MAX_NEST || self.over() {
             return Val::unknown(from);
         }
-        let plain = |a: &Val| matches!(a.v, V::Unknown | V::Null | V::Bool(_)) && a.from == 0;
+        let plain =
+            |a: &Val| matches!(a.v, V::Unknown | V::Null | V::Bool(_)) && a.from & ORIGIN == 0;
         let limit = match args.iter().all(plain) {
             _ if self.hurry() => 1,
+            // Every function gets its own turn, and each fork doubles the work.
+            all if self.both => 2 - usize::from(all),
             true if args.is_empty() => 300,
             true => 6,
             false => 20_000,
@@ -607,7 +703,11 @@ impl Stage<'_> {
         // A walk through a tree of things nobody knows has no end.
         let deeper = calls.open >= 2 && args.iter().any(|a| matches!(a.v, V::Unknown));
         if calls.times >= limit || deeper {
-            return calls.last.clone().unwrap_or(Val::unknown(from));
+            // Mostly it only hands them on.
+            let texts = args.iter().flat_map(Val::each);
+            texts.for_each(|a| drop_text(&a));
+            let last = calls.last.clone().unwrap_or(Val::unknown(from));
+            return last.and_from(TOO_MANY | SKIPPED);
         }
         calls.times += 1;
         calls.open += 1;
@@ -634,7 +734,9 @@ impl Stage<'_> {
             frame.locals.borrow_mut().insert(name.clone(), value);
         }
         self.nest += 1;
+        self.stack.push(key);
         self.block(&func.body, &mut frame);
+        self.stack.pop();
         self.nest -= 1;
         self.inside_built = built;
         (self.file, self.line) = place;
@@ -799,7 +901,7 @@ impl Stage<'_> {
             Do::If(condition, then, other) => {
                 let condition = self.eval(condition, f);
                 self.steps += weight(&condition);
-                return match condition.truth() {
+                return match self.truth(&condition) {
                     Some(true) => self.block(then, f),
                     Some(false) => self.block(other, f),
                     None => self.fork(&[(&[], then), (&[], other)], 0, f),
@@ -813,7 +915,10 @@ impl Stage<'_> {
                     let mut fits = Some(false);
                     for case in &arm.cases {
                         let same = match case {
-                            Some(e) => self.eval(e, f).same(&value),
+                            Some(e) => {
+                                let same = self.eval(e, f).same(&value);
+                                same.filter(|_| !self.both)
+                            }
                             // Only `_` alone or a name alone fits everything.
                             None => None,
                         };
@@ -844,7 +949,8 @@ impl Stage<'_> {
                 let mut rounds = 0;
                 let outer = std::mem::replace(&mut f.maybe_left, false);
                 loop {
-                    let truth = self.eval(condition, f).truth();
+                    let truth = self.eval(condition, f);
+                    let truth = self.truth(&truth);
                     if truth == Some(false)
                         || self.enough(&mut rounds, truth.is_none() || f.maybe_left)
                     {
@@ -866,7 +972,10 @@ impl Stage<'_> {
                 let list = self.eval(list, f);
                 let outer = std::mem::replace(&mut f.maybe_left, false);
                 let slot = Slot::Local(f.locals.clone(), name.clone());
-                let (items, sure) = self.items(&list);
+                let (mut items, mut sure) = self.items(&list);
+                if self.both && items.is_empty() {
+                    (items, sure) = (vec![Val::unknown(0)], false);
+                }
                 let mut rounds = 0;
                 for item in items {
                     if self.enough(&mut rounds, false) {
@@ -956,33 +1065,79 @@ impl Stage<'_> {
                 }
             }
             Is::Member(object, name) => {
-                let object = self.eval(object, f);
+                let object = self.holder(object, f);
                 self.member_set(&object, name, value);
             }
             Is::Index(object, key) => {
-                let object = self.eval(object, f);
+                let holder = self.eval(object, f);
                 let key = self.eval(key, f);
-                self.index_set(&object, &key, value);
+                // A text is changed by making a new one.
+                match self.text_with(&holder, &key, &value) {
+                    Some(new) => self.assign(object, new, f),
+                    None => self.index_set(&holder, &key, value),
+                }
             }
             _ => {}
         }
     }
 
     pub fn member_set(&mut self, object: &Val, name: &str, value: Val) {
+        if name == "secret" && !matches!(object.v, V::Any(_)) {
+            self.hides(object, &value);
+        }
         match &object.v {
             V::Object(o) => {
+                if self.accessed(o, name, Some(&value)).is_some() {
+                    return;
+                }
                 self.property_set(o, name, &value);
                 self.set_field(o, name, value);
             }
-            V::Script(d) => self.set_field(&d.shared.clone(), name, value),
+            V::Script(d) => {
+                if name == "source_code" {
+                    self.new_code(&d.shared, &value);
+                }
+                self.set_field(&d.shared.clone(), name, value);
+            }
             V::Dict(_) => self.index_set(object, &Val::text(name), value),
             V::Any(_) => {
                 for o in object.each() {
                     self.member_set(&o, name, value.clone());
                 }
             }
-            _ => self.call_later(&[value], object.from),
+            _ if name == "source_code" => _ = self.run_code(&value),
+            _ => {
+                if super::doors::SHOWN.contains(&name) {
+                    self.shows(&value);
+                }
+                self.call_later(&[value], object.from)
+            }
         }
+    }
+
+    /// `text[key] = value`. `None` if that isn't a text.
+    fn text_with(&mut self, text: &Val, key: &Val, value: &Val) -> Option<Val> {
+        let is_text = |v: &Val| matches!(v.v, V::Text(_));
+        if !text.each().iter().any(is_text) {
+            return None;
+        }
+        let from = text.all_from() | key.from | value.all_from();
+        let (V::Text(t), V::Int(at)) = (&text.v, &key.v) else {
+            return Some(Val::unknown(from | LOST));
+        };
+        let new = match &value.v {
+            V::Text(n) => n.chars().next(),
+            V::Int(n) => char::from_u32(*n as u32),
+            _ => None,
+        };
+        let mut all: Vec<char> = t.chars().collect();
+        self.room(all.len() * 4);
+        let at = if *at < 0 { all.len() as i64 + at } else { *at };
+        match (all.get_mut(at as usize), new) {
+            (Some(c), Some(new)) => *c = new,
+            _ => return Some(Val::unknown(from | LOST)),
+        }
+        Some(Val::text(&all.into_iter().collect::<String>()).and_from(from))
     }
 
     pub fn index_set(&mut self, object: &Val, key: &Val, value: Val) {
@@ -1093,6 +1248,17 @@ impl Stage<'_> {
         value
     }
 
+    /// What stands before a dot.
+    fn holder(&mut self, e: &Expr, f: &mut Frame) -> Val {
+        match &e.kind {
+            Is::Name(n) => {
+                self.steps += 1;
+                self.name(n, f)
+            }
+            _ => self.eval(e, f),
+        }
+    }
+
     fn all(&mut self, list: &[Expr], f: &mut Frame) -> Vec<Val> {
         list.iter().map(|e| self.eval(e, f)).collect()
     }
@@ -1105,7 +1271,15 @@ impl Stage<'_> {
             Is::Int(n) => Val::int(*n),
             Is::Float(n) => Val::new(V::Float(*n)),
             Is::Text(t) => Val::new(V::Text(t.clone())),
-            Is::Name(n) => self.name(n, f),
+            Is::Name(n) => {
+                let v = self.name(n, f);
+                // Not to call something of it, but to hand it on under another name.
+                if matches!(&v.v, V::Native(c) if matches!(&**c, "OS" | "ClassDB")) {
+                    self.at(e.line, f);
+                    self.ask(Kind::Hidden, String::new());
+                }
+                v
+            }
             Is::Array(items) => {
                 let items = self.all(items, f);
                 Val::array(items)
@@ -1141,7 +1315,7 @@ impl Stage<'_> {
             }
             Is::Binary("and", a, b) => {
                 let a = self.eval(a, f);
-                match a.truth() {
+                match self.truth(&a) {
                     Some(false) => Val::bool(false),
                     truth => {
                         let b = self.eval(b, f);
@@ -1155,7 +1329,7 @@ impl Stage<'_> {
             }
             Is::Binary("or", a, b) => {
                 let a = self.eval(a, f);
-                match a.truth() {
+                match self.truth(&a) {
                     Some(true) => Val::bool(true),
                     truth => {
                         let b = self.eval(b, f);
@@ -1174,7 +1348,8 @@ impl Stage<'_> {
             }
             Is::Either(parts) => {
                 let [then, condition, other] = &**parts;
-                match self.eval(condition, f).truth() {
+                let condition = self.eval(condition, f);
+                match self.truth(&condition) {
                     Some(true) => self.eval(then, f),
                     Some(false) => self.eval(other, f),
                     None => {
@@ -1184,7 +1359,7 @@ impl Stage<'_> {
                 }
             }
             Is::Member(object, name) => {
-                let object = self.eval(object, f);
+                let object = self.holder(object, f);
                 self.at(e.line, f);
                 self.steps += weight(&object);
                 self.member(&object, name)
@@ -1225,7 +1400,7 @@ impl Stage<'_> {
                     self.function(name, args, f)
                 }
                 Is::Member(object, name) => {
-                    let object = self.eval(object, f);
+                    let object = self.holder(object, f);
                     let args = self.all(args, f);
                     self.at(e.line, f);
                     self.method(&object, name, args)
@@ -1248,12 +1423,20 @@ impl Stage<'_> {
             let this = f.this.clone();
             return this.map_or(Val::unknown(0), |o| Val::new(V::Object(o)));
         }
-        if let Some(v) = f.this.as_ref().and_then(|o| o.get(name)) {
-            return v;
+        if let Some(this) = f.this.clone() {
+            if let Some(v) = self.accessed(&this, name, None) {
+                return v;
+            }
+            if let Some(v) = this.get(name) {
+                return v;
+            }
         }
         let mut def = Some(f.def.clone());
         while let Some(d) = def {
             if let Some(v) = self.of_class(&d, name) {
+                return v;
+            }
+            if let Some(v) = self.signal(&d, name) {
                 return v;
             }
             if d.funcs.contains_key(name) {
@@ -1285,6 +1468,48 @@ impl Stage<'_> {
             return self.member(&this, name);
         }
         Val::unknown(0)
+    }
+
+    /// Calls the function that a variable has for being read, or for being changed to `value`.
+    pub fn accessed(&mut self, this: &Rc<Object>, name: &str, value: Option<&Val>) -> Option<Val> {
+        let mut def = this.def.clone();
+        while let Some(d) = def {
+            let fits = |a: &&(Name, bool, Name)| *a.0 == *name && a.1 == value.is_none();
+            if let Some((_, _, func)) = d.class.accessors.iter().find(fits) {
+                let (func, owner) = find_func(&d, func)?;
+                // In there, the variable is only a variable.
+                let key = Rc::as_ptr(&func) as usize;
+                if self.inside.contains(&key) || self.inside.len() > 20 {
+                    return None;
+                }
+                self.inside.push(key);
+                let args = value.into_iter().cloned().collect();
+                let result = self.call(&func, &owner, Some(this.clone()), args, None);
+                self.inside.pop();
+                return Some(result);
+            }
+            def = d.base.clone();
+        }
+        None
+    }
+
+    /// A signal of the mod's own. All objects of its class share one here.
+    pub fn signal(&mut self, def: &Rc<Def>, name: &str) -> Option<Val> {
+        let mut def = Some(def.clone());
+        while let Some(d) = def {
+            if d.class.signals.iter().any(|s| **s == *name) {
+                let key = format!("~signal {name}");
+                if let Some(v) = d.shared.get(&key) {
+                    return Some(v);
+                }
+                let made = Val::new(V::Object(self.object(None, "Signal".into())));
+                // Not in the log, because it doesn't matter who asked for it first.
+                Slot::Field(d.shared.clone(), key.into()).put(Some(made.clone()));
+                return Some(made);
+            }
+            def = d.base.clone();
+        }
+        None
     }
 
     /// What a class itself holds, with the ones it builds on.
@@ -1376,17 +1601,42 @@ impl Stage<'_> {
     /// Something of the mod's, handed on in a way we can't follow, goes to the functions of
     /// that name.
     pub fn hand_on(&mut self, name: &str, args: &[Val]) {
-        if args.iter().all(|a| a.all_from() == 0) {
+        let dull = |a: &Val| {
+            matches!(
+                a.v,
+                V::Unknown | V::Null | V::Bool(_) | V::Int(_) | V::Float(_)
+            ) && a.from & ORIGIN == 0
+        };
+        if args.iter().all(dull) {
             return;
         }
         let known = self.by_func.get(name).cloned().unwrap_or_default();
-        if known.len() > 3 {
+        if known.is_empty() || known.len() > 3 {
             return;
         }
+        let everywhere = args.iter().any(|a| a.all_from() & ORIGIN != 0);
         for def in known {
-            let object = self.main_object(&def);
             if let Some((func, owner)) = find_func(&def, name) {
-                self.call(&func, &owner, Some(object), args.to_vec(), None);
+                // Most functions do nothing for which it matters what exactly they get.
+                let key = Rc::as_ptr(&func) as usize;
+                let mut args = args.to_vec();
+                if !everywhere {
+                    if !self.missing.contains(&key) {
+                        continue;
+                    }
+                    let times = self.handed.entry(key).or_default();
+                    *times += 1;
+                    if *times >= MAX_HANDED {
+                        args.iter().flat_map(Val::each).for_each(|a| drop_text(&a));
+                        if *times > MAX_HANDED {
+                            continue;
+                        }
+                        // Once more, for all that would still come.
+                        args.fill(Val::unknown(TOO_MANY));
+                    }
+                }
+                let object = self.main_object(&def);
+                self.call(&func, &owner, Some(object), args, None);
             }
         }
     }
