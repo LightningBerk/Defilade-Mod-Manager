@@ -17,6 +17,8 @@ Only versions that players could download are listed, newest first. The manager 
 - Fixed: after taking a mod out of the running game, the manager named sound channels of other mods as left behind.
 - Fixed: the check of a mod said "Has code that takes too long to check" about some ordinary mods with long lists in their code.
 - Fixed: now and then the manager missed a press on a button, because it redrew its window at that moment.
+- Fixed: when you ticked several mods quickly, one after the other, some ticks were lost.
+- Fixed: mods you chose to add were gone if Defilade turned out to be running. They now stay on offer until you close it.
 
 ## 0.6.1 (2026-12-27)
 
