@@ -47,7 +47,7 @@ The builds aren't signed with a paid certificate, so your system may warn you th
 - **Mac:** drag the app to Applications and try to open it. Then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
 - **Linux AppImage:** allow the file to run as a program in its properties, or use `chmod +x`.
 
-When a newer version is out, press **Update** at the bottom of the window. The `.deb` and the download from Nexus Mods have no such button: close the game and the manager, then install the newer version the same way. Your mods and settings stay either way.
+When a newer version is out, press **Update** at the bottom of the window. In the download from Nexus Mods, that button shows the steps and opens the page. The `.deb` has no such button: close the game and the manager, then install the newer version the same way. Your mods and settings stay either way.
 
 For a test build of the newest code, open the latest successful run on the [Actions page](https://github.com/NotInTheBand/Defilade-Mod-Manager/actions) while signed in to GitHub, and look under Artifacts.
 
@@ -182,6 +182,23 @@ With The Scenario Box installed, the **Scenarios** tab shows two lists. That mod
 
 A link to a mod's page comes from the player who opened the lobby, so check that it is the right mod.
 
+### Modded lobbies (experimental)
+
+This is new, and off until you turn it on under **Options** with **Allow Multiplayer Mods**. **It has only been tried outside the game and alone, never with other players.** Mods can behave oddly online or end a match early. Please [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) what goes wrong.
+
+It adds **Modded Multiplayer** to Defilade's main menu, from the next **Play** on:
+
+- **Find a lobby:** the list shows which mods each lobby has, and which of them you don't have. Before you join, you see what to get.
+- **Host one:** choose the game's modes, maps, seats and settings, with a password if you like. Friends without the manager can join by invitation.
+
+Many mods hold back when a match is online. In any lobby, also a normal one, everybody is asked whether the mods may be on. If all agree, those mods run in full, and one no keeps them off. Players without the manager are asked in the lobby's chat, and can agree to mods that only change the picture or run at the host. Mods that never look whether they're online run whatever people answer. A mod's author can keep it out with [`lobby_mods`](docs/mod-pages.md).
+
+Things to know:
+
+- **Everybody in a lobby with you can see** which mods you have on, their versions, and the versions of DefiladeSE and the manager.
+- **The manager has to be up to date.** Modded lobbies and the question about mods pause while a newer version is out, or if no check in the last hour got through. A message in the game says why. So leave the manager open, and **Look for updates by itself** on: while you play with this turned on, it looks for a newer version of itself about every 20 minutes. Defilade's own multiplayer isn't affected, and a match that runs is never interrupted.
+- **Everybody's manager has to be the same version, made from the same source.** The managers in a lobby compare that, and the lobby shows it under each name. It keeps honest copies together. It can't catch somebody who changes theirs so that it gives a wrong answer.
+
 ### Load order
 
 Mods load from the top of the list down. Drag a mod, or open it and use **Earlier** and **Later**, or type its new number. A mod always loads after the mods it needs. DefiladeSE takes the order from `priority` in each mod's `mod.json`, so that is what the manager changes. It keeps the mod's own value there as `dmm_own_priority`, and an update keeps the place you chose.
@@ -286,11 +303,11 @@ The manager learns which page a mod is from by the name of the file you add, so 
 
 DefiladeSE works the same way, and keeps your settings.
 
-The manager also looks for a newer version of itself. It never downloads or installs anything by itself.
+The manager also looks for a newer version of itself, and does so again during a game if you use [modded lobbies](#modded-lobbies-experimental). It never downloads or installs anything by itself.
 
 If you got it from GitHub with the Windows installer, the Mac disk image or the AppImage, an **Update** button shows up at the bottom of the window. Press it, and the manager downloads the same kind of file from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases), compares it with the checksum GitHub gives for it, installs it and opens again. Close Defilade first. The old version is kept until the new one has opened, and comes back if that fails. The checksum shows that you got the file from our page undamaged. The builds aren't signed yet, so it can't show more than that.
 
-Everyone else gets a link to the page with the new version. The download from GitHub asks both Nexus Mods and GitHub, and says which one has the newer version. The download from Nexus Mods only asks Nexus Mods.
+The download from Nexus Mods doesn't install anything itself, because the rules there don't allow it. Its **Update** button shows the steps, opens the page, and links to the version from GitHub. Everyone else gets a link to the page with the new version. The download from GitHub asks both Nexus Mods and GitHub, and says which one has the newer version. The download from Nexus Mods only asks Nexus Mods.
 
 To stop all of this, open **Options** and untick **Look for updates by itself**. **Check everything**, next to it, still looks when you ask. If a check fails, everything else keeps working.
 

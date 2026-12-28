@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # Asks players without the manager in the lobby's chat whether they consent to the mods, reads their answers
 # and confirms them. It knows neither the game nor Steam: `asking.gd` passes people, questions and lines in, sends
 # what `say` hands out, and calls `tick`. It runs on one PC of the lobby only, so the question comes once.

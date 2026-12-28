@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # The settings of a match: which game, which rules, tickets, teams, armies, bots, fog, army cap and
 # the waves of Defend. It knows no window. Everything it changes is one of the game's own words in
 # the lobby, and wherever the game has a function for a change, that function does it. So a player

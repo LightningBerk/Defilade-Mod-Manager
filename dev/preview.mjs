@@ -17,7 +17,7 @@ const FILES = {
   "/splash.html": ["../ui/splash.html", "text/html"],
   "/splash.css": ["../ui/splash.css", "text/css"],
   "/splash.js": ["../ui/splash.js", "text/javascript"],
-  // Only in development builds, see src-tauri/src/lobby.
+  // Added by the program itself, see src-tauri/src/lobby.
   "/lobby-back.js": ["../src-tauri/src/lobby/back.js", "text/javascript"],
   "/lobby-toggle.js": ["../src-tauri/src/lobby/toggle.js", "text/javascript"],
   "/lobby-way.js": ["../src-tauri/src/lobby/way.js", "text/javascript"],

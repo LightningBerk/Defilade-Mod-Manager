@@ -1,6 +1,4 @@
 extends Control
-# dmm-lobby-mods-not-for-release
-#
 # The page with the list of modded lobbies: search, filters, order, and beside the list what the chosen lobby plays and
 # which mods its host lists. What it shows and in which order is decided in browser_rules.gd, and
 # browser_search.gd asks Steam. All texts in a row come from strangers and only ever go into labels.
@@ -156,7 +154,9 @@ func foot() -> Array:
 	# After a failure the way on is to ask again, not to host for nobody.
 	return [
 		{"text": "Refresh", "press": _look_now.bind(true), "main": _trouble != "" and (r.is_empty() or _cut), "off": ""},
-		{"text": "Host a lobby", "press": func(): _hub.window.go("create"), "main": _shown.is_empty() and _trouble == "", "off": why},
+		{"text": "Host a lobby", "press": func(): _hub.window.go("create"), "main": _rows.is_empty() and _trouble == "", "off": why},
+		# Whoever sees nothing because of a filter or a typing mistake wants the list back.
+		{"text": "Show all", "press": _show_all, "main": _trouble == "", "off": ""} if _shown.is_empty() and not _rows.is_empty() else
 		{"text": "Joining ..." if _hub.line.joining() != 0 else "Join", "press": _join, "main": not r.is_empty() and not _cut, "off": why if why != "" else bar},
 	]
 
@@ -462,12 +462,12 @@ func _say_count() -> void:
 	elif _trouble != "" and not _rows.is_empty():
 		text = _trouble + " This list may be out of date."
 	elif not _rows.is_empty():
-		text = _many(_shown.size() - gone, "lobby", "lobbies") + (", %d hidden by your filters" % hidden if hidden > 0 else "")
+		text = ("Nothing with exactly these words. Similar: " if not _rules.guessed.is_empty() else "") + _many(_shown.size() - gone, "lobby", "lobbies") + (", %d hidden by your filters" % hidden if hidden > 0 else "")
 		if _search.is_cut:
 			text += ". There are more than Steam lists at once"
 	if _count.text != text:
 		_count.text = text
-	_all.visible = hidden > 0
+	_all.visible = hidden > 0 and not _shown.is_empty()   # with nothing to show it is at the foot
 
 
 func _say_empty() -> void:
@@ -482,6 +482,8 @@ func _say_empty() -> void:
 	elif not _rows.is_empty():
 		head = "No lobby fits your filters"
 		more = "%s hidden. Show all brings them back." % ("One is" if _rows.size() == 1 else "%d are" % _rows.size())
+		if _rules.typed.strip_edges() != "" and _mods.visible:
+			more += " Looking for a mod? \"Mod\" at the top lists those that are being used."
 	elif _trouble != "":
 		head = "The list can't be shown"
 		more = _trouble + (" The list comes back by itself." if _cut else "")

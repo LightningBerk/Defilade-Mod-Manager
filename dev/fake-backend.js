@@ -1,13 +1,13 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, unreadable (two mods the manager can't read, one of which may load), noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
-// badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
+// badupdate, justupdated, wentback (after an update of the manager), githubonly, bynexus (the download from Nexus Mods), apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
 // lobbychosen (chosen from the list of modded lobbies, and not in it yet),
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
-// tags (how mods are limited), agreed (the same in a development build with mods in agreed lobbies), scenarios, scenariosgame (running), addon (scenarios without The Scenario Box), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// tags (how mods are limited), agreed (the same with what an agreed lobby can lift), scenarios, scenariosgame (running), addon (scenarios without The Scenario Box), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, updating (by Steam), failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state") ?? "";
@@ -258,7 +258,7 @@ const commands = {
   start_over: () => { damaged = false; return ["presets.damaged.json"]; },
   check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
   mod_tags: () => {
-    // As in tags.rs. The state agreed adds what src-tauri/src/lobby/marks.rs says in development builds.
+    // As in tags.rs. The state agreed adds what src-tauri/src/lobby/marks.rs says.
     const adds = mods.filter((m) => m.addon).map((m) => ({ ...keyFrom(m), tags: [{ about: "addon", label: "Scenario Box addon", text: `Adds ${m.addon.scenarios} scenarios to The Scenario Box, which it needs. In the game, they are under Scenarios.`, more: null, sure: true, listed: true }] }));
     if (!["tags", "agreed"].includes(state)) return adds;
     const online = (label, text, more = null, sure = true, listed = true) => ({ about: "online", label, text, more: state === "agreed" ? more : null, sure, listed });
@@ -309,6 +309,7 @@ const commands = {
     if (state === "offline") return { newer: [], failed: ["nexus", "github"] };
     if (state === "many") return { newer: [], failed: [] };
     const nexus = { site: "nexus", version: "0.6.0" };
+    if (state === "bynexus") return { newer: [nexus], failed: [], by_hand: "windows" };
     if (state === "apart") return { newer: [{ site: "github", version: "0.10.0", can_install: true }, nexus], failed: [] };
     if (state === "githubonly") return { newer: [{ site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: ["nexus"] };
     return { newer: [nexus, { site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: [] };
@@ -629,6 +630,7 @@ const commands = {
   },
   multiplayer_mods: () => window.allowed ?? false,
   set_multiplayer_mods: ({ on }) => { window.allowed = on; },
+  can_keep_mods: () => true,
   private_mods: () => mods.filter((m) => m.enabled).map((m) => [m.id, m.name, false]),
   set_private_mod: () => {},
   lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, chosen: running && inLobby && state === "lobbychosen", alone: state === "lobbyalone", away: "", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {

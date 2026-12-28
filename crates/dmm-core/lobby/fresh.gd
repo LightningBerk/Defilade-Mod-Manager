@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # Whether the mod manager on this PC is known to be the newest one. It looks that up itself and leaves the answer in a
 # file here (`fresh.rs`). Without a good answer, Modded Multiplayer and the question about mods rest, and `rest_page.gd`
 # says why (the user's wish, December 2026). The game's own multiplayer has nothing to do with it.
@@ -11,7 +9,7 @@ const EVERY_MS := 500
 ## Seconds that a check counts. The manager repeats it about every 20 minutes while it is open.
 const COUNTS := 3600.0
 ## Seconds after the game's start, or after "Try again", in which no answer only means that it is on its way.
-const WAIT := 15.0
+const WAIT := 35.0
 const MOST_BYTES := 4096
 
 ## "ok", "old" (an update is out), "unsure" (the check got no answer), "off" (the player turned checks off), "changed"
@@ -84,7 +82,7 @@ func again() -> void:
 
 ## What the others in a lobby get to read. See `app_problem` in consent.gd.
 func mark() -> String:
-	return "%s %s %s" % [version, _print, state if state in ["ok", "old", "changed"] else "unsure"]
+	return "%s %s %s" % [version, _print, state if state in ["ok", "old", "changed", "checking"] else "unsure"]
 
 
 ## In a few words, for where a whole page would be too much. "" if nothing is wrong.

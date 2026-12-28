@@ -2,7 +2,7 @@ extends RefCounted
 # Tries the list of modded lobbies (lobby/modded/browser*.gd) with a Steam that answers when the try says so, which the
 # shared one doesn't. Whatever needs more than the list is tried elsewhere.
 
-const ALL := 62
+const ALL := 63
 
 var done := 0
 var _t: Node
@@ -416,7 +416,8 @@ func _page() -> void:
 	await _wait(3)
 	_check("a search without a result says so", "filters" in page._empty.get_node("Head").text)
 	await _shot("5-nothing-fits")
-	await _click(_middle(page._all))
+	_check("and Show all is what stands out then", page.foot()[2].text == "Show all" and page.foot()[2].main and not page.foot()[1].main and not page._all.visible)
+	page.foot()[2].press.call()
 	_check("Show all brings everything back", page._shown.size() == link.lobbies.size() - 1 and page._field.text == "")
 	await _wait(2)
 	page._choose(18)

@@ -1,6 +1,4 @@
-//! dmm-lobby-mods-not-for-release
-//!
-//! The window's part of `dmm_core::lobby`, only in development builds.
+//! The window's part of `dmm_core::lobby`.
 
 pub mod back;
 pub mod fresh;
@@ -29,6 +27,13 @@ pub fn multiplayer_mods(app: AppHandle) -> bool {
 #[tauri::command(async)]
 pub fn set_multiplayer_mods(app: AppHandle, on: bool) -> Result<()> {
     change_settings(&app, |s| s.multiplayer_mods = on)
+}
+
+/// Whether the player may keep mods to themselves. That is for people who build them. Whoever chose some
+/// in a test version still sees them, and can take that back.
+#[tauri::command(async)]
+pub fn can_keep_mods(app: AppHandle) -> bool {
+    env!("CARGO_PKG_VERSION").contains("-test") || !read_settings(&app).private_mods.is_empty()
 }
 
 /// Every mod that is on or that the player keeps to themselves: id, name, whether they do.

@@ -14,7 +14,7 @@ fn main() -> Result<(), String> {
         _ => {
             dmm_core::lobby::prepare(&game)?;
             // As if a check had just said that no newer manager is out.
-            dmm_core::fresh::pretend(&game, "0.0.1")?;
+            dmm_core::fresh::pretend(&game, env!("CARGO_PKG_VERSION"))?;
         }
     }
     Ok(())

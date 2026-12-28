@@ -1,6 +1,4 @@
 extends CanvasLayer
-# dmm-lobby-mods-not-for-release
-#
 # The frame around every page of Modded Multiplayer: title, page, a line for news, and the buttons at the foot.
 # A page and a panel are Controls with the functions in docs/modded-multiplayer.md. The window knows neither the game
 # nor Steam.
@@ -57,7 +55,7 @@ func _build() -> void:
 	all.add_theme_constant_override("separation", 14)
 	_root.add_child(all)
 	var both: VBoxContainer = _look.column(0)
-	both.add_child(_look.heading("Modded multiplayer", _look.ACCENT))
+	both.add_child(_look.heading("Modded multiplayer  ·  experimental", _look.ACCENT))
 	_title = _look.label("", 34, _look.INK, 740, 1)
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	both.add_child(_title)
@@ -204,6 +202,13 @@ func tell(text: String) -> void:
 	_news.text = _look.plain(text, 240)
 	_news.add_theme_color_override("font_color", _look.WARN)
 	_tell_until = Time.get_ticks_msec() + int(TELL_FOR * 1000) if text != "" else 0
+
+
+## A note that is no longer true. Another one that has come since stays.
+func take_back(text: String) -> void:
+	if _news != null and _tell_until != 0 and _news.text.ends_with(_look.plain(text, 240)):
+		tell("")
+		redraw_foot()
 
 
 ## The lobby or the list changed. The page hears of it once in the next frame.

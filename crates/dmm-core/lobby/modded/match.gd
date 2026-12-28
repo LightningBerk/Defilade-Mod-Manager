@@ -1,6 +1,4 @@
 extends Node
-# dmm-lobby-mods-not-for-release
-#
 # Modded Multiplayer, from START until everybody is back in the room. The game starts, joins and ends
 # the match by itself, exactly as from its own page. This only notices where it stands: our window
 # steps aside when the game's menu goes, and the room is there again when the menu comes back.
