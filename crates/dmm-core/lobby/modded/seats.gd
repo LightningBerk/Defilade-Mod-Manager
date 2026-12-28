@@ -249,6 +249,9 @@ func move(id: int, seat: String) -> String:
 	if from != "":
 		lb.seats[from] = there
 	lb.seats[seat] = id
+	# In Search and Destroy the game never seats anybody where a bot is, so it wouldn't take that one out.
+	if lb.hunt() and _has(lb, ["ai_seats"]) and lb.ai_seats().has(seat):
+		lb._put("ai", ",".join(Array(lb.ai_seats()).filter(func(s): return s != seat)))
 	for one in [id, there]:
 		if one != 0 and lb.members.has(one):
 			lb._honoured[one] = str(lb.members[one].get("want", ""))
