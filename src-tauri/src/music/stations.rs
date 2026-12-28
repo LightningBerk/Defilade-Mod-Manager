@@ -20,7 +20,7 @@ pub struct Stations {
     /// The station of each line, in the order of a match. Nothing for silence.
     auto: [String; 4],
     /// Null while the game is closed.
-    playing: Option<Playing>,
+    pub playing: Option<Playing>,
     parked: Parked,
 }
 
@@ -52,8 +52,9 @@ pub enum Do {
         text: String,
         name: String,
         dial: f64,
-        /// Songs that the player picked, by line of the text.
-        chosen: HashMap<usize, String>,
+        /// Songs that the player picked, by line of the text. The number comes as a text, because
+        /// serde can't read numbers as names inside of such an enum.
+        chosen: HashMap<String, String>,
     },
     Remove {
         station: String,
@@ -122,7 +123,11 @@ pub fn station_do(app: AppHandle, key: Key, what: Do) -> Result<Option<String>> 
             name,
             dial,
             chosen,
-        } => s.paste(&text, &name, dial, &chosen).map(Some),
+        } => {
+            let chosen = chosen.into_iter();
+            let chosen = chosen.filter_map(|(line, song)| Some((line.parse().ok()?, song)));
+            s.paste(&text, &name, dial, &chosen.collect()).map(Some)
+        }
         Do::Remove { station } => s.remove_list(&station).map(Some),
         Do::PutBack { kept } => s.put_back_list(&kept).map(|()| None),
         Do::Name { station, name } => step(&station, Step::Name(name)),
@@ -157,4 +162,18 @@ pub fn station_do(app: AppHandle, key: Key, what: Do) -> Result<Option<String>> 
 #[tauri::command(async)]
 pub fn station_paste(app: AppHandle, key: Key, text: String) -> Result<Pasted> {
     store(&game(&app)?, &key)?.look_at_text(&text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_what_the_window_sends() {
+        let what = r#"{"do":"paste","text":"","name":"","dial":0,"chosen":{"2":"ab"}}"#;
+        let Do::Paste { chosen, .. } = serde_json::from_str(what).unwrap() else {
+            panic!()
+        };
+        assert_eq!(chosen["2"], "ab");
+    }
 }

@@ -6,14 +6,18 @@ pub mod stations;
 use crate::game;
 use dmm_core::{game::Game, mods, order::Key, pages, Result};
 use dmm_music::{
-    store::{Added, Song, Store},
+    stations::Playing,
+    store::{Added, Song, Step, Store},
     take_in,
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc, Mutex};
+use std::sync::{
+    atomic::AtomicBool, atomic::AtomicUsize, atomic::Ordering, Arc, Mutex, MutexGuard,
+};
 use tauri::{ipc::Response, plugin::TauriPlugin, AppHandle, Emitter, Runtime, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 
 /// How deep and how many files a folder is looked through for songs.
 const DEEP: usize = 6;
@@ -26,10 +30,40 @@ pub struct Adding {
     turn: Mutex<()>,
 }
 
+impl Adding {
+    /// Waits for whatever is being added. `music_stop` sets what comes second.
+    fn begin(&self) -> (MutexGuard<'_, ()>, Arc<AtomicBool>) {
+        let turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        let stop = Arc::new(AtomicBool::new(false));
+        *self.stop.lock().unwrap_or_else(|e| e.into_inner()) = stop.clone();
+        (turn, stop)
+    }
+}
+
 pub fn page<R: Runtime>() -> TauriPlugin<R> {
     tauri::plugin::Builder::new("music")
-        .js_init_script(include_str!("music/page.js"))
+        .js_init_script(script())
         .build()
+}
+
+/// Everything of the page in one, because a plugin can bring one script. `page.js` says what is where.
+fn script() -> String {
+    let style = concat!(
+        include_str!("music/style.css"),
+        include_str!("music/stations.css")
+    );
+    let style = serde_json::to_string(style).expect("a text");
+    format!(
+        "window.radioStyle = {style};\n{}",
+        concat!(
+            include_str!("music/art.js"),
+            include_str!("music/page.js"),
+            include_str!("music/listen.js"),
+            include_str!("music/stations.js"),
+            include_str!("music/songs.js"),
+            include_str!("music/adding.js"),
+        )
+    )
 }
 
 /// The folder for the mod whose page this is. Only for one that asks for songs on its page.
@@ -58,24 +92,49 @@ pub fn store(game: &Game, key: &Key) -> Result<Store> {
 }
 
 #[derive(Serialize)]
-pub struct All {
+struct All {
     songs: Vec<Song>,
     removed: Vec<Song>,
     stations: stations::Stations,
 }
 
+#[derive(Serialize)]
+pub struct Seen {
+    /// Stands for everything in `all`.
+    mark: String,
+    /// Nothing if the window has it already.
+    all: Option<All>,
+    playing: Option<Playing>,
+}
+
+/// The window asks for this every second. `seen` is the mark of what it has.
 #[tauri::command(async)]
-pub fn music(app: AppHandle, adding: State<Adding>, key: Key, first: bool) -> Result<All> {
+pub fn music(
+    app: AppHandle,
+    adding: State<Adding>,
+    key: Key,
+    first: bool,
+    seen: String,
+) -> Result<Seen> {
     let store = store(&game(&app)?, &key)?;
     // Not while songs are being added: those would look like files that nobody knows.
     if let (true, Ok(_turn)) = (first, adding.turn.try_lock()) {
         store.mend()?;
         store.adopt(&Arc::default())?;
     }
-    Ok(All {
+    let mut all = All {
         songs: store.songs()?,
         removed: store.removed()?,
         stations: stations::read(&store)?,
+    };
+    let playing = all.stations.playing.take();
+    let text = serde_json::to_vec(&all).map_err(|e| e.to_string())?;
+    let mark = take_in::id_of(&text);
+    let is_new = mark != seen;
+    Ok(Seen {
+        mark,
+        all: is_new.then_some(all),
+        playing,
     })
 }
 
@@ -102,11 +161,71 @@ fn songs_in(path: &Path, deep: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Where added songs go besides the library.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct To {
+    /// A station that is there.
+    station: String,
+    /// Or a new one, made with the first song that comes in. Without a name it gets the one of the
+    /// folder that was added.
+    new: bool,
+    name: String,
+    dial: f64,
+}
+
 #[derive(Clone, Serialize)]
 struct Progress<'a> {
     done: usize,
     of: usize,
-    last: &'a Added,
+    /// What the files are called. Only the first time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    names: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last: Option<(usize, &'a Added)>,
+}
+
+#[derive(Serialize)]
+pub struct AllAdded {
+    files: Vec<Added>,
+    /// The station they went to.
+    station: String,
+    /// Why they went to none, although they should have.
+    problem: Option<String>,
+}
+
+/// Puts songs on a station as they come in, in the order of the files.
+struct Sorter {
+    to: To,
+    /// What came in, by its place. The outer one is empty as long as nobody knows.
+    came: Vec<Option<Option<String>>>,
+    next: usize,
+    problem: Option<String>,
+}
+
+impl Sorter {
+    fn hear(&mut self, store: &Store, i: usize, added: &Added) {
+        self.came[i] = Some(added.id.clone());
+        let known = self.came[self.next..].iter().map_while(Option::as_ref);
+        let ready: Vec<Option<String>> = known.cloned().collect();
+        self.next += ready.len();
+        self.put(store, ready.into_iter().flatten().collect());
+    }
+
+    fn put(&mut self, store: &Store, ids: Vec<String>) {
+        if ids.is_empty() || self.problem.is_some() {
+            return;
+        }
+        let done = if !self.to.station.is_empty() {
+            store.step(&self.to.station, &Step::Put(ids, None))
+        } else if self.to.new {
+            let new = store.new_list(&self.to.name, self.to.dial, &ids);
+            new.map(|id| self.to.station = id)
+        } else {
+            Ok(())
+        };
+        self.problem = done.err();
+    }
 }
 
 #[tauri::command(async)]
@@ -115,22 +234,96 @@ pub fn music_add(
     adding: State<Adding>,
     key: Key,
     paths: Vec<PathBuf>,
-) -> Result<Vec<Added>> {
+    mut to: To,
+) -> Result<AllAdded> {
     let store = store(&game(&app)?, &key)?;
-    let _turn = adding.turn.lock().unwrap_or_else(|e| e.into_inner());
-    let stop = Arc::new(AtomicBool::new(false));
-    *adding.stop.lock().unwrap_or_else(|e| e.into_inner()) = stop.clone();
+    let (_turn, stop) = adding.begin();
     let mut files = Vec::new();
     paths.iter().for_each(|p| songs_in(p, 0, &mut files));
     if files.is_empty() {
         return Err("There are no songs in there.".into());
     }
-    let done = std::sync::atomic::AtomicUsize::new(0);
+    let name_of = |p: &Path| {
+        p.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    if let ([folder], true) = (&paths[..], to.name.is_empty()) {
+        if folder.is_dir() {
+            to.name = take_in::one_line(&name_of(folder), 60);
+        }
+    }
+    if to.name.is_empty() {
+        to.name = "My songs".into();
+    }
     let of = files.len();
-    store.add(&files, &stop, &|last| {
+    let names = files.iter().map(|f| take_in::one_line(&name_of(f), 120));
+    let begin = Progress {
+        done: 0,
+        of,
+        names: Some(names.collect()),
+        last: None,
+    };
+    let _ = app.emit("music-added", begin);
+    let sorter = Mutex::new(Sorter {
+        to,
+        came: vec![None; of],
+        next: 0,
+        problem: None,
+    });
+    let done = AtomicUsize::new(0);
+    let files = store.add(&files, &stop, &|i, added| {
+        let mut sorter = sorter.lock().unwrap_or_else(|e| e.into_inner());
+        sorter.hear(&store, i, added);
         let done = done.fetch_add(1, Ordering::Relaxed) + 1;
-        let _ = app.emit("music-added", Progress { done, of, last });
+        let progress = Progress {
+            done,
+            of,
+            names: None,
+            last: Some((i, added)),
+        };
+        let _ = app.emit("music-added", progress);
+    })?;
+    let mut sorter = sorter.into_inner().unwrap_or_else(|e| e.into_inner());
+    // After Stop, some may have come in behind one that never did.
+    let rest = sorter.came.split_off(sorter.next);
+    sorter.put(&store, rest.into_iter().flatten().flatten().collect());
+    Ok(AllAdded {
+        files,
+        station: sorter.to.station,
+        problem: sorter.problem,
     })
+}
+
+/// Another file for a song whose own is lost or damaged. Gives back the song's id, which is a new
+/// one for a different file.
+#[tauri::command(async)]
+pub fn music_replace(
+    app: AppHandle,
+    adding: State<Adding>,
+    key: Key,
+    song: String,
+    path: PathBuf,
+) -> Result<String> {
+    let store = store(&game(&app)?, &key)?;
+    let (_turn, stop) = adding.begin();
+    store.replace(&song, &path, &stop)
+}
+
+/// Looks in there for songs that are lost or damaged. Gives back how many it found.
+#[tauri::command(async)]
+pub fn music_find(
+    app: AppHandle,
+    adding: State<Adding>,
+    key: Key,
+    paths: Vec<PathBuf>,
+) -> Result<usize> {
+    let store = store(&game(&app)?, &key)?;
+    let (_turn, stop) = adding.begin();
+    let mut files = Vec::new();
+    paths.iter().for_each(|p| songs_in(p, 0, &mut files));
+    store.find_lost(&files, &stop)
 }
 
 #[tauri::command]
@@ -168,7 +361,7 @@ pub enum Do {
         songs: Vec<String>,
     },
     PutBack {
-        song: String,
+        songs: Vec<String>,
     },
     EmptyRemoved,
     Retitle {
@@ -180,6 +373,11 @@ pub enum Do {
         song: String,
         on: bool,
     },
+    /// Whether it is made as loud as the others.
+    Even {
+        song: String,
+        on: bool,
+    },
 }
 
 #[tauri::command(async)]
@@ -187,7 +385,7 @@ pub fn music_do(app: AppHandle, key: Key, what: Do) -> Result<()> {
     let s = store(&game(&app)?, &key)?;
     match what {
         Do::Remove { songs } => s.remove(&songs)?,
-        Do::PutBack { song } => s.put_back(&song)?,
+        Do::PutBack { songs } => drop(s.put_back_all(&songs)?),
         Do::EmptyRemoved => s.empty_removed()?,
         Do::Retitle {
             song,
@@ -195,6 +393,7 @@ pub fn music_do(app: AppHandle, key: Key, what: Do) -> Result<()> {
             artist,
         } => s.retitle(&song, &title, &artist)?,
         Do::Skip { song, on } => s.set_skip(&song, on)?,
+        Do::Even { song, on } => s.set_even(&song, on)?,
     }
     Ok(())
 }
@@ -219,4 +418,13 @@ pub fn music_cover(app: AppHandle, key: Key, song: String) -> Result<Response> {
     bytes
         .map(Response::new)
         .ok_or_else(|| "It has no cover.".into())
+}
+
+/// Shows the file of a song in its folder.
+#[tauri::command(async)]
+pub fn music_show(app: AppHandle, key: Key, song: String) -> Result<()> {
+    let file = store(&game(&app)?, &key)?.file_of(&song, false);
+    let file = file.ok_or("The file of this song is gone.")?;
+    let shown = app.opener().reveal_item_in_dir(file);
+    shown.map_err(|e| e.to_string())
 }

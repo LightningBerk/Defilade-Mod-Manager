@@ -686,7 +686,7 @@ window.calls = [];
 // What a try can put into the downloads folder, and what the lobby says about files.
 Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], broken: [], failing: {}, closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; order = []; remains = []; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
-const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
+const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths, position) => f({ payload: { type, paths, position } }); } }) };
 let progress;
 const event = { listen: async (name, f) => { if (name === "update-progress") progress = f; } };
 window.__TAURI__ = { webview, event, core: { invoke: async (name, args = {}) => {

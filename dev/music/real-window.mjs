@@ -1,0 +1,77 @@
+// What the tries in the manager's real window stand on: a made-up PC with a made-up game, the window,
+// and hands for it. Linux, with webkit2gtk-driver, xvfb, openbox and ffmpeg.
+import { spawn, spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import { join, resolve } from "node:path";
+
+const program = resolve(process.argv[2]);
+const work = fs.mkdtempSync("/tmp/radio-stations-");
+const steam = join(work, "home/.local/share/Steam/steamapps");
+const game = join(steam, "common/Defilade");
+const user = join(steam, "compatdata/5246700/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Defilade");
+const mod = join(game, "mods/defilade_radio");
+const radioDir = join(user, "mod_music/defilade_radio");
+const put = (file, what) => fs.writeFileSync(file, typeof what === "string" ? what : JSON.stringify(what));
+const read = (file) => JSON.parse(fs.readFileSync(join(radioDir, file), "utf8"));
+
+for (const dir of [join(mod, "ambience"), user, join(work, "conf"), join(work, "songs")]) fs.mkdirSync(dir, { recursive: true });
+for (const file of ["Defilade.exe", "Defilade.pck", "libsentry.windows.release.x86_64.dll"]) put(join(game, file), "");
+put(join(mod, "mod.json"), { id: "defilade_radio", name: "Defilade - Radio", version: "0.1.0" });
+put(join(mod, "main.gd"), "extends Node\n");
+put(join(mod, "manager_page.json"), { format: 1, title: "Defilade - Radio", tabs: [{ title: "Music", parts: [{ type: "music" }] }] });
+put(join(work, "conf/settings.json"), { game_dir: game, check_updates: false });
+const noise = (file, title, pitch) => spawnSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", `sine=f=${pitch}:d=20`, "-metadata", `title=${title}`, "-metadata", "artist=Nobody", file]);
+
+const env = { ...process.env, HOME: join(work, "home"), DMM_CONFIG_DIR: join(work, "conf"), TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", DISPLAY: ":78" };
+const port = 4566;
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const started = [spawn("Xvfb", [":78", "-screen", "0", "1200x800x24"], { stdio: "ignore" })];
+await wait(600);
+started.push(spawn("openbox", [], { env, stdio: "ignore" }), spawn("WebKitWebDriver", [`--port=${port}`], { env, stdio: "ignore" }));
+await wait(700);
+
+let session = "", passed = 0, failed = 0;
+async function ask(path, body, method = body === undefined ? "GET" : "POST") {
+  const answer = await fetch(`http://127.0.0.1:${port}/session${session && `/${session}`}${path}`, { method, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+  const { value } = await answer.json();
+  if (value?.error) throw Error(value.message);
+  return value;
+}
+const run = (script, ...args) => ask("/execute/sync", { script, args });
+async function until(what, seconds = 6) {
+  for (const end = Date.now() + seconds * 1000; ; await wait(100)) {
+    const good = await Promise.resolve().then(what).catch(() => null);
+    if (good || Date.now() > end) return good;
+  }
+}
+const check = (name, good, more = "") => { good ? passed++ : failed++; console.log(`${good ? "ok      " : "FAILED  "}${name}${more === "" ? "" : `  [${more}]`}`); };
+const says = (text) => until(() => run("return document.getElementById('radio').innerText.includes(arguments[0])", text));
+const press = async (what) => {
+  const node = await until(() => run("return document.querySelector(arguments[0])?.checkVisibility() ? document.querySelector(arguments[0]) : null", what), 4);
+  if (!node) return check(`there is ${what}`, false);
+  await ask(`/element/${Object.values(node)[0]}/click`, {});
+  await wait(150);
+};
+const typed = (text) => ask("/actions", { actions: [{ type: "key", id: "keys", actions: [...text].flatMap((value) => [{ type: "keyDown", value }, { type: "keyUp", value }]) }] });
+const middle = (what) => run("const n=document.querySelector(arguments[0]);n.scrollIntoView({block:'nearest'});const b=n.getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2].map(Math.round)", what);
+async function drag([x, y], [toX, toY]) {
+  const move = (a, b) => ({ type: "pointerMove", duration: 60, x: a, y: b });
+  await ask("/actions", { actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: [move(x, y), { type: "pointerDown", button: 0 }, move(x + 9, y), move(toX, toY), move(toX, toY), { type: "pointerUp", button: 0 }] }] });
+  await wait(250);
+}
+const picture = async (name) => fs.writeFileSync(join(work, `${name}.png`), Buffer.from(await ask("/screenshot"), "base64"));
+
+async function openWindow() {
+  session = (await until(() => ask("", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: program } } } }), 15)).sessionId;
+  await until(() => run("return document.getElementById('tab-pages')?.checkVisibility()"), 10);
+  await run("document.getElementById('tab-pages').click()");
+}
+/** Closes everything and says how it went. */
+async function finish() {
+  if (session) await ask("", undefined, "DELETE").catch(() => {});
+  started.reverse().forEach((s) => s.kill());
+  console.log(`${passed} passed, ${failed} failed. Pictures: ${work}`);
+  process.exit(failed ? 1 : 0);
+}
+
+export { work, game, user, mod, radioDir, put, read, noise, wait, ask, run, until, check, says, press, typed, middle, drag, picture, openWindow, finish };

@@ -217,12 +217,12 @@ impl Store {
         is_file(&path).then_some(path)
     }
 
-    /// Adds files, several at a time. `tell` hears of each one as it is done.
+    /// Adds files, several at a time. `tell` hears of each one as it is done, with its place in `files`.
     pub fn add(
         &self,
         files: &[PathBuf],
         stop: &Arc<AtomicBool>,
-        tell: &(dyn Fn(&Added) + Sync),
+        tell: &(dyn Fn(usize, &Added) + Sync),
     ) -> Result<Vec<Added>> {
         self.library()?; // Not one song is copied if it couldn't be noted.
         fs::create_dir_all(self.dir.join("songs")).map_err(said)?;
@@ -262,7 +262,7 @@ impl Store {
                         why: Some(why),
                     },
                 };
-                tell(&added);
+                tell(i, &added);
                 out.push((i, added));
             }
         });
@@ -714,11 +714,19 @@ impl Store {
     }
 
     /// The mod's own, then the player's. One that can't be read is left out here and left alone.
+    /// Songs that were removed keep their place in the file for when they come back, but don't show.
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
         let theirs = read_json(&self.own.join(LIBRARY))
             .ok()
             .flatten()
             .unwrap_or_default();
+        let own_songs = self.library().ok();
+        let known: Option<HashSet<&str>> = own_songs.as_ref().map(|own| {
+            let all = entries(own, "songs")
+                .iter()
+                .chain(entries(&theirs, "songs"));
+            all.filter_map(|s| s["id"].as_str()).collect()
+        });
         let theirs = theirs.get("playlist").and_then(Value::as_object);
         let mut out: Vec<_> = theirs.and_then(|p| playlist(p, None)).into_iter().collect();
         let mut own = Vec::new();
@@ -744,6 +752,11 @@ impl Store {
         let mut taken: HashSet<i64> = TAKEN.into();
         for list in &mut own {
             list.dial = free_dial(list.dial, &mut taken);
+            if let Some(known) = &known {
+                let wanted = &list.wanted;
+                let shows = |id: &str| known.contains(id) || wanted.iter().any(|w| w.id == id);
+                list.songs.retain(|id| shows(id));
+            }
         }
         out.append(&mut own);
         Ok(out)
@@ -770,7 +783,12 @@ impl Store {
         let place = all.iter().map(|p| p.place).fold(0.0, f64::max) + 1.0;
         let mut taken: HashSet<i64> = TAKEN.into();
         taken.extend(all.iter().map(|p| halves(p.dial)));
-        let dial = free_dial(dial, &mut taken);
+        let wish = if DIAL.contains(&halves(dial)) {
+            dial
+        } else {
+            roomiest(&taken)
+        };
+        let dial = free_dial(wish, &mut taken);
         // Time and a counter are enough: only this PC makes ids for this folder.
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let seed = SystemTime::now()
@@ -967,17 +985,17 @@ fn songs_in(json: &Map<String, Value>, dir: &Path, of_the_mod: bool) -> Vec<Song
             shape: text("shape", 200),
             cover: s["cover"] == true,
             skip: false,
+            moment: if of_the_mod {
+                text("moment", 8)
+            } else {
+                String::new()
+            },
             damaged: s["damaged"] == true,
             added: number("added").max(0.0) as u64,
             even: s["even"] != false,
             measured: match s["even"] == false {
                 true => number("measured").clamp(-24.0, 12.0),
                 false => number("gain").clamp(-24.0, 12.0),
-            },
-            moment: if of_the_mod {
-                text("moment", 8)
-            } else {
-                String::new()
             },
             id,
             file,
@@ -1060,6 +1078,18 @@ pub(crate) fn free_dial(wanted: f64, taken: &mut HashSet<i64>) -> f64 {
     let dial = up.into_iter().find(|d| !taken.contains(d)).unwrap_or(first);
     taken.insert(dial);
     dial as f64 / 2.0
+}
+
+/// The middle of the widest gap in the part of the dial that a new page shows, so that a new
+/// station is found with a short turn and its name has room.
+fn roomiest(taken: &HashSet<i64>) -> f64 {
+    let (from, to) = (86, 128);
+    let mut marks: Vec<i64> = (from..=to)
+        .filter(|d| [from, to].contains(d) || taken.contains(d))
+        .collect();
+    marks.dedup();
+    let widest = marks.windows(2).rev().max_by_key(|w| w[1] - w[0]);
+    widest.map_or(0.0, |w| ((w[0] + w[1]) / 2) as f64 / 2.0)
 }
 
 pub(crate) fn is_id(id: &str) -> bool {
