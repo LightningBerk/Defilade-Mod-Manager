@@ -80,7 +80,8 @@ document.addEventListener("DOMContentLoaded", () => {
   /** The small menu below a button "Add songs". */
   radio.askToAdd = (at, to = null) => {
     if (!choice.hidden) return closeChoice();
-    const item = (id, sign, name, press) => button(id, "", () => (closeChoice(), press()), icon(sign), name);
+    const back = () => (at.isConnected ? at : document.querySelector(`[data-focus="${CSS.escape(at.dataset.focus)}"]`))?.focus(); // It may have been drawn anew.
+    const item = (id, sign, name, press) => button(id, "", () => (closeChoice(), back(), press()), icon(sign), name);
     choice.replaceChildren(item("radio files", "note", "Choose songs", () => radio.add(null, to)), item("radio folder", "folder", "Choose a folder", () => radio.addFolder(to)),
       el("p", "muted", "Or drop them on this page: .mp3, .ogg, .wav, .flac, .m4a or .aiff. Not from Spotify or YouTube. Songs are copied, and your own files stay where they are."));
     choice.hidden = false;
@@ -93,7 +94,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
       closeChoice();
-      at.focus();
+      back();
     };
   };
   document.addEventListener("pointerdown", (e) => !choice.contains(e.target) && !e.target.closest('[data-focus="radio add"]') && closeChoice());

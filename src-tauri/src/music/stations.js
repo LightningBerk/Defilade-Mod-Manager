@@ -138,14 +138,15 @@ document.addEventListener("DOMContentLoaded", () => {
     box.setAttribute("aria-label", "The dial with your stations");
 
     const put = (node, x) => ((node.style.left = `${x}px`), scale.append(node), node);
+    let laid = 0;
     const lay = () => {
-      const width = scale.clientWidth;
+      const width = (laid = scale.clientWidth);
       if (!width) return;
       const x = (dial) => 8 + ((dial - low) / (high - low)) * (width - 16);
       const step = x(low + 1) - x(low);
       const focused = scale.contains(document.activeElement) ? document.activeElement.dataset.focus : "";
       scale.replaceChildren(el("div", "dial-line"));
-      const numbers = step >= 18 ? 2 : 5;
+      const numbers = step >= 18 ? 2 : step >= 5 ? 5 : 10;
       for (let d = Math.ceil(low * 2) / 2; d <= high; d += 0.5) {
         if (d % 1 && step < 12) continue;
         put(el("i", d % 1 ? "tick half" : "tick"), x(d));
@@ -202,8 +203,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       if (focused) scale.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus();
     };
-    // Also the first time, as soon as it is on the page.
-    new ResizeObserver(lay).observe(scale);
+    // Not once more in the same width, or somebody presses on what has just been replaced.
+    new ResizeObserver(() => scale.clientWidth !== laid && lay()).observe(scale);
     box.lay = lay;
     return box;
   }
@@ -213,7 +214,7 @@ document.addEventListener("DOMContentLoaded", () => {
     pen.font = `${bold ? 600 : 400} 13px ${getComputedStyle(document.body).fontFamily}`;
     return pen.measureText(text).width;
   }
-  const layDial = () => document.querySelector(".station-dial")?.lay();
+  const layDial = (radio.layDial = () => document.querySelector(".station-dial")?.lay());
 
   // Holding something. Nothing is drawn anew meanwhile, and the window hears the mouse everywhere.
   function hold(start, what, moved, done) {
@@ -334,6 +335,8 @@ document.addEventListener("DOMContentLoaded", () => {
     return node;
   }
   const linesWith = (id) => (radio.autoIsOff() ? [] : LINES.filter((_, i) => known().auto[i] === id));
+  // For a button that shows only its sign where there is little room.
+  const named = (node, name) => (node.setAttribute("aria-label", name), (node.title ||= name), node);
   const alert = (kind, ...inside) => el("div", `alert ${kind}`, icon(kind === "info" ? "info" : "warn"), el("span", "", ...inside));
 
   // A field whose text is kept in `here`, because it is drawn anew while somebody types.
@@ -487,8 +490,16 @@ document.addEventListener("DOMContentLoaded", () => {
     more.setAttribute("aria-label", "More");
     more.title = "More";
     more.setAttribute("aria-expanded", here.menu === "more");
+    const menuPart = el("span", "station-more", more, here.menu === "more" && moreMenu(station));
+    menuPart.onkeydown = (e) => { // Also while the button itself still has the focus.
+      if (e.key !== "Escape" || !here.menu) return;
+      e.stopPropagation();
+      here.menu = "";
+      more.focus();
+      redraw();
+    };
     const shuffle = press("shuffle", station.shuffle ? "on" : "", () => tell({ do: "shuffle", station: station.id, on: !station.shuffle }), icon("music-shuffle"), el("span", "", "Shuffle"));
-    shuffle.setAttribute("aria-pressed", station.shuffle);
+    named(shuffle, "Shuffle").setAttribute("aria-pressed", station.shuffle);
     shuffle.title = station.shuffle ? "Shuffle is on" : "Shuffle";
     return [
       small("to all", "music-left", "All stations", () => openStation("")),
@@ -500,8 +511,8 @@ document.addEventListener("DOMContentLoaded", () => {
       mine && press("songs to add", "station-small-only", () => ((here.adding = !here.adding), redraw()), icon(here.adding ? "close" : "add"), here.adding ? "Done" : "Add songs"),
       tuneButton(station.id, press("tune", "", () => tuneTo(station.id), icon("music-radio"), el("span", "", "Tune in"))),
       mine && shuffle,
-      mine && press("share", "", () => share(station), icon("music-share"), el("span", "", "Share")),
-      mine ? el("span", "station-more", more, here.menu === "more" && moreMenu(station)) : !station.from && press("copy", "", () => copy(station), icon("copy"), "Copy as your own"),
+      mine && named(press("share", "", () => share(station), icon("music-share"), el("span", "", "Share")), "Share"),
+      mine ? menuPart : !station.from && press("copy", "", () => copy(station), icon("copy"), "Copy as your own"),
     ];
   }
 
@@ -541,7 +552,6 @@ document.addEventListener("DOMContentLoaded", () => {
       item("copy", "copy", "Make a copy", () => copy(station)),
       item("folder here", "folder", "Add a folder of songs", () => radio.addFolder({ station: station.id })),
       item("remove", "bin", "Take it off the dial", () => remove(station)));
-    menu.onkeydown = (e) => e.key === "Escape" && (e.stopPropagation(), (here.menu = ""), redraw());
     return menu;
   }
   // A click anywhere else closes it.
