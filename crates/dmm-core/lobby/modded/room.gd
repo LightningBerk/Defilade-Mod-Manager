@@ -143,13 +143,13 @@ func foot() -> Array:
 		return [leave, {"text": "Join", "press": _knock, "main": true, "off": ""}]
 	var invite := {"text": "Invite friends", "press": _line.invite, "main": false, "off": ""}
 	if _line.joinable():
-		return [leave, invite, {"text": "Join the match", "press": _hub.matches.go_in, "main": true, "off": ""}]
+		return [leave, invite, {"text": "Join the match", "press": _hub.matches.go_in, "main": true, "off": "", "careful": true}]
 	if _line.phase() != "open":
 		return [leave, invite, {"text": "Join the match", "press": func(): pass, "main": true, "off": _match_words()}]
 	if _line.i_am_owner():
 		var alone := _has_nobody()
 		invite.main = alone      # a match against nobody can be started, but isn't what somebody new is here for
-		var start := {"text": "Start", "press": _start, "main": not alone, "off": _why_not_start()}
+		var start := {"text": "Start", "press": _start, "main": not alone, "off": _why_not_start(), "careful": true}
 		return [leave, start, invite] if alone else [leave, invite, start]
 	var ready := _am_ready()
 	return [leave, invite, {"text": "Cancel ready" if ready else "Ready", "press": _set_ready.bind(not ready), "main": not ready, "off": ""}]
@@ -1195,7 +1195,9 @@ func _empty_side() -> String:
 ## What somebody does who has just opened a lobby.
 func _what_alone() -> String:
 	var more := " or add bots" if _can_ai() else ""
-	if not _line.is_public():
+	if _line.is_public() == null:
+		return "Nobody else is here any more. Invite friends%s." % more
+	if _line.is_public() == false:
 		return "Nobody else is here yet. Only friends find this lobby. Invite them%s." % more
 	return "Nobody else is here yet. Others find this lobby in the list%s. Invite friends%s." % [", but need its password" if _line.locked() else "", more]
 
