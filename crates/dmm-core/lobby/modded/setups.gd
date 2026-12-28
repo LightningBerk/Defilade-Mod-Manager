@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # The player's saved set-ups, the one of their last match, and what they last wrote when opening a lobby. They are in one
 # file of our own on this PC. A set-up is a few of a lobby's texts (rules.gd says which) and never holds a password or
 # anything about people. Nothing in the file is trusted: a mod can write there, and it can be damaged.

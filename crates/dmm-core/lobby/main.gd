@@ -1,9 +1,6 @@
 extends Node
 
-# dmm-lobby-mods-not-for-release
-#
-# Put here by a DEVELOPMENT build of Defilade Mod Management while "Allow Multiplayer Mods" is on.
-# It is in no release: .github/no-lobby-mods.py stops a build that holds the line above.
+# Put here by Defilade Mod Management while "Allow Multiplayer Mods" is on. Experimental.
 #
 # Many mods ask DefiladeSE whether the match is online, and then hold themselves back. In a match
 # where every player agreed, each of those mods gets the answer "no" from here,

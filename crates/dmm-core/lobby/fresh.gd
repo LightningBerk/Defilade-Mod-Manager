@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # Whether the mod manager on this PC is known to be the newest one. It looks that up itself and leaves the answer in a
 # file here (`fresh.rs`). Without a good answer, Modded Multiplayer and the question about mods rest, and `rest_page.gd`
 # says why (the user's wish, December 2026). The game's own multiplayer has nothing to do with it.

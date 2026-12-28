@@ -1,8 +1,5 @@
-//! dmm-lobby-mods-not-for-release
-//!
-//! Lets mods that hold themselves back online run in a match where everybody agreed. Only in
-//! development builds: the feature `lobby-mods` is off by default, and the build stops if a
-//! program for players contains it.
+//! Lets mods that hold themselves back online run in a match where everybody agreed. Experimental, and
+//! off until the player turns it on.
 //!
 //! Play puts a small helper mod in place. It answers each mod's own question whether the match
 //! is online (see `lobby/main.gd`). No file of a mod changes, and the guard takes the helper out
@@ -119,7 +116,7 @@ pub(crate) fn folder(game: &Game) -> Option<PathBuf> {
 fn manifest() -> Value {
     json!({
         "id": FOLDER,
-        "name": "Mods in agreed lobbies (development)",
+        "name": "Mods in agreed lobbies",
         "version": "1",
         "author": "Defilade Mod Management",
         "description": "Lets mods run in a match where every player agreed. Only here while you play.",

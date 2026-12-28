@@ -1,6 +1,4 @@
 extends SceneTree
-# dmm-lobby-mods-not-for-release
-#
 # Tries crates/dmm-core/lobby/modded/match.gd with several made-up PCs in one lobby: every way a match
 # starts, ends and is left, and random evenings. After each step our window has to be where the player
 # expects it, and after each evening the game has to be as it was without us.

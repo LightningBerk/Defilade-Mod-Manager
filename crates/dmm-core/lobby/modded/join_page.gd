@@ -1,6 +1,4 @@
 extends Control
-# dmm-lobby-mods-not-for-release
-#
 # The page between the list and a lobby, for a lobby whose mods differ from the ones here. It says
 # what is different and what comes of it, hands the lobby's mods to the manager if the player wants
 # that, and ticks off what has arrived. JOIN is always there: this only advises, and

@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # "May these mods be on in this lobby's matches?" Who has to answer, what they answered, and whether it still
 # counts. It knows neither Steam nor the game nor a window: `line` (lobby_line.gd) reads and writes
 # the short texts that each player has in the lobby. Strangers write those, so all of them are

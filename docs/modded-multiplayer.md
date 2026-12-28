@@ -1,6 +1,6 @@
 # Modded Multiplayer
 
-**In development and in no release** (`lobby-mods`). A menu of its own beside MULTIPLAYER in Defilade's main menu: a list of lobbies that says which mods each one runs, and a lobby page for the game's normal modes. It isn't The Scenario Box's list of lobbies. Tried outside the game only (December 2026).
+**Experimental, from 0.6.2 on** (feature `lobby-mods`), and off until the player turns it on. A menu of its own beside MULTIPLAYER in Defilade's main menu: a list of lobbies that says which mods each one runs, and a lobby page for the game's normal modes. It isn't The Scenario Box's list of lobbies. Tried outside the game only, never with real Steam or a second player (December 2026).
 
 ## The idea
 

@@ -1,6 +1,4 @@
 extends CanvasLayer
-# dmm-lobby-mods-not-for-release
-#
 # The pop-up that asks, and the small button that opens it again. It decides nothing: `consent`
 # says what there is to show, and `answered` says what the player pressed. Everything that comes
 # from others goes into plain labels, never into a RichTextLabel, whose tags can load files.

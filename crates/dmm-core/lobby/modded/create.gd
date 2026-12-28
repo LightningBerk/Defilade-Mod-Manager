@@ -1,6 +1,4 @@
 extends HBoxContainer
-# dmm-lobby-mods-not-for-release
-#
 # Page: opens a lobby. It only asks what has to be known before others can see it: a name, who can come in, and with which
 # set-up it begins. Everything can still be changed in the room.
 

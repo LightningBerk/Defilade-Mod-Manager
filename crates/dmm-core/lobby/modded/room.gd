@@ -1,6 +1,4 @@
 extends VBoxContainer
-# dmm-lobby-mods-not-for-release
-#
 # The page `room`: who is in our lobby and where they sit, chat, Ready and Start, and beside them the
 # panels for match, map and mods. It decides nothing about a match. Everything goes through line.gd,
 # seats.gd and settings.gd, and what others wrote goes into plain labels, cut.

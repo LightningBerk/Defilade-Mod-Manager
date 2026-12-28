@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # What the list of modded lobbies holds: it cleans what strangers wrote, filters, sorts and keeps the
 # player's choices. It knows neither Steam nor the game nor a window, so it can be tried alone.
 #

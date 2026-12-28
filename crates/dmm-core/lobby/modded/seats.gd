@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # Who sits where in our lobby: the sides with their armies and places, the players' colours, and moving
 # somebody. All of it is the game's own data, so people without the manager see the same. The room asks
 # here and never the game itself. AI players are in settings.gd, because each kind of game has its own.

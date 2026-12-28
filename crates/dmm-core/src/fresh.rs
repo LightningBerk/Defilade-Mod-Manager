@@ -1,5 +1,3 @@
-//! dmm-lobby-mods-not-for-release
-//!
 //! Whether this is the newest manager, for the helper in the game. Mods in agreed lobbies and Modded
 //! Multiplayer rest without a check from the last hour that says so (the user's wish, December 2026):
 //! what decides about everybody's mods should be the same and the newest at all of them. So here

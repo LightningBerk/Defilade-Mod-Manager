@@ -1,6 +1,4 @@
 extends Node
-# dmm-lobby-mods-not-for-release
-#
 # Modded Multiplayer: puts its button into the game's main menu, swaps that menu for our window and back, and holds the
 # parts together. `main.gd` adds it. docs/modded-multiplayer.md says which file does what.
 #

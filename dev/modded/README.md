@@ -1,6 +1,6 @@
 # Modded Multiplayer without the game
 
-Our real scripts (`crates/dmm-core/lobby/modded/`) on a made-up game and a made-up Steam. For people who work on it; only in builds with `lobby-mods`.
+Our real scripts (`crates/dmm-core/lobby/modded/`) on a made-up game and a made-up Steam. For people who work on it.
 It needs Godot 4.7.1 (the editor's program), and `xvfb-run` where there is no screen.
 
 ```

@@ -1,6 +1,4 @@
 extends Control
-# dmm-lobby-mods-not-for-release
-#
 # The page with the list of modded lobbies: search, filters, order, and beside the list what the chosen lobby plays and
 # which mods its host lists. What it shows and in which order is decided in browser_rules.gd, and
 # browser_search.gd asks Steam. All texts in a row come from strangers and only ever go into labels.
