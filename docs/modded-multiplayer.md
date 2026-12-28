@@ -20,7 +20,7 @@ The code is in `crates/dmm-core/lobby/modded/`. In the game's mods folder the fi
 | `hub.gd` | Holds the parts together, puts the button into the menu, opens and closes the window |
 | `line.gd` | The game's lobby: open, join, leave, people, chat, START |
 | `window.gd`, `look.gd` | The frame around every page, and what pages are made of |
-| `browser*.gd` | The list: asking Steam, sorting and filtering, the page |
+| `browser*.gd` | The list: asking Steam, sorting and filtering, the page, and the list of mods or games to choose from |
 | `told.gd`, `mods_view.gd` | What a lobby says about its mods, and how that list looks |
 | `create.gd`, `rules.gd`, `settings.gd`, `setups.gd` | Opening a lobby, the match settings, saved set-ups |
 | `maps.gd`, `maps_book.gd` | The map |
@@ -42,6 +42,14 @@ Only its owner can write these. All of it can come from a stranger, so it is cle
 | `mm_mods`, `mm_n`, `mm_se` | The owner's mods, how many, and the version of DefiladeSE (`told.gd`) |
 
 Mods that a player keeps to themselves are never in it, so no text may say that it names all mods. It doesn't say where the host is either. Joining is no yes to anything: the question about mods comes in the lobby (`lobby-consent.md`).
+
+## The list
+
+- With more lobbies than Steam gives for one question (100), it asks once more, only for those that can be joined. One after the other, through the game's own queue, and never while the player is joining.
+- Lobbies with a Steam friend in them stand first, also those that are only for friends. Who that is comes from the player's own Steam (`getFriendGamePlayed`), never from a lobby, and nothing about it goes anywhere. Tried with a made-up Steam only.
+- The numbers beside mods and games count what the other filters leave, so no choice there leads to an empty list.
+- A line names those mods first that were searched for, then those that are missing here.
+- Joining ends after 20 seconds without an answer, or with Back. If Steam lets the player in later, the game leaves again by itself.
 
 ## Pages and panels
 
