@@ -15,7 +15,7 @@ const NARROW := 420.0                 # below this a row has two lines, or no na
 const TODO := ["missing", "other", "off"]
 # What stands above the mods of each state, in this order.
 const TITLES := {
-	"missing": "To get", "other": "Other version", "off": "To turn on", "same": "You have these", "free": "Nothing to get",
+	"missing": "To get", "other": "Other version", "off": "To turn on", "same": "You have these", "free": "You don't need these",
 	"extra": "Only on your PC",
 }
 const NEEDED := "You would need these too"
@@ -192,7 +192,8 @@ static func facts(row: Dictionary, kind: String) -> Array:
 	var out := [kind + "."] if STATES.has(row.state) else []   # the row itself says it otherwise
 	match row.state:
 		"missing":
-			out.append("You don't have this mod. You can join all the same, but it may stay off then.")
+			out.append(["You don't have this mod. You can join all the same, and the others run it whatever you have.", "You don't have this mod. You can join all the same, but it stays off for everyone then.",
+				"You don't have this mod. You can join all the same. It may stay off then, or run only for the others."][clampi(int(m.asks), 0, 2)])
 		"off":
 			out.append("It's on your PC with the same files, only turned off %s." % ("in the F9 menu" if have.get("in_menu") == true else "in Defilade Mod Management"))
 		"other":

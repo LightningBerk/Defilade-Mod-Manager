@@ -34,6 +34,7 @@ the game: it shows that our side is right, not how the game reacts. A script wit
 | `two` | Two copies in two programs, one of them killed in between |
 | `unmodded` | Friends without the manager, also as the lobby's owner |
 | `newcomer` | Somebody who only presses the button that stands out |
+| `first_look` | What somebody new could press by mistake (double click, Enter once more), what tells them where they are, larger text in small windows |
 | `keys` | Every page without a mouse |
 | `speed` | What our scripts cost in a frame |
 
