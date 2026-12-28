@@ -44,7 +44,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // What a mission plays isn't on the dial. The radio comes back to its place afterwards.
   const heard = (playing) => Boolean(playing && !playing.mission);
-  const known = () => radio.now.all?.stations ?? { all: [], removed: [], kept: [], auto: [], playing: null, parked: null };
+  const known = () => radio.now.all?.stations ?? { all: [], removed: [], kept: [], off: [], auto: [], playing: null, parked: null };
   const byDial = () => [...known().all].sort((a, b) => a.dial - b.dial);
   const opened = () => known().all.find((s) => s.id === radio.now.station);
   const songsOf = (station) => station.songs.map(radio.songOf).filter(Boolean);
@@ -389,6 +389,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (lost) out.push(el("p", "alert", icon("warn"), el("span", "", `${count(lost, "song")} can't play.`), button("radio lost songs", "link", () => radio.go("songs"), "See All songs")));
     if (playing?.mission) out.push(el("p", "station-mission", icon("music-radio"), el("span", "", el("b", "", playing.mission), " plays its own music right now. After it, your radio goes on where it was.")));
     out.push(autoPart(playing), stationList());
+    if (known().off.length) out.push(offPart(known().off));
     if (removed.length) out.push(removedPart(removed));
     return out;
   }
@@ -448,6 +449,12 @@ document.addEventListener("DOMContentLoaded", () => {
       all.length > 6 && finder("find station", here.findStation, "Find a station", (text) => ((here.findStation = text), redraw()))),
     shown.length ? el("ul", "station-box", ...shown.map(row)) : el("p", "muted", "No station has that name."),
     all.every((s) => s.of_the_mod) && el("div", "station-empty", el("p", "", "Make a station of your own songs, and it gets a place on the dial."), press("first station", "", startNew, icon("music-radio"), "New station")));
+  }
+
+  // Somebody who has just added such a mod would look for it here, and new mods start switched off.
+  function offPart(off) {
+    return el("section", "", el("h3", "", "From mods that are off"), el("ul", "station-box", ...off.map(([id, name, dial]) => el("li", "station-gone", el("b", "", name), el("small", "muted", dial ? at(dial) : ""),
+      press(`turn on ${id}`, "link", () => setMany(view.mods.filter((m) => m.id === id), true), "Turn on")))));
   }
 
   function removedPart(removed) {

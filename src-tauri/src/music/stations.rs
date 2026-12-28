@@ -20,6 +20,8 @@ pub struct Stations {
     songs: Vec<Song>,
     /// Places that only stations of other mods get.
     kept: Vec<f64>,
+    /// Those whose mod is off: its id, the station's name and its wished place.
+    off: Vec<(String, String, f64)>,
     removed: Vec<Removed>,
     /// The station of each line, in the order of a match. Nothing for silence.
     auto: [String; 4],
@@ -34,6 +36,7 @@ pub fn read(store: &Store) -> Result<Stations> {
         all: store.playlists()?,
         songs: store.guest_songs(),
         kept: store.kept(),
+        off: store.switched_off(),
         removed: store.removed_lists(),
         auto: store.auto()?,
         playing: store.playing(),

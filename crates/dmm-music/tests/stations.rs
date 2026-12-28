@@ -285,7 +285,7 @@ fn with(t: Try, mods: &[(&str, &str, Value)], is_on: bool) -> Try {
 
 #[test]
 fn stations_of_other_mods_stand_beside_the_players_own() {
-    let rock = json!({ "format": 1, "name": "Gravel Rock", "dial": 60.0, "songs": [
+    let rock = json!({ "format": 1, "name": "Old Rock", "dial": 60.0, "songs": [
         { "file": "songs/one.ogg", "title": "One", "artist": "Nobody", "seconds": 200.5, "gain": -3 },
         "songs/two.ogg", 5, { "title": "No file" }, { "file": "../../mod/ambience/low.ogg" },
     ] });
@@ -293,7 +293,7 @@ fn stations_of_other_mods_stand_beside_the_players_own() {
     let own = t.store.new_list("Loud ones", 60.0, &["aa".into()]).unwrap();
     let t = with(t, &[("rock", "Rock for Radio", rock.clone())], true);
     let all = t.store.playlists().unwrap();
-    let station = all.iter().find(|p| p.id == "rock/Gravel Rock").unwrap();
+    let station = all.iter().find(|p| p.id == "rock/Old Rock").unwrap();
     assert_eq!((station.dial, station.of_the_mod), (60.5, true));
     assert_eq!(station.from, "Rock for Radio");
     let songs = t.store.guest_songs();
@@ -304,32 +304,32 @@ fn stations_of_other_mods_stand_beside_the_players_own() {
     assert_eq!(
         short,
         [
-            ("rock/Gravel Rock/0", "One", false),
-            ("rock/Gravel Rock/1", "two", true),
-            ("rock/Gravel Rock/2", "low", true),
+            ("rock/Old Rock/0", "One", false),
+            ("rock/Old Rock/1", "two", true),
+            ("rock/Old Rock/2", "low", true),
         ]
     );
     assert_eq!((songs[0].seconds, songs[0].gain), (200.5, -3.0));
     assert!(t.store.songs().unwrap().iter().all(|s| s.from.is_empty()));
     // To be listened to, and only what is in the mod's folder.
-    let file = |n: usize| t.store.file_of(&format!("rock/Gravel Rock/{n}"), false);
+    let file = |n: usize| t.store.file_of(&format!("rock/Old Rock/{n}"), false);
     assert!(file(0).unwrap().ends_with("mods/rock/songs/one.ogg"));
     assert!((1..5).all(|n| file(n).is_none()));
-    assert!(t.store.file_of("rock/Gravel Rock/0", true).is_none());
+    assert!(t.store.file_of("rock/Old Rock/0", true).is_none());
 
     // The player's own never moves because of it, and nothing new comes onto its place.
     assert_eq!(t.dial(&own), 60.0);
     let new = t.store.new_list("Another", 60.0, &[]).unwrap();
-    assert_eq!((t.dial("rock/Gravel Rock"), t.dial(&new)), (60.5, 61.0));
+    assert_eq!((t.dial("rock/Old Rock"), t.dial(&new)), (60.5, 61.0));
     t.store.move_list(&own, 58.0, false).unwrap();
-    assert_eq!(t.dial("rock/Gravel Rock"), 60.0);
+    assert_eq!(t.dial("rock/Old Rock"), 60.0);
     for swap in [false, true] {
         let why = t.store.move_list(&own, 60.0, swap).unwrap_err();
-        assert_eq!(why, "Gravel Rock is on 60.0.");
+        assert_eq!(why, "Old Rock is on 60.0.");
     }
 
     // Nothing changes it, and any line of Auto can have it.
-    let id = "rock/Gravel Rock";
+    let id = "rock/Old Rock";
     assert!(t.store.step(id, &Step::Shuffle(true)).is_err());
     assert!(t
         .store
@@ -342,18 +342,22 @@ fn stations_of_other_mods_stand_beside_the_players_own() {
     let parked = (id.to_string(), 60.0);
     let is = t.store.parked();
     assert_eq!((is.tuned, is.dial), parked);
-    t.write("state.json", json!({ "written": now(), "playlist": id, "tuned": id, "playing": "rock/Gravel Rock/0", "name": "Gravel Rock" }));
+    t.write("state.json", json!({ "written": now(), "playlist": id, "tuned": id, "playing": "rock/Old Rock/0", "name": "Old Rock" }));
     let plays = t.store.playing().unwrap();
     assert_eq!((plays.tuned.as_str(), plays.other.as_str()), (id, ""));
-    assert_eq!(plays.song, "rock/Gravel Rock/0");
+    assert_eq!(plays.song, "rock/Old Rock/0");
 
     // Switched off, Ambience stands in for it. The choice and its place are kept.
     let t = with(t, &[("rock", "Rock for Radio", rock)], false);
     assert!(!t.store.playlists().unwrap().iter().any(|p| p.id == id));
+    assert_eq!(
+        t.store.switched_off(),
+        [("rock".to_string(), "Old Rock".to_string(), 60.0)]
+    );
     assert_eq!(t.store.auto().unwrap()[2], AMBIENCE);
     assert_eq!(t.read("moments.json")["moments"]["battle"]["playlist"], id);
     assert!(!t.store.playing().unwrap().other.is_empty());
-    assert!(t.store.file_of("rock/Gravel Rock/0", false).is_none());
+    assert!(t.store.file_of("rock/Old Rock/0", false).is_none());
     let why = t.store.move_list(&own, 60.0, true).unwrap_err();
     assert_eq!(why, "60.0 is kept for a station from a mod.");
 }
