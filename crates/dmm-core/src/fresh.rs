@@ -158,6 +158,7 @@ pub fn pretend(game: &Game, version: &str) -> Result<()> {
     let answer = Answer {
         newer: vec![],
         failed: vec![],
+        by_hand: None,
     };
     Watch::default().look(game, version, true, || Ok(answer))
 }
@@ -195,6 +196,7 @@ mod tests {
         Ok(Answer {
             newer: newer.into_iter().collect(),
             failed: if failed { all.to_vec() } else { vec![] },
+            by_hand: None,
         })
     }
 

@@ -8,6 +8,8 @@ Your mod keeps working for everyone without the manager, because DefiladeSE igno
 
 **You may not need one.** Every setting you register with DefiladeSE shows up in the tab by itself, and so do your action buttons.
 
+**Does your mod work online?** One line in `mod.json` tells players who needs it: [Tell players how your mod works online](lobby-mods-for-authors.md).
+
 This guide is for page format **1**. The format is new (December 2026) and has been tried with DefiladeSE 1.1.3 in a stand-in for the game, not in the real game yet.
 
 ## Start with the smallest page

@@ -203,7 +203,7 @@ func _friend() -> void:
 	net.join("127.0.0.1", PORT)
 	_check("good again", await _until(func(): return _state() == "good" and _answers().everywhere == false, 20.0))
 	await _heard("no")
-	_helper()._agree = false
+	_helper()._agrees = false
 	_check("a no of one's own", await _until(func(): return _state() != "good") and _all(true))
 	await _heard("done")
 	_say("friend-done")
