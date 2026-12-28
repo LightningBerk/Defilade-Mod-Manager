@@ -61,9 +61,9 @@ func _ready() -> void:
 	hub._body._filter()
 	_check("the tab for what needs a look", _rows() == ["longer_sight", "drone_controls", "rebel_tunnels", "broken_script"])
 	hub.tab = "all"
-	_find(LineEdit).grab_focus()
+	_find().grab_focus()
 	await _type("KESTREL night")
-	_check("finding", _rows() == ["night_battles"])
+	_check("finding, without telling other mods what is typed", _rows() == ["night_battles"] and other.heard.is_empty())
 	hub.searched = ""
 	hub.draw_again()
 	await _frames(3)
@@ -157,9 +157,9 @@ func _on_and_off() -> void:
 	await hub.turn("winter_camouflage", true)
 	await _wait()
 	_check("and on", _m("winter_camouflage").state == "running")
-	await hub.turn("broken_script", true)
+	await hub.turn("broken_script", true, true)
 	await _wait()
-	_check("one that can't start says so on its page", hub.shown == "mod" and hub.one == "broken_script" and hub.said != "")
+	_check("one that can't start says so on its page", hub.shown == "mod" and hub.one == "broken_script" and hub.said != "" and _m("broken_script").short == "Didn't start: a script can't be read")
 	await _picture("8-try-again")
 
 func _in_a_battle(ears: Node) -> void:
@@ -219,9 +219,9 @@ func _sizes() -> void:
 
 # As if Nexus Mods had been asked.
 func _nexus() -> void:
-	for id in {"longer_sight": "newer", "squad_names": "none", "winter_camouflage": "quarantined"}:
-		var states := {"longer_sight": "newer", "squad_names": "none", "winter_camouflage": "quarantined"}
-		hub.mods.read()
+	var states := {"longer_sight": "newer", "squad_names": "none", "winter_camouflage": "quarantined"}
+	hub.mods.read()
+	for id in states:
 		hub.mods._by_id[id].update = {"state": states[id], "version": "0.9.4", "at": Time.get_unix_time_from_system()}
 		hub.mods._by_id[id].page = 1234.0
 
@@ -244,7 +244,7 @@ func _m(id: String) -> Dictionary:
 func _rows() -> Array:
 	return hub._body._of.keys().filter(func(id): return hub._body._of[id].visible)
 
-func _find(kind) -> Control:
+func _find() -> LineEdit:
 	return hub._body.find_children("*", "LineEdit", true, false)[0]
 
 # What lies outside of the window, or is wider than what it is in, and isn't cut off on purpose.

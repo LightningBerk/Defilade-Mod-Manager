@@ -185,11 +185,14 @@ fn look_early(app: &AppHandle) {
     });
 }
 
+/// What Nexus Mods said about the mods, and when.
+type Answers = (Vec<nexus::Found>, u64);
+
 /// What the mod inspector in the game was told last, and what Nexus Mods said last about the mods.
 #[derive(Default)]
 struct Inspector {
     told: Mutex<Option<u64>>,
-    asked: Mutex<Option<Arc<(Vec<nexus::Found>, u64)>>>,
+    asked: Mutex<Option<Arc<Answers>>>,
 }
 
 fn now() -> u64 {

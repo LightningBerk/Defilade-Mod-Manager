@@ -237,7 +237,7 @@ class Ears extends Node:
 func _is_full() -> bool:
 	return shown == "list" or shown == "mod" and not mods.in_battle()
 
-# While the page covers everything, or the player types beside a battle, the game gets no keys. All of it is
+# While the page covers everything, or the player types beside a battle, the game and other mods get no keys. All of it is
 # undone in `_let_go`, on every way out.
 func _keep_quiet() -> void:
 	var quiet := _is_full() or _is_typing()
@@ -248,6 +248,10 @@ func _keep_quiet() -> void:
 	var todo: Array[Node] = []
 	for node in get_tree().root.get_children():
 		if node != _se and node != _layer:
+			todo.append(node)
+	# Other mods are below DefiladeSE. It keeps its own ears, for F9.
+	for node in _se.get_children():
+		if node != self:
 			todo.append(node)
 	while not todo.is_empty():
 		var node: Node = todo.pop_back()
@@ -314,6 +318,7 @@ func _draw() -> void:
 
 func _draw_full(m) -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	var side := 72.0 if is_roomy() else 24.0
 	var shade := ColorRect.new()
 	shade.color = Color(0.012, 0.022, 0.036, 0.8)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -323,7 +328,7 @@ func _draw_full(m) -> void:
 	column.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(column)
 	var bar := PanelContainer.new()
-	bar.add_theme_stylebox_override("panel", look.box(Color(0.02, 0.03, 0.055, 0.9), 72, 13))
+	bar.add_theme_stylebox_override("panel", look.box(Color(0.02, 0.03, 0.055, 0.9), side, 13))
 	column.add_child(bar)
 	var top: HBoxContainer = look.row(20)
 	bar.add_child(top)
@@ -348,7 +353,7 @@ func _draw_full(m) -> void:
 	away.pressed.connect(close)
 	top.add_child(away)
 	_body = (_page_script if shown == "mod" else _list_script).new()
-	var frame: MarginContainer = look.margin(_body, 72, 24, 72, 20)
+	var frame: MarginContainer = look.margin(_body, side, 24, side, 20)
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(frame)
 	if shown == "mod":
@@ -356,9 +361,13 @@ func _draw_full(m) -> void:
 		var told: Label = look.line("The mod manager last looked at your mods %s" % moment(mods.told_at()) if mods.is_told() else \
 				"The mod manager hasn't told us yet what it knows about your mods.", 14, look.SOFT)
 		told.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		column.add_child(look.margin(told, 72, 0, 72, 16))
+		column.add_child(look.margin(told, side, 0, side, 16))
 	else:
 		_body.setup(self)
+
+# Whether the window is wide enough for everything beside each other.
+func is_roomy() -> bool:
+	return _size.x / look.big >= 1300.0
 
 func _where() -> String:
 	if mods.in_battle():

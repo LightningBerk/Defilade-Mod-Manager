@@ -615,9 +615,10 @@ func turn(id: String, on: bool) -> String:
 			return why
 		# The player's own choice, not one that ends when the manager has moved the files.
 		_held.erase(id)
-	# It stays in the list as one that is off, so that it can be turned on again here or under F9.
+	# It stays in the list, so that it can be turned on again here or under F9.
 	if not _se.mods.has(id):
-		_se.mods[id] = {"id": id, "dir": dir, "manifest": manifest, "status": "disabled", "error": "", "script": null, "instance": null, "api": null, "nodes": []}
+		var failed: bool = on and known.get("status") == "error"
+		_se.mods[id] = {"id": id, "dir": dir, "manifest": manifest, "status": "error" if failed else "disabled", "error": known.get("error", "") if failed else "", "script": null, "instance": null, "api": null, "nodes": []}
 		_se.mod_order.append(id)
 	_note()
 	_refresh_menu()

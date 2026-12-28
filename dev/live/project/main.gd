@@ -43,6 +43,8 @@ func _ready() -> void:
 	_check("and what the game knows, with names for those that run", _noted().known.get("plain") == "plain" and _noted().known.get("needy") == "" and not _noted().known.has("late"))
 	se.toast_requested.connect(func(_who, text, _kind, _time): said_there.append(text))
 
+	_check("one that can't start stays in the list with its reason", "needs" in await se.mods.dmm_live.instance.turn("needy", true) and se.mods.needy.status == "error" and "switched" in se.mods.needy.error)
+
 	_turn_on("late")
 	game.arena = Node.new()
 	await get_tree().create_timer(0.6).timeout
@@ -109,6 +111,14 @@ func _ready() -> void:
 		FileAccess.open(other.path_join(file), FileAccess.WRITE).store_string(FileAccess.get_file_as_string(mods.path_join("plain").path_join(file)).replace("plain", "twin"))
 	_check("the right one of two folders with the same name", await _ask("twin", "plain") == "" and _runs("twin"))
 	_check("nothing outside the mods folder", "can't be read" in await _ask("late2", "../late"))
+	# The mod inspector asks for the same without files.
+	var live: Node = se.mods.dmm_live.instance
+	_check("off from inside the game", await live.turn("twin", false) == "" and se.mods.twin.status == "disabled" and "twin" in _off())
+	_check("and on again", await live.turn("twin", true) == "" and _runs("twin") and not "twin" in _off())
+	game.arena = Node.new()
+	_check("but not in a battle", "main menu" in await live.turn("twin", false) and _runs("twin"))
+	game.arena.free()
+	game.arena = null
 	# As when the manager or a virus scanner has the file open on Windows.
 	var in_the_way := mods.path_join("dmm_live/answer.json")
 	DirAccess.remove_absolute(in_the_way)

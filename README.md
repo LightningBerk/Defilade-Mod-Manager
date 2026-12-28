@@ -209,6 +209,14 @@ Open a mod to see the same settings as in the F9 menu. The manager reads them fr
 
 You can also change them while you play, if you started the game with **Play**. The change goes to the running game as if you had made it in the F9 menu. Some mods only look at a setting when the next battle or the game starts. If you started Defilade from Steam, close it first.
 
+### Look at your mods inside the game
+
+Press **F6** in a game you started with **Play**. You see all your mods, which of them run, which didn't start and why, and which clash. Open one for its page: what we see it change, what the check of its files found, whether a newer version is out, how it is limited online, and its settings, which you can change there.
+
+At the main menu and in a lobby you can also turn mods on or off there. During a battle they stay as they are, and the page of a mod only takes the left edge of the screen while the battle goes on. A mod that was off before the game started may have to be turned on in the manager's window.
+
+If another mod uses F6, the next free key is taken, and a message in the game tells you which. You can choose one yourself in the F9 menu, under **Mod inspector**, or switch the whole page off there. It hasn't been tried in the real game yet.
+
 ### Mod pages
 
 The **Mod pages** tab lists every mod that is on and has settings. A link below a mod's settings in the **Mods** tab opens its page, and **Show in Mods** goes back. You can find a setting of any mod by its name, undo what you changed until you close the manager, and put a mod back to its own defaults. A page that a mod brings says **From the mod**, and so do its warnings, because the manager didn't write them.

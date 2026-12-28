@@ -1,8 +1,7 @@
 extends Node
-# Made up for trying the mod inspector. "soldier" stands for whatever a real mod would find.
+# Made up for trying the mod inspector.
 
 var _api
-var _soldier = null
 
 func _mod_init(api) -> void:
 	_api = api
@@ -15,7 +14,10 @@ func _mod_init(api) -> void:
 	api.register_hotkey("rings", KEY_K, "Show sight rings", func(): pass)
 
 func _process(_delta: float) -> void:
-	if _api.is_online_mp() or _soldier == null:
+	if _api.is_online_mp():
 		return
-	_soldier.sight_range = 300.0
-	_soldier.sight_in_fog = 80.0
+	for soldier in _api.get_soldiers():
+		soldier.sight_range = 300.0
+		soldier.sight_in_fog = 80.0
+	for vehicle in _api.get_vehicles():
+		vehicle.sight_range = 400.0

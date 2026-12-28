@@ -152,13 +152,13 @@ func _question() -> Control:
 	var found: Array = _hub.mods.not_accepted(_m)
 	var yes: Button = _look.button("Turn it on anyway")
 	yes.pressed.connect(func() -> void: _hub.turn(_m.id, true, true))
-	var no: Button = _look.button("Leave it off", true)
+	var no: Button = _look.button("Leave it as it is" if _m.on else "Leave it off", true)
 	no.pressed.connect(func() -> void: _hub.leave_it())
 	return _band("The check of its files found something you haven't accepted yet",
 			"\n".join(found.slice(0, 6).map(func(f) -> String: return "%s." % str(f.get("text", "")).trim_suffix("."))), [yes, no])
 
 func _failed() -> Control:
-	if _m.state != "failed":
+	if _m.state != "failed" or _hub.asked_about == _m.id:
 		return null
 	var buttons := []
 	if _m.has("needs"):

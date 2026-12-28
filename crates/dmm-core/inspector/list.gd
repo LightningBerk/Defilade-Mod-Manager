@@ -68,7 +68,7 @@ func _cell(what: Control, name_of: String) -> Control:
 	made.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	made.clip_contents = name_of != "on"
 	if COLUMNS.has(name_of):
-		made.custom_minimum_size.x = _look.px(COLUMNS[name_of])
+		made.custom_minimum_size.x = _look.px(COLUMNS[name_of] if name_of != "state" or _hub.is_roomy() else 210.0)
 	else:
 		made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		made.custom_minimum_size.x = _look.px(120)
