@@ -284,6 +284,10 @@ pub fn words(value: &Value) -> String {
         Value::Null => String::new(),
         Value::String(s) => s.clone(),
         Value::Bool(b) => if *b { "yes" } else { "no" }.into(),
+        Value::Array(all) if !all.is_empty() && all.iter().all(Value::is_string) => {
+            let all: Vec<_> = all.iter().map(words).collect();
+            all.join("; ")
+        }
         Value::Array(all) => {
             let all: Vec<_> = all.iter().map(words).collect();
             format!("[{}]", all.join(", "))

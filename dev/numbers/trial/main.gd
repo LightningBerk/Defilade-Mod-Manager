@@ -42,6 +42,7 @@ func _run() -> void:
 	_stage("in the skirmish")
 	await _settle()
 	_said["loading"] = _sum()
+	_said["soldiers"] = _cards()
 	_said["online"] = _api.is_online_mp()
 	_said["split"] = _api.is_solo_split_active()
 	await _measure("match")
@@ -60,6 +61,25 @@ func _measure(when: String) -> void:
 	_took.clear()
 	await _wait(5.0)
 	_said[when] = {"during": during, "after": _sum()}
+
+# What the game's own card says about a few soldiers on the field at the lowest rank.
+func _cards() -> Array:
+	var path := "res://scripts/ui/unit_stats.gd"
+	var found := []
+	if not ResourceLoader.has_cached(path):
+		return found
+	var stats: Variant = load(path)
+	if not stats is GDScript or not stats.get_script_method_list().any(func(m): return m.name == "man" and m.args.size() == 1):
+		return found
+	for man in _api.find_nodes_by_script("scripts/units/soldier.gd"):
+		if found.size() >= 6 or not is_instance_valid(man):
+			break
+		var card: Variant = stats.man(man)
+		if card is Dictionary and card.get("grade") == 0 and card.get("cone") is Dictionary:
+			var seen := found.any(func(c): return c.kind == card.kind and c.faction == card.faction)
+			if not seen:
+				found.append({"kind": card.kind, "faction": card.faction, "settled": card.cone.get("settled"), "damage": card.weapon.get("damage")})
+	return found
 
 func _sum() -> Dictionary:
 	var all := _took.duplicate()

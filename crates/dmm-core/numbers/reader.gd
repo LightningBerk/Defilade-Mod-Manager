@@ -295,9 +295,19 @@ func _cards_of(kind: String, number: int, sides: Dictionary, rows: Dictionary) -
 				if card[part] is Dictionary:
 					for inner in card[part]:
 						row["%s.%s" % [part, inner]] = card[part][inner]
+				elif card[part] is Array:
+					row[str(part)] = card[part].map(_in_words)
 				else:
 					row[str(part)] = card[part]
 			rows["%s %s" % [kind, side]] = row
+
+
+# The card lists what a man carries as a number, a word and a note.
+func _in_words(thing: Variant) -> Variant:
+	if not thing is Dictionary or not thing.has("word"):
+		return thing
+	var text := (str(thing.get("n", "")) + " " + str(thing.word)).strip_edges()
+	return text if str(thing.get("note", "")) == "" else "%s: %s" % [text, thing.note]
 
 
 func _ranks() -> void:
@@ -536,26 +546,30 @@ static func _steps(least: float, most: float, count := 60) -> Array:
 
 
 func _curves_rifles() -> void:
+	var asked := "Asked for a man who stands and has had time to settle his aim, at the lowest rank, without a faction's own spread."
 	var kinds := _enum(SOLDIER)
 	var hit := {}
 	var fear := {}
 	var pace := {}
 	for kind in kinds:
 		var made := _soldier(kinds[kind])
-		var spread: Variant = made.get("spread") if made else null
-		if not spread is float:
+		if made == null or not made.get("settle_time") is float:
 			continue
-		hit[kind] = func(d): return _ask("ui/unit_stats.gd", "hit_chance", [spread, d])
+		# A soldier's `spread` is only a factor. The game's card asks with the whole cone, too.
+		var cone: Variant = _cone(made, 0.0, 0.0)
+		if not cone is float:
+			continue
+		hit[kind] = func(d): return _ask("ui/unit_stats.gd", "hit_chance", [cone, d])
 		fear[kind] = func(s): return _cone(made, s, 0.0)
 		pace[kind] = func(v): return _cone(made, 0.0, v)
-	_curve("hit_chance", "Bullets", "Chance to hit a standing man", "What the game's unit card says for the spread of each kind of soldier.", "metres", "chance (0 to 1)", "ui/unit_stats.gd: hit_chance()", _steps(5.0, 200.0), hit)
-	var asked := "Asked for a settled man who stands, at the lowest rank, on his feet, without a faction's own spread."
+	_curve("hit_chance", "Bullets", "Chance to hit a standing man", "For each shot. " + asked, "metres", "chance (0 to 1)", "ui/unit_stats.gd: hit_chance(), units/aim_cone.gd: spread()", _steps(5.0, 200.0, 39), hit)
 	_curve("cone_fear", "Bullets", "Spread under fire", asked, "suppression", "spread", "units/aim_cone.gd: spread()", _steps(0.0, 1.0, 20), fear)
 	_curve("cone_speed", "Bullets", "Spread on the move", asked, "metres a second", "spread", "units/aim_cone.gd: spread()", _steps(0.0, 6.0, 24), pace)
 
 
+# The fourth is how many seconds he has aimed, so as many as he needs.
 func _cone(made: Object, suppression: float, speed: float) -> Variant:
-	return _ask("units/aim_cone.gd", "spread", [made, suppression, speed, 1.0, 0.0, false, false, 0.0, 1.0, 1.0])
+	return _ask("units/aim_cone.gd", "spread", [made, suppression, speed, made.get("settle_time"), 0.0, false, false, 0.0, 1.0, 1.0])
 
 
 func _curves_sniper() -> void:
@@ -590,11 +604,12 @@ func _curves_guns() -> void:
 		_curve("mortar_angle", group, "Mortar: angle of the tube", "", "metres", "degrees", BOMB + ": elevation_for()", xs, {"mortar": func(d):
 			var a: Variant = _ask(BOMB, "elevation_for", [d])
 			return rad_to_deg(a) if a is float else null})
-	# The three rocket trucks share the way their rockets are worked out.
+	# The three rocket trucks share the way their rockets are worked out. The game lays the
+	# launcher by a range of its own, which can be shorter than the one it fires to.
 	var trucks := {
-		"Grad": [_number(GRAD, "min_range()"), _number(GRAD, "max_range()"), _number(GRAD, "ELEV_MIN"), _number(GRAD, "ELEV_MAX")],
-		"BM-13": [_number(BM13, "bm_min_range()"), _number(BM13, "bm_max_range()"), _number(BM13, "BM_ELEV_MIN"), _number(BM13, "BM_ELEV_MAX")],
-		"TOS": [_number(TOS, "tos_min_range()"), _number(TOS, "tos_max_range()"), _number(TOS, "TOS_ELEV_MIN"), _number(TOS, "TOS_ELEV_MAX")]}
+		"Grad": [_number(GRAD, "min_range()"), _number(GRAD, "max_range()"), _number(GRAD, "ELEV_MIN"), _number(GRAD, "ELEV_MAX"), _number(GRAD, "lay_max()")],
+		"BM-13": [_number(BM13, "bm_min_range()"), _number(BM13, "bm_max_range()"), _number(BM13, "BM_ELEV_MIN"), _number(BM13, "BM_ELEV_MAX"), _number(BM13, "bm_lay_max()")],
+		"TOS": [_number(TOS, "tos_min_range()"), _number(TOS, "tos_max_range()"), _number(TOS, "TOS_ELEV_MIN"), _number(TOS, "TOS_ELEV_MAX"), _number(TOS, "tos_lay_max()")]}
 	var time := {}
 	var angle := {}
 	var far := 0.0
@@ -603,7 +618,7 @@ func _curves_guns() -> void:
 		if null in t:
 			continue
 		far = maxf(far, t[1])
-		var lay := func(d): return _ask(ROCKET, "elevation_for", [d, t[0], t[1], t[2], t[3]]) if d >= t[0] and d <= t[1] else null
+		var lay := func(d): return _ask(ROCKET, "elevation_for", [d, t[0], t[4], t[2], t[3]]) if d >= t[0] and d <= t[1] else null
 		angle[name] = func(d):
 			var a: Variant = lay.call(d)
 			return rad_to_deg(a) if a is float else null
@@ -635,15 +650,18 @@ func _curves_blasts() -> void:
 		far = maxf(far, b[1])
 		splinters[name] = func(d): return _ask("fx/shrapnel.gd", "hit_chance", [d, b[1]])
 		harm[name] = func(d): return b[2] * (1.0 - clampf((d - b[0]) / maxf(b[1] - b[0], 0.01), 0.0, 1.0))
+	# Splinters fly further than the blast.
+	var flying: Variant = _ask("fx/shrapnel.gd", "reach", [far])
+	flying = clampf(flying, 0.0, 200.0) if flying is float else far
 	far = minf(far, 120.0)
 	_curve("blast_harm", "Explosions", "Damage by distance, for a man in the open", "", "metres", "damage", "worked out here from the table of explosions", _steps(0.0, far, 120), harm, "blast")
-	_curve("splinters", "Explosions", "Chance that splinters hit a standing man", "On top of the blast.", "metres", "chance (0 to 1)", "fx/shrapnel.gd: hit_chance()", _steps(0.0, far, 120), splinters)
+	_curve("splinters", "Explosions", "Chance that splinters hit a standing man", "On top of the blast, for a man in the open. Not everything here throws splinters.", "metres", "chance (0 to 1)", "fx/shrapnel.gd: hit_chance()", _steps(0.0, flying, 120), splinters)
 
 
 func _curves_supply() -> void:
 	_curve("haul", "Economy", "What a longer way does to supplies", "What the income of a base is multiplied by.", "metres", "times", SUPPLY + ": haul_k_at(), ammo_haul_k_at()", _steps(0.0, 1500.0, 75),
 		{"supplies": func(d): return _ask(SUPPLY, "haul_k_at", [d]), "ammunition": func(d): return _ask(SUPPLY, "ammo_haul_k_at", [d])})
-	_curve("haul_time", "Economy", "How long a supply lorry takes", "", "metres", "seconds", SUPPLY + ": run_secs()", _steps(0.0, 1500.0, 75), {"lorry": func(d): return _ask(SUPPLY, "run_secs", [d])})
+	_curve("haul_time", "Economy", "How long a supply lorry takes", "There and back, with loading and unloading.", "metres", "seconds", SUPPLY + ": run_secs()", _steps(0.0, 1500.0, 75), {"lorry": func(d): return _ask(SUPPLY, "run_secs", [d])})
 	_curve("late", "Economy", "Frontlines: morale falls faster later on", "", "minutes", "times", MORALE + ": late_k()", _steps(0.0, 70.0, 70), {"loss": func(m): return _ask(MORALE, "late_k", [m * 60.0])})
 
 

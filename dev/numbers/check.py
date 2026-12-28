@@ -35,6 +35,9 @@ check("functions are asked for each kind", cell("vehicles", "SLED", "hp_of") == 
 check("a vehicle that is nowhere answers for its kind", cell("vehicles", "KITE", "plate") == 1)
 check("soldiers come from the function that makes them", cell("soldiers", "MOLE", "damage") == 20)
 check("rounds a minute are worked out", cell("soldiers", "ROOK", "rounds_per_minute") == 60)
+check("what a man carries is in words", cell("cards", "ROOK OTTERS", "kit") == ["2 KAZOOS: heard from 7 m", "WHISTLES"])
+hit = {line["name"]: dict(map(tuple, line["points"])) for line in curves["hit_chance"]["lines"]}
+check("the chance to hit is that of the game's own card", abs(hit["MOLE"][30] - cell("cards", "MOLE OTTERS", "cone.hit")["settled"]) < 0.001)
 check("explosions are found by their names", {r[0] for r in sheets["explosions"]["rows"]} == {"mortar_bomb", "vehicle SHELL"})
 check("a curve has what the game's function says", dict(map(tuple, curves["sniper_time"]["lines"][0]["points"]))[1000] == 2)
 check("a function with other arguments is left alone and named", "sniper_hold" not in curves and "weapons/sniper_ballistics.gd: hold_mils()" in menu["missing"])

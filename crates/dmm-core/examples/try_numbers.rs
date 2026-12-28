@@ -300,6 +300,10 @@ impl Trial<'_> {
         numbers::collect(self.game, &self.store)?;
         report.say(&format!("     kept in {} ms", at.elapsed().as_millis()));
         report.check("the helper is gone", !helper.exists());
+        if reading {
+            let now = numbers::read(None, &self.store, When::Match)?;
+            on_the_field(&now, &said["soldiers"], report);
+        }
         report.check(
             "the game's own library is back",
             match fs::read(&library)? {
@@ -370,6 +374,7 @@ impl Trial<'_> {
                 now.mods.join(", ")
             ));
             self.look(&now, report);
+            card(&now, report);
             let told = numbers::told(&self.store, &now);
             let odd: Vec<_> = told.iter().filter(|t| t.fit != Fit::Same).collect();
             let titles: Vec<_> = odd.iter().map(|t| t.title.as_str()).collect();
@@ -529,6 +534,96 @@ impl Trial<'_> {
         );
         fs::write(self.results.join("look.cmd"), look)?;
         Ok(())
+    }
+}
+
+/// The curves about soldiers against the game's unit card, which works them out by itself.
+/// Only for factions that shoot as straight as normal, because the curves are for those.
+fn card(now: &Reading, report: &mut Report) {
+    let name = now.when.name();
+    let Some(cards) = now.sheets.iter().find(|s| s.id == "cards") else {
+        return report.check(&format!("{name}: there is a card to compare with"), false);
+    };
+    let at = |row: &[Value], column: &str| -> Value {
+        let at = cards.columns.iter().position(|c| c.name == column);
+        at.map(|at| row[at].clone()).unwrap_or_default()
+    };
+    let (mut compared, mut wrong) = (0, Vec::new());
+    for row in &cards.rows {
+        if at(row, "cone.aim").as_f64() != Some(1.0) {
+            continue;
+        }
+        let (id, walk) = (at(row, "id"), at(row, "move.walk").as_f64());
+        let kind = id.as_str().unwrap_or_default().rsplit_once(' ');
+        let kind = kind.unwrap_or_default().0;
+        for (curve, x, theirs) in [
+            (
+                "hit_chance",
+                Some(30.0),
+                at(row, "cone.hit")["settled"].as_f64(),
+            ),
+            ("cone_fear", Some(0.0), at(row, "cone.settled").as_f64()),
+            ("cone_fear", Some(1.0), at(row, "cone.pinned").as_f64()),
+            ("cone_speed", walk, at(row, "cone.walking").as_f64()),
+        ] {
+            let ours = x.and_then(|x| point(now, curve, kind, x));
+            let same = |(a, b): (f64, f64)| (a - b).abs() <= b.abs() * 0.01;
+            compared += 1;
+            if !ours.zip(theirs).is_some_and(same) {
+                wrong.push(format!("{id} {curve}: {ours:?}, the card {theirs:?}"));
+            }
+        }
+    }
+    report.check(
+        &format!(
+            "{name}: {compared} values of curves are those of the game's unit card{}",
+            wrong
+                .iter()
+                .take(5)
+                .map(|w| format!("; {w}"))
+                .collect::<String>()
+        ),
+        compared > 0 && wrong.is_empty(),
+    );
+}
+
+/// The value of a curve, on a straight line between the two points beside it.
+fn point(now: &Reading, curve: &str, line: &str, x: f64) -> Option<f64> {
+    let curve = now.curves.iter().find(|c| c.id == curve)?;
+    let points = &curve.lines.iter().find(|l| l.name == line)?.points;
+    let two = points.windows(2).find(|p| p[0][0] <= x && x <= p[1][0])?;
+    let part = (x - two[0][0]) / (two[1][0] - two[0][0]);
+    Some(two[0][1] + part * (two[1][1] - two[0][1]))
+}
+
+/// The table against the card of soldiers who stood in the battle.
+fn on_the_field(now: &Reading, men: &Value, report: &mut Report) {
+    let men = men.as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let cards = now.sheets.iter().find(|s| s.id == "cards");
+    let same = |man: &&Value| {
+        cards.is_some_and(|s| {
+            let at = |name| s.columns.iter().position(|c| c.name == name);
+            let is = |row: &[Value], name, value: &Value| {
+                let ours = at(name).and_then(|at| row[at].as_f64());
+                ours.zip(value.as_f64())
+                    .is_some_and(|(a, b)| (a - b).abs() <= b.abs() * 0.01)
+            };
+            s.rows.iter().any(|row| {
+                is(row, "kind", &man["kind"])
+                    && is(row, "faction", &man["faction"])
+                    && is(row, "cone.settled", &man["settled"])
+                    && is(row, "weapon.damage", &man["damage"])
+            })
+        })
+    };
+    let good = men.iter().filter(same).count();
+    let what = format!(
+        "{good} of {} soldiers on the field have the card of the table",
+        men.len()
+    );
+    match men.len() {
+        0 => report.say(&format!("     {what}")),
+        n => report.check(&what, good == n),
     }
 }
 

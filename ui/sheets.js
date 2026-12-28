@@ -39,6 +39,7 @@ const Sheets = (() => {
     if (value == null) return "";
     if (typeof value === "number") return number(value);
     if (typeof value === "boolean") return value ? "yes" : "no";
+    if (Array.isArray(value) && value.length && value.every((v) => typeof v === "string")) return value.join("; ");
     if (Array.isArray(value)) return `[${value.map(words).join(", ")}]`;
     if (typeof value === "object") return `{${Object.entries(value).map(([k, v]) => `${k}: ${words(v)}`).join(", ")}}`;
     return String(value);
@@ -405,7 +406,9 @@ const Sheets = (() => {
 
     function changesOf(c) {
       const from = (r) => `${r.game}${r.when === "match" ? " in a battle" : ""}`;
-      const parts = [el("p", "", `From ${from(c.before)} to ${from(c.after)}: ${c.changes.length + c.left_out} values are different.`)];
+      const count = c.changes.length + c.left_out;
+      const differ = count === 1 ? "1 value is different" : `${count} values are different`;
+      const parts = [el("p", "", c.before.when !== c.after.when ? `In a battle, ${differ} from the main menu.` : c.before.game === c.after.game ? `Both times it was Defilade ${from(c.after)}. ${differ[0].toUpperCase()}${differ.slice(1)}.` : `From ${from(c.before)} to ${from(c.after)}, ${differ}.`)];
       if (c.before.mods.join("\n") !== c.after.mods.join("\n")) {
         const added = c.after.mods.filter((m) => !c.before.mods.includes(m));
         const gone = c.before.mods.filter((m) => !c.after.mods.includes(m));

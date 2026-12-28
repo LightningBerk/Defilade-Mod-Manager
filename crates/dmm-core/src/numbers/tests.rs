@@ -209,6 +209,16 @@ fn notes_are_complete() {
 }
 
 #[test]
+fn lists_of_words_read_like_text() {
+    assert_eq!(
+        words(&json!(["2 KAZOOS: loud", "WHISTLES"])),
+        "2 KAZOOS: loud; WHISTLES"
+    );
+    assert_eq!(words(&json!([0.5, 2.0])), "[0.5, 2]");
+    assert_eq!(words(&json!([])), "[]");
+}
+
+#[test]
 fn exports_tables_that_spreadsheets_dont_run() {
     let t = tempfile::tempdir().unwrap();
     let r = reading(book());
