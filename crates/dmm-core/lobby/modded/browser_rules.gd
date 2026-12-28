@@ -22,7 +22,8 @@ const SORTS := ["best", "title", "game", "people", "mods"]
 # So many letters of what the player types. More would only make the search slow.
 const TYPED := 60
 const GUESS := 4                      # letters from which on a typing mistake is forgiven
-const MOST_GUESSED := 5000            # words that are compared for that at most
+const MOST_GUESSED := 5000            # words that are compared for that at most, for all that was typed together
+const MOST_NEAR := 12                 # similar words that count at most. Each is looked for in every lobby
 
 # How well the lobby's mods fit ours. The order is the order in the list.
 enum Fit {READY, TURN_ON, GET, UNKNOWN}
@@ -169,24 +170,30 @@ static func _text_of(r: Dictionary) -> String:
 # because of the filters isn't a typing mistake.
 func _similar(rows: Array) -> Dictionary:
 	var texts := rows.map(_text_of)
-	var out := {}
+	var wrong := {}
 	for one in _words():
-		var w: String = one[0]
-		if w.length() < GUESS or texts.any(func(text): return one.any(func(x): return x in text)):
-			continue
-		var near := {}
-		var looked := {}
-		for text in texts:
-			for x in text.split(" ", false):
-				if looked.has(x) or x.length() < GUESS - 1 or x[0] != w[0]:
-					continue
-				looked[x] = true
-				if looked.size() > MOST_GUESSED:
-					break
-				if _is_near(w, x):
-					near[x] = true
-		if not near.is_empty():
-			out[w] = near.keys()
+		if one[0].length() >= GUESS and not texts.any(func(text): return one.any(func(x): return x in text)):
+			wrong[one[0]] = {}
+	if wrong.is_empty():
+		return {}
+	var looked := {}
+	# Strangers write these texts, so there is an end to it, whatever stands in them.
+	for text in texts:
+		for x in text.split(" ", false):
+			if x.length() < GUESS - 1 or looked.has(x):
+				continue
+			looked[x] = true
+			for w in wrong:
+				if x[0] == w[0] and wrong[w].size() < MOST_NEAR and _is_near(w, x):
+					wrong[w][x] = true
+			if looked.size() >= MOST_GUESSED:
+				break
+		if looked.size() >= MOST_GUESSED:
+			break
+	var out := {}
+	for w in wrong:
+		if not wrong[w].is_empty():
+			out[w] = wrong[w].keys()
 	return out
 
 

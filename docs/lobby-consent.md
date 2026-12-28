@@ -131,8 +131,8 @@ would load other files than the others have agreed to, or none.
 **Mods a player keeps to themselves** (asked for by the user in December 2026, for mods they are building): under Options, "Mods I'm
 building, only for me". `lobby.json` has their ids in `private`. They aren't in `dmm_mods`, nobody is asked about them, and they hear that the
 match is online, as always. Only that player's own pop-up names them. A mod can't say this about itself: there is no word for it in `mod.json`, or
-any mod could keep quiet. The others then don't know everything that runs, so this belongs to people who build mods, and whether
-other players may have it is still to be decided. The question in chat says "Mods to agree on", so it doesn't claim to name them all.
+any mod could keep quiet. The others then don't know everything that runs, so versions for players don't have this. Only whoever chose
+some in a test version still sees them there, and can take that back (`can_keep_mods`). The question in chat says "Mods to agree on", so it doesn't claim to name them all.
 
 `dmm_mods` is JSON: `[[id, name, version, print, kind, asks, page, hint], ...]`. `print`: the first 12 letters of
 the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never`, `reload` (its owner has to choose Reload Mods first) or `""` (nobody said: shown as "Not tested online", treated like

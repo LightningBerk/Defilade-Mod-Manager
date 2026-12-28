@@ -15,6 +15,7 @@ func run(main: Node) -> void:
 	await _label_goes()
 	await _writer_goes()
 	await _reloaded_while_opening()
+	_many_words()
 
 
 func _is_normal(what: String) -> void:
@@ -175,3 +176,19 @@ func _reloaded_while_opening() -> void:
 		t.ok("%s: the next normal lobby stays" % case, lb.lobby != 0)
 		lb.leave()
 		await t.wait(0.3)
+
+
+# Lobbies full of words that look like what the player typed, with a mistake in it.
+func _many_words() -> void:
+	var rules = t.hub.window.page_of("browser")._rules.get_script().new()
+	var rows := []
+	for i in 200:
+		var mods := []
+		for m in 60:
+			mods.append({"name": " ".join(range(6).map(func(n): return "tank%d" % (i * 360 + m * 6 + n))), "id": "m%d" % m, "kind": "", "asks": 1})
+		rows.append({"title": "", "host": "", "game": "", "mode": "", "map": "", "rules": "", "friends": [], "mods": mods})
+	rules.typed = "tankk tamk zzzzz"
+	var words := 0
+	for near in rules._similar(rows).values():
+		words += near.size()
+	t.ok("a list full of similar words doesn't stand still over a typing mistake", words > 0 and words < 50, "%d words to look for in every lobby" % words)

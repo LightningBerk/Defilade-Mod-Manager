@@ -30,8 +30,8 @@ const PRESSES: u32 = 3;
 /// Looks in a row that find our files changed, before anybody hears of it: one may come while a virus
 /// scanner holds a file.
 const CHANGED: u32 = 3;
-/// So long a check counts. `fresh.gd` has the same, in case this program is gone.
 const SITES: usize = if cfg!(feature = "github") { 2 } else { 1 };
+/// So long a check counts. `fresh.gd` has the same, in case this program is gone.
 const COUNTS: Duration = Duration::from_secs(60 * 60);
 
 /// What this program found out since it was started. Nothing of it is kept for the next time.
