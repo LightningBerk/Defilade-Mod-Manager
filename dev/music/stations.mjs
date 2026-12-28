@@ -105,6 +105,12 @@ const tries = {
     for (const key of ["ArrowUp", "ArrowUp", "ArrowUp"]) { await page.keyboard.press(key); await settle(); }
     assert.deepEqual(await first(3), ["own1", "own2", "own3"]);
   },
+  "a missing song is moved, too": async () => {
+    await open("radio");
+    await click(on("Loud"));
+    await drag(await middle(`${song("w1")} .grip`), await middle(song("own9"), -12));
+    assert.equal((await station("a3")).songs[0], "w1");
+  },
   "songs in and out": async () => {
     await open("radio");
     await click(on("Winter"));

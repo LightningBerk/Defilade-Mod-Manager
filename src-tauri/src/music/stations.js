@@ -574,6 +574,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return list;
   }
 
+  const coverOf = (id) => (radio.songs().has(id) ? radio.cover(radio.songs().get(id), 30) : el("span", "station-hole", icon("music-note")));
   function heardOn(cover, song, ids) {
     if (song.gone || song.damaged) return cover;
     cover.append(radio.listenButton(song, ids));
@@ -615,7 +616,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Shows where the song would go, and scrolls at the edges.
   function holdSong(e, stationId, id, title) {
-    const picture = el("div", "station-lift", radio.cover(radio.songs().get(id), 30), el("b", "", title));
+    const picture = el("div", "station-lift", coverOf(id), el("b", "", title));
     const clear = () => document.querySelectorAll(".station-song.here, .station-songs.end").forEach((n) => n.classList.remove("here", "end"));
     let mouse = null;
     let turning = 0;
