@@ -51,7 +51,16 @@ document.addEventListener("DOMContentLoaded", () => {
   const tell = (what, undo = null) => radio.change(what, undo && ((back) => ({ ...undo(back), command: "station_do" })), "station_do");
   const redraw = () => radio.draw();
   const later = queueMicrotask; // After a drawing that was asked for before.
-  const asked = (what, more = {}) => tell({ do: "ask", what, song: "", station: "", ...more });
+  // The game answers within a second or two. Until then the page shows what was asked for.
+  const ASKED_MS = 3000;
+  let wish = { what: "", station: "", end: 0 };
+  const waitsFor = (what) => Date.now() < wish.end && wish.what === what;
+  function asked(what, more = {}) {
+    wish = { what, station: "", ...more, end: Date.now() + ASKED_MS };
+    setTimeout(() => radio.draw(), ASKED_MS + 50);
+    return tell({ do: "ask", what, song: "", station: "", ...more });
+  }
+  const isPaused = (playing) => waitsFor("pause") || (playing.paused && !waitsFor("resume"));
 
   function show(page, of = null) {
     Object.assign(here, { page, of, menu: "", naming: null, clash: null, adding: false, find: "" });
@@ -355,6 +364,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const { playing, parked } = known();
     if (playing ? playing.tuned === station : parked?.tuned === station)
       return el("span", `station-playing${heard(playing) ? "" : " later"}`, icon("music-radio"), heard(playing) ? "Playing" : playing ? "Plays after the mission" : "Plays at the next start");
+    if (playing && waitsFor("tune") && wish.station === station) return el("span", "station-playing later", icon("music-radio"), "Tuning in");
     if (!playing) node.title = `${node.getAttribute("aria-label") ? `${node.getAttribute("aria-label")}. ` : ""}It plays when you start Defilade`;
     return node;
   }
@@ -884,8 +894,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const where = playing.mission ? `Steered by ${playing.mission}`
       : playing.tuned === "auto" ? `Auto${line ? `, ${lowerFirst(line.name)}` : ""}${station ? `: ${station.name}` : ""}`
       : station ? `${at(station.dial)}, ${station.name}` : `${at(playing.dial)}, between two stations`;
-    const toggle = press("pause", "radio-play", () => asked(playing.paused ? "resume" : "pause"), icon(playing.paused ? "play" : "music-pause"));
-    toggle.setAttribute("aria-label", playing.paused ? "Go on in the game" : "Pause in the game");
+    const paused = isPaused(playing);
+    const toggle = press("pause", "radio-play", () => asked(paused ? "resume" : "pause"), icon(paused ? "play" : "music-pause"));
+    toggle.setAttribute("aria-label", paused ? "Go on in the game" : "Pause in the game");
     toggle.title = toggle.getAttribute("aria-label");
     const next = small("next", "music-next", "Next song in the game", () => asked("next"));
     toggle.disabled = !playing.song;
