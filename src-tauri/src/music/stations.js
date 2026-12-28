@@ -42,6 +42,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const at = (dial) => dial.toFixed(1);
   const halves = (dial) => Math.round(dial * 2) / 2;
 
+  // What a mission plays isn't on the dial. The radio comes back to its place afterwards.
+  const heard = (playing) => Boolean(playing && !playing.mission);
   const known = () => radio.now.all?.stations ?? { all: [], removed: [], auto: [], playing: null, parked: null };
   const byDial = () => [...known().all].sort((a, b) => a.dial - b.dial);
   const opened = () => known().all.find((s) => s.id === radio.now.station);
@@ -117,7 +119,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const auto = playing?.tuned === "auto" || (!playing && parked?.tuned === "auto");
     const line = LINES.find((l) => l.id === playing?.moment);
     const autoButton = press("dial auto", `dial-auto${auto ? " on" : ""}`, () => openStation(""),
-      el("b", "", "Auto"), el("span", "", playing?.tuned === "auto" && line ? line.name : "Follows the match"), auto && el("i", playing ? "needle" : "needle parked"));
+      el("b", "", "Auto"), el("span", "", playing?.tuned === "auto" && line && heard(playing) ? line.name : "Follows the match"), auto && el("i", heard(playing) ? "needle" : "needle parked"));
     autoButton.title = "What Auto plays in each part of a match";
     const scale = el("div", "dial-scale");
     Object.assign(scale.dataset, { low, high });
@@ -160,7 +162,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const game = [x(GAME) - 42, x(GAME) + 42];
       if (GAME > low && GAME < high) {
         const node = put(el("div", "dial-game"), x(GAME));
-        node.title = "The game's own radio, 52.1";
+        node.title = "Defilade's own radio. Your stations can't stand here";
         if (fits(...game)) node.append(el("span", "", "Game radio"), el("small", "", "52.1"));
       }
 
@@ -183,7 +185,7 @@ document.addEventListener("DOMContentLoaded", () => {
         else if (sign.free) node.onpointerdown = (e) => holdStation(e, sign, scale, low, high);
       }
       const needle = playing ? (playing.tuned === "auto" ? 0 : playing.dial || all.find((s) => s.id === playing.station)?.dial) : parked?.tuned !== "auto" && parked?.dial;
-      if (needle) put(el("i", playing ? "needle" : "needle parked"), x(needle)).title = playing ? "This plays now" : "The radio was left here";
+      if (needle) put(el("i", heard(playing) ? "needle" : "needle parked"), x(needle)).title = heard(playing) ? "This plays now" : playing ? "The radio comes back to this" : "The radio was left here";
       if (held?.moved && ["station", "new"].includes(held.kind)) {
         const node = put(el("div", `dial-held${held.taken ? " taken" : ""}`, el("b", "", held.name), el("small", "", at(held.dial))), x(held.dial));
         node.setAttribute("aria-hidden", "true");
@@ -352,7 +354,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function tuneButton(station, node) {
     const { playing, parked } = known();
     if (playing ? playing.tuned === station : parked?.tuned === station)
-      return el("span", `station-playing${playing ? "" : " later"}`, icon("music-radio"), playing ? "Playing" : "Plays at the next start");
+      return el("span", `station-playing${heard(playing) ? "" : " later"}`, icon("music-radio"), heard(playing) ? "Playing" : playing ? "Plays after the mission" : "Plays at the next start");
     if (!playing) node.title = `${node.getAttribute("aria-label") ? `${node.getAttribute("aria-label")}. ` : ""}It plays when you start Defilade`;
     return node;
   }
@@ -363,13 +365,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const { playing, removed } = known();
     const out = [drawDial(null)];
     if (playing?.problems.length) out.push(alert("", `The radio couldn't play ${playing.problems.slice(0, 3).map(([file]) => file).join(", ")}${playing.problems.length > 3 ? ` and ${playing.problems.length - 3} more` : ""}. It goes on with the next song.`));
+    if (playing?.mission) out.push(el("p", "station-mission", icon("music-radio"), el("span", "", el("b", "", playing.mission), " plays its own music right now. After it, your radio goes on where it was.")));
     out.push(autoPart(playing), stationList());
     if (removed.length) out.push(removedPart(removed));
     return out;
   }
 
   function autoPart(playing) {
-    const onAir = playing?.tuned === "auto";
+    const onAir = heard(playing) && playing.tuned === "auto";
     const tune = tuneButton("auto", press("tune auto", "", () => tuneTo("auto"), icon("music-radio"), "Tune in"));
     return el("section", "", el("div", "station-title", el("div", "", el("h3", "", "Auto follows the match"), el("p", "muted", "Pick a station for each part. Every other station just keeps playing until you turn the dial.")), tune),
       el("div", "station-box", ...LINES.map((line, i) => autoLine(line, known().auto[i], onAir && playing.moment === line.id ? playing : null))));
@@ -409,7 +412,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const shown = all.filter((s) => s.name.toLowerCase().includes(words) || at(s.dial).startsWith(words));
     const { playing } = known();
     const row = (s) => {
-      const node = el("li", `station-row${playing?.tuned === s.id ? " on" : ""}`,
+      const node = el("li", `station-row${heard(playing) && playing.tuned === s.id ? " on" : ""}`,
         press(`open ${s.id}`, "row", () => openStation(s.id), el("b", "number", at(s.dial)), mosaic(s, 30), el("b", "station-name", s.name), el("small", "muted", lengthOf(s)),
           el("span", `station-in${linesWith(s.id).length > 2 ? " short" : ""}`, ...linesWith(s.id).map(inAuto))),
         tuneButton(s.id, small(`tune ${s.id}`, "play", `Tune in to ${s.name}`, () => tuneTo(s.id))));
@@ -537,6 +540,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function songList(station, mine, playing) {
     const wanted = new Map(station.wanted.map((w) => [w.id, w]));
     const list = el("ol", "station-songs");
+    const playable = songsOf(station).filter((s) => !s.gone && !s.damaged).map((s) => s.id);
     const rows = station.songs.map((id, i) => {
       const song = radio.songs().get(id);
       const about = song ?? wanted.get(id) ?? { title: "A song that is gone", artist: "", seconds: 0 };
@@ -545,7 +549,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const row = el("li", `station-song${plays ? " on" : ""}${no ? " off" : ""}${held?.kind === "song" && held.moved && held.id === id ? " dragged" : ""}`,
         mine && grip(station, id, i, about.title),
         el("span", "number", plays ? icon("music-radio") : String(i + 1)),
-        song ? heardOn(radio.cover(song, 30), song, station) : el("span", "station-hole", icon("music-note")),
+        song ? heardOn(radio.cover(song, 30), song, playable) : el("span", "station-hole", icon("music-note")),
         song ? press(`song ${id}`, "row", () => radio.openSong(id), el("b", "", about.title), el("small", "muted", about.artist || "No artist")) : el("span", "row", el("b", "", about.title), el("small", "muted", about.artist || "No artist")),
         no && el("small", "warn", no),
         !song && press(`choose ${id}`, "", () => chooseFor(station, id), icon("folder"), "Choose the file"),
@@ -560,10 +564,9 @@ document.addEventListener("DOMContentLoaded", () => {
     return list;
   }
 
-  function heardOn(cover, song, station) {
+  function heardOn(cover, song, ids) {
     if (song.gone || song.damaged) return cover;
-    const all = songsOf(station).filter((s) => !s.gone && !s.damaged).map((s) => s.id);
-    cover.append(radio.listenButton(song, all));
+    cover.append(radio.listenButton(song, ids));
     if (radio.heard() === song.id) cover.classList.add("heard");
     return cover;
   }
@@ -881,7 +884,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const where = playing.mission ? `Steered by ${playing.mission}`
       : playing.tuned === "auto" ? `Auto${line ? `, ${lowerFirst(line.name)}` : ""}${station ? `: ${station.name}` : ""}`
       : station ? `${at(station.dial)}, ${station.name}` : `${at(playing.dial)}, between two stations`;
-    const toggle = press("pause", "station-round", () => asked(playing.paused ? "resume" : "pause"), icon(playing.paused ? "play" : "music-pause"));
+    const toggle = press("pause", "radio-play", () => asked(playing.paused ? "resume" : "pause"), icon(playing.paused ? "play" : "music-pause"));
     toggle.setAttribute("aria-label", playing.paused ? "Go on in the game" : "Pause in the game");
     toggle.title = toggle.getAttribute("aria-label");
     const next = small("next", "music-next", "Next song in the game", () => asked("next"));
@@ -889,7 +892,7 @@ document.addEventListener("DOMContentLoaded", () => {
     next.disabled = !playing.song;
     const place = el("i");
     place.style.width = `${playing.length ? Math.min(100, (playing.at / playing.length) * 100) : 0}%`;
-    return el("div", "station-bar", song ? radio.cover(song, 42) : el("span", "station-hole", icon("music-note")),
+    return el("div", "radio-bar station-bar", song ? radio.cover(song, 42) : el("span", "station-hole", icon("music-note")),
       el("div", "station-name", el("b", "", title), el("small", "muted", where)), toggle, next,
       ...(playing.length ? [el("span", "number", radio.clock(playing.at)), el("span", "station-place", place), el("span", "number", radio.clock(playing.length))] : []));
   }

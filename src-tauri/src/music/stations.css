@@ -219,14 +219,18 @@
 .station-ask button b { font-weight: 600; }
 
 /* What plays in the game */
-.station-bar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
 .station-bar > .station-name { flex: 0 1 230px; }
 .station-bar > .number { font-size: 12px; color: var(--muted); }
-.station-round { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; color: #15171b; background: var(--text); }
-.station-round:hover:enabled { background: #fff; }
-.station-round:disabled { background: var(--edge); }
 .station-place { flex: 1; min-width: 30px; height: 4px; border-radius: 2px; background: var(--edge); }
 .station-place i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
 
 /* The page */
 .radio-body:has(> .station-dial, > .station-head) { gap: 16px; padding: 14px 16px 20px; }
+#radio .station-bar .radio-play:disabled { background: var(--edge); }
+.station-bar .station-hole { width: 42px; height: 42px; }
+.station-mission { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.station-mission svg { flex: none; color: var(--accent); }
+.station-mission b { font-weight: 600; }
+.station-box > .station-song > .number { flex: none; }
+.station-box + .muted { margin-top: 10px; }
+.station-friend .station-step { margin-top: 6px; }
