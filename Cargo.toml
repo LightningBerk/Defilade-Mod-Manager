@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/dmm-core", "src-tauri"]
+members = ["crates/dmm-music", "crates/dmm-core", "src-tauri"]
 
 [workspace.package]
 version = "0.6.2-test.1"
