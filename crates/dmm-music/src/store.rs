@@ -967,17 +967,17 @@ fn songs_in(json: &Map<String, Value>, dir: &Path, of_the_mod: bool) -> Vec<Song
             shape: text("shape", 200),
             cover: s["cover"] == true,
             skip: false,
-            moment: if of_the_mod {
-                text("moment", 8)
-            } else {
-                String::new()
-            },
             damaged: s["damaged"] == true,
             added: number("added").max(0.0) as u64,
             even: s["even"] != false,
             measured: match s["even"] == false {
                 true => number("measured").clamp(-24.0, 12.0),
                 false => number("gain").clamp(-24.0, 12.0),
+            },
+            moment: if of_the_mod {
+                text("moment", 8)
+            } else {
+                String::new()
             },
             id,
             file,

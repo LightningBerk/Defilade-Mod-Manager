@@ -42,7 +42,7 @@ if (state === "twice") mods.push(mod("Winter camo", "Winter Camouflage", "1.1.0"
 const boxed = state?.startsWith("scenarios");
 if (boxed) mods.push(mod("scenario_box", "The Scenario Box", "0.1.0", "NotInTheBand", "Scenarios and campaigns."), mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: state === "scenariosgame", needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.2.0", box_is_older: true } }));
 // The same mod just added, without The Scenario Box.
-if (state === "addon") mods.push(mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: false, needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.1.0", box_is_older: false } }));
+if (state === "addon") mods.push(mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: false, needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.1.0", box_is_older: false } }), mod("winter_road", "Winter Road", "1.0.0", "Kestrel", "A station for Defilade - Radio."));
 const needOf = (id, page = null) => {
   const m = mods.find((x) => x.id === id);
   return { id, name: m?.name ?? id, key: m ? { root: 0, entry: m.entry, active_folder: m.active_folder } : null, on: Boolean(m?.active_folder), page };
@@ -260,6 +260,8 @@ const commands = {
   mod_tags: () => {
     // As in tags.rs. The state agreed adds what src-tauri/src/lobby/marks.rs says.
     const adds = mods.filter((m) => m.addon).map((m) => ({ ...keyFrom(m), tags: [{ about: "addon", label: "Scenario Box addon", text: `Adds ${m.addon.scenarios} scenarios to The Scenario Box, which it needs. In the game, they are under Scenarios.`, more: null, sure: true, listed: true }] }));
+    const road = mods.find((m) => m.id === "winter_road");
+    if (road) adds.push({ ...keyFrom(road), tags: [{ about: "station", label: "Radio station", text: 'Adds the station "Winter road" with 2 songs to Defilade - Radio, which it needs. In the game, it has a place of its own on the dial.', more: null, sure: true, listed: true }] });
     if (!["tags", "agreed"].includes(state)) return adds;
     const online = (label, text, more = null, sure = true, listed = true) => ({ about: "online", label, text, more: state === "agreed" ? more : null, sure, listed });
     const battle = (label, text, more = null, sure = true, listed = true) => ({ about: "battle", label, text, more, sure, listed });

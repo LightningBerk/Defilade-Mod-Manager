@@ -11,6 +11,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const UNDO_MS = 30000;
   const ROW = 44; // As in style.css.
 
+  const ORDER = ["stations", "songs", "settings"];
   const tabs = new Map();
   const panels = new Map();
   const start = () => ({
@@ -168,8 +169,8 @@ document.addEventListener("DOMContentLoaded", () => {
   root.addEventListener("focusout", (e) => e.target.matches("input, textarea") && setTimeout(radio.draw));
 
   function headOf(tab) {
-    const nav = el("div", "page-tabs", ...[...tabs].map(([name, { title }]) => {
-      const node = button(`radio tab ${name}`, "", () => radio.go(name), title);
+    const nav = el("div", "page-tabs", ...ORDER.filter((n) => tabs.has(n)).map((name) => {
+      const node = button(`radio tab ${name}`, "", () => radio.go(name), tabs.get(name).title);
       node.setAttribute("role", "tab");
       node.setAttribute("aria-selected", name === now.tab);
       node.tabIndex = name === now.tab ? 0 : -1;

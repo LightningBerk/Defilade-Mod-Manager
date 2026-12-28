@@ -2,7 +2,8 @@
 //!
 //! They inform and never stop anybody. What the author says in `mod.json` counts first. Where
 //! nobody has said anything, the tag says so, because not finding a limit proves nothing.
-//! A mod with scenarios for The Scenario Box has a tag that says so.
+//! A mod with scenarios for The Scenario Box, or a station for Defilade - Radio, has a tag that
+//! says so.
 //! What an agreed lobby can do about a limit is added outside of this file.
 
 use crate::{
@@ -12,6 +13,7 @@ use crate::{
     order::Key,
     scenarios::Addon,
     settings::{self, BattleProcess},
+    stations::{self, Station},
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -25,6 +27,8 @@ const ONLINE: &str = "lobby_mods";
 pub enum About {
     /// It brings scenarios for The Scenario Box.
     Addon,
+    /// It brings a station for Defilade - Radio.
+    Station,
     Online,
     Battle,
 }
@@ -62,8 +66,11 @@ pub fn all(game: &Game, found: &[(Mod, Arc<Record>)]) -> Vec<Tagged> {
     let battles = Battles::read(game);
     let loads = found.iter().filter(|(m, _)| m.problem.is_none());
     let tagged = loads.map(|(m, record)| {
-        let manifest = read_json(&mods::path_of(game, m).join("mod.json")).unwrap_or_default();
+        let dir = mods::path_of(game, m);
+        let manifest = read_json(&dir.join("mod.json")).unwrap_or_default();
         let mut tags: Vec<_> = m.addon.iter().map(addon).collect();
+        // One that Radio can't use brings nothing.
+        tags.extend(stations::station(&dir).ok().flatten().map(station));
         tags.push(online(&manifest, record));
         tags.extend(battles.as_ref().map(|b| b.tag(&m.id, &manifest)));
         let key = Key::of(m);
@@ -81,6 +88,25 @@ fn addon(addon: &Addon) -> Tag {
         about: About::Addon,
         label: "Scenario Box addon",
         text: format!("Adds {what} to The Scenario Box, which it needs. In the game, they are under Scenarios."),
+        more: None,
+        sure: true,
+        listed: true,
+    }
+}
+
+fn station(station: Station) -> Tag {
+    let songs = match station.songs {
+        1 => "one song".into(),
+        n => format!("{n} songs"),
+    };
+    let what = match station.name.as_str() {
+        "" => format!("a station with {songs}"),
+        name => format!("the station \"{name}\" with {songs}"),
+    };
+    Tag {
+        about: About::Station,
+        label: "Radio station",
+        text: format!("Adds {what} to Defilade - Radio, which it needs. In the game, it has a place of its own on the dial."),
         more: None,
         sure: true,
         listed: true,
@@ -278,6 +304,36 @@ mod tests {
         let text = |id| tag(&g, id, About::Online).unwrap().text;
         assert!(text("host").contains("may switch off"));
         assert!(text("packed").contains("x.pck is packed"));
+    }
+
+    #[test]
+    fn names_the_station_that_a_mod_brings() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        put(&g, "plain", "", json!({}));
+        put(&g, "road", "", json!({}));
+        let file = g.mod_roots[0].join("road/radio_station.json");
+        let text = |says: Value| {
+            fs::write(&file, says.to_string()).unwrap();
+            tag(&g, "road", About::Station).map(|t| t.text)
+        };
+        let songs = json!(["a.ogg", { "file": "b.ogg" }]);
+        let good = text(json!({"format": 1, "name": "Winter\nroad", "songs": songs})).unwrap();
+        assert!(good.starts_with("Adds the station \"Winter road\" with 2 songs to"));
+        let unnamed = text(json!({"format": 1, "songs": ["a.ogg"]})).unwrap();
+        assert!(unnamed.starts_with("Adds a station with one song to"));
+        for bad in [
+            json!({"format": 2, "songs": songs}),
+            json!({"songs": songs}),
+            json!({"format": 1, "songs": []}),
+            json!({"format": 1, "songs": vec!["a.ogg"; 101]}),
+            json!([]),
+        ] {
+            assert_eq!(text(bad), None);
+        }
+        fs::write(&file, " ".repeat(256 * 1024 + 1)).unwrap();
+        assert!(tag(&g, "road", About::Station).is_none());
+        assert!(tag(&g, "plain", About::Station).is_none());
     }
 
     #[test]

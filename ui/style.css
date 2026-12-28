@@ -501,6 +501,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .tags { flex: none; display: flex; gap: 5px; }
 .online { --tag: #c6d9f2; --tag-bg: #26354a; --tag-edge: #4a668c; --tag-icon: #6fb0ff; }
 .addon { --tag: #c3e8df; --tag-bg: #1f3d38; --tag-edge: #3f7a6e; --tag-icon: #5cc9b1; }
+.station { --tag: #d3e0b8; --tag-bg: #303a22; --tag-edge: #5f7340; --tag-icon: #a3c065; }
 .battle { --tag: #ddd0f5; --tag-bg: #352b4b; --tag-edge: #6d5a95; --tag-icon: #b99cf0; }
 .tag { height: 20px; gap: 4px; padding: 0 7px 0 5px; font-size: 12px; font-weight: 400; color: var(--tag); background: var(--tag-bg); border-color: var(--tag-edge); border-radius: 10px; }
 .tag:hover:enabled { background: var(--tag-bg); border-color: var(--tag-icon); }

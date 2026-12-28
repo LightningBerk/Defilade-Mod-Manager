@@ -1,11 +1,11 @@
-// Tags beside the names of mods: scenarios for The Scenario Box, and how a mod is limited online and in solo battles. The program
+// Tags beside the names of mods: scenarios for The Scenario Box, a station for Defilade - Radio, and how a mod is limited online and in solo battles. The program
 // sends them, texts included. A dashed one means that nobody has said.
 
 let tags = new Map(); // By the mod's place in the list.
 let tipFor = ""; // Which tag's explanation is open.
 
 const tagsOf = (mod) => tags.get(placeOf(mod)) ?? [];
-const TAG_ICONS = { addon: "box", online: "globe", battle: "process" };
+const TAG_ICONS = { addon: "box", station: "radio", online: "globe", battle: "process" };
 const tagIcon = (tag) => icon(TAG_ICONS[tag.about] ?? "info");
 const tagClass = (tag) => `${tag.about in TAG_ICONS ? tag.about : ""} ${tag.sure ? "" : "unsure"}`;
 const tagId = (mod, tag) => `tag ${tag.about} ${placeOf(mod)}`;
@@ -44,19 +44,21 @@ function tagButtons(mod) {
 }
 
 function tagSection(mod) {
-  // What it adds has a section of its own (addonSection).
+  // What it adds to The Scenario Box has a section of its own (addonSection).
   const about = tagsOf(mod).filter((t) => t.about !== "addon");
-  if (!about.length) return "";
-  return el("section", "", el("h3", "", "How it runs"), ...about.map((tag) => {
-    const label = tag.label.toLowerCase();
-    const others = view.mods.filter((m) => hasTag(m, label)).length;
-    const same = others > 1 && button(`same ${tag.about}`, "link", () => {
-      $("filter").value = tag.label;
-      draw();
-    }, `Show all ${others}`);
-    return el("div", `runs ${tagClass(tag)}`, tagIcon(tag), el("div", "",
-      el("div", "runs-name", el("b", "", tag.label), same), el("small", "", tag.text), tagMore(tag)));
-  }));
+  const part = (title, tags) => tags.length ? el("section", "", el("h3", "", title), ...tags.map((tag) => tagRow(mod, tag))) : "";
+  return [part("Radio", about.filter((t) => t.about === "station")), part("How it runs", about.filter((t) => t.about !== "station"))];
+}
+
+function tagRow(mod, tag) {
+  const label = tag.label.toLowerCase();
+  const others = view.mods.filter((m) => hasTag(m, label)).length;
+  const same = others > 1 && button(`same ${tag.about}`, "link", () => {
+    $("filter").value = tag.label;
+    draw();
+  }, `Show all ${others}`);
+  return el("div", `runs ${tagClass(tag)}`, tagIcon(tag), el("div", "",
+    el("div", "runs-name", el("b", "", tag.label), same), el("small", "", tag.text), tagMore(tag)));
 }
 
 function showTip(node, tag) {
