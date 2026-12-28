@@ -351,7 +351,7 @@ func _row_teams(lb, out: Array, push: bool) -> void:
 func _row_hunt_teams(lb, out: Array) -> void:
 	var slots: Script = _s["modes/hunt_slots.gd"]
 	var now: Vector2i = lb.hunt_layout()
-	var all: Array = Array(slots.LAYOUT_ORDER)
+	var all: Array = slots.LAYOUT_ORDER.duplicate()      # the game's own list can't be sorted
 	all.sort_custom(func(a, b): return a.x * 100 + a.y < b.x * 100 + b.y)
 	var choices := []
 	for lay: Vector2i in all:
@@ -801,7 +801,8 @@ func move_bots(to: Dictionary) -> Callable:
 
 func _put_bots(lb, held: Dictionary) -> void:
 	if _hunt(lb):
-		lb.set_rts_data("ai", ",".join(PackedStringArray(held.keys())))
+		# People come first, as in the other games, where the game sees to that itself.
+		lb.set_rts_data("ai", ",".join(PackedStringArray(held.keys().filter(func(s): return int(lb.seats.get(s, 0)) == 0))))
 	elif lb.rts():
 		_rts()._put_bots(lb, held)
 	else:
@@ -1101,6 +1102,8 @@ func put(words: Dictionary) -> String:
 			lb.set_rts_data(key, text)
 	lb.fit_members()
 	lb._arbitrate()
+	if _hunt(lb) and not bots().is_empty():
+		_put_bots(lb, bots())
 	_people_first(lb, sat)
 	_games()._roll_first(lb)
 	return why
