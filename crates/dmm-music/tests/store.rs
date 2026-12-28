@@ -453,3 +453,58 @@ fn says_when_it_is_full() {
         .iter()
         .all(|a| a.why.as_ref().unwrap().contains("full")));
 }
+
+#[test]
+fn never_puts_back_more_than_it_shows() {
+    let t = start();
+    let ids = add(&t, &["a.wav", "b.wav"]);
+    t.store.remove(&ids).unwrap();
+    let file = t._dir.path().join("mod_music/radio/library.json");
+    let mut library: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let one = library["removed"][0].clone();
+    library["songs"] = (0..1999)
+        .map(|i| {
+            let mut song = one.clone();
+            song["id"] = format!("{i:016x}").into();
+            song
+        })
+        .collect();
+    fs::write(&file, library.to_string()).unwrap();
+    assert_eq!(t.store.put_back_all(&ids).unwrap(), 1);
+    let left = t.store.removed().unwrap();
+    assert_eq!(left.len(), 1);
+    assert!(!left[0].gone);
+    let why = t.store.put_back(&left[0].id).unwrap_err();
+    assert!(why.to_string().contains("full"));
+}
+
+#[test]
+fn emptying_takes_a_song_whose_file_was_in_use() {
+    let t = start();
+    let ids = add(&t, &["a.wav", "b.wav"]);
+    let dir = t._dir.path().join("mod_music/radio");
+    let before = t.store.songs().unwrap();
+    let file = &before.iter().find(|s| s.id == ids[0]).unwrap().file;
+    t.store.remove(&ids[..1]).unwrap();
+    // As if the game had it open, and it couldn't be moved.
+    fs::rename(dir.join("removed").join(file), dir.join("songs").join(file)).unwrap();
+    t.store.empty_removed().unwrap();
+    assert!(t.store.adopt(&never()).unwrap().is_empty());
+    let after = t.store.songs().unwrap();
+    assert!(after.iter().all(|s| s.id != ids[0]));
+    assert!(after.iter().any(|s| s.id == ids[1] && !s.gone));
+}
+
+#[test]
+fn emptying_leaves_a_file_put_there_again_by_hand() {
+    let t = start();
+    let ids = add(&t, &["a.wav"]);
+    let dir = t._dir.path().join("mod_music/radio");
+    let all = t.store.songs().unwrap();
+    let file = &all.iter().find(|s| s.id == ids[0]).unwrap().file;
+    let bytes = fs::read(dir.join("songs").join(file)).unwrap();
+    t.store.remove(&ids).unwrap();
+    fs::write(dir.join("songs").join(file), bytes).unwrap();
+    t.store.empty_removed().unwrap();
+    assert!(dir.join("songs").join(file).is_file());
+}

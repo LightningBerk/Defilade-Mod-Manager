@@ -601,8 +601,10 @@ impl Store {
             entries(&self.library()?, "removed").to_vec().into(),
         );
         let mut all = songs_in(&json, &self.dir.join("songs"), false);
-        for (song, raw) in all.iter_mut().zip(entries(&json, "songs")) {
-            let kept = raw["kept_as"].as_str().filter(|k| fits(k));
+        for song in &mut all {
+            // By its id, because an entry that makes no sense was left out.
+            let raw = entries(&json, "songs").iter().find(|r| r["id"] == *song.id);
+            let kept = raw.and_then(|r| r["kept_as"].as_str()).filter(|k| fits(k));
             song.gone =
                 song.gone && !kept.is_some_and(|k| is_file(&self.dir.join("removed").join(k)));
         }
@@ -621,9 +623,14 @@ impl Store {
         fs::create_dir_all(&songs).map_err(said)?;
         let mut why = "This song isn't among the removed ones any more.";
         let mut back = Vec::new();
+        let room = MOST_SONGS.saturating_sub(entries(&library, "songs").len());
         for song in entries(&library, "removed") {
             if !ids.iter().any(|id| song["id"] == **id) {
                 continue;
+            }
+            if back.len() >= room {
+                why = FULL; // One more would be in the file, and nobody would see it.
+                break;
             }
             let mut song = song.clone();
             let own = song["file"].as_str().filter(|f| fits(f));
@@ -660,6 +667,14 @@ impl Store {
         let _turn = turn();
         let gone = self.change_library(|l| std::mem::take(list_mut(l, "removed")))?;
         let removed = self.dir.join("removed");
+        // The game had these open, so they couldn't move. Left in `songs`, they would come back as
+        // new ones. Looked up before the folder goes, because a song that did move may since have
+        // been put there again by hand, and that file is the player's.
+        let stuck = |s: &&Value| {
+            let kept = s["kept_as"].as_str().filter(|k| fits(k));
+            kept.is_some_and(|k| !is_file(&removed.join(k)))
+        };
+        let stuck: Vec<&Value> = gone.iter().filter(stuck).collect();
         // `remove_dir_all` doesn't follow links.
         if removed.symlink_metadata().is_ok_and(|m| m.is_dir()) {
             fs::remove_dir_all(&removed).map_err(said)?;
@@ -668,6 +683,17 @@ impl Store {
             .iter()
             .filter_map(|s| Some(s["id"].as_str()?.into()))
             .collect();
+        let library = self.library()?;
+        let used = |f: &str| entries(&library, "songs").iter().any(|s| s["file"] == *f);
+        for song in stuck {
+            let file = song["file"].as_str().filter(|f| fits(f) && !used(f));
+            let Some(path) = file.map(|f| self.dir.join("songs").join(f)) else {
+                continue;
+            };
+            if is_file(&path) && song["size"].as_u64() == Some(size_of(&path)) {
+                let _ = fs::remove_file(path);
+            }
+        }
         for id in ids.iter().filter(|id| fits(id)) {
             let _ = fs::remove_file(self.dir.join("covers").join(format!("{id}.png")));
         }

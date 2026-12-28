@@ -50,7 +50,7 @@
     new: ({ name, dial, songs: ids }) => { const id = nextId(); stations.push(station(id, name || "New station", freeDial(dial), [...ids])); return id; },
     share: ({ station: id }) => {
       const s = at(stations, id, "station");
-      const lines = s.songs.map((x) => songs.find((y) => y.id === x) ?? s.wanted.find((y) => y.id === x)).map((x, i) => `${i + 1}. ${x.title} | ${x.artist} | ${Math.floor(x.seconds / 60)}:${String(x.seconds % 60).padStart(2, "0")}`);
+      const lines = s.songs.map((x) => songs.find((y) => y.id === x) ?? s.wanted.find((y) => y.id === x)).filter(Boolean).map((x, i) => `${i + 1}. ${x.title} | ${x.artist} | ${Math.floor(x.seconds / 60)}:${String(x.seconds % 60).padStart(2, "0")}`);
       return `${s.name}, a station for Defilade - Radio\nPlace on the dial: ${s.dial.toFixed(1)}\n\`\`\`\n${lines.join("\n")}\n\`\`\`\nTo add it: Mod pages, Defilade - Radio, New station, From a friend, and paste this text.`;
     },
     paste: ({ text, name, dial, chosen }) => {

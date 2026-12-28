@@ -79,6 +79,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   const playable = (items) => items.filter((s) => s.id && !isLost(s)).map((s) => s.id);
 
+  let chipsAt = 0;
   function chips(own, loose) {
     const chip = (id, number, ...name) => {
       const node = button(`radio chip ${id}`, "radio-chip", () => ((now.station = id), radio.draw()), ...name, el("small", "", number));
@@ -91,6 +92,15 @@ document.addEventListener("DOMContentLoaded", () => {
       (loose.length > 0 || now.station === NONE) && chip(NONE, loose.length, "On no station"));
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", "Show only");
+    // Without a bar to pull, a mouse's wheel is the only way to the last stations.
+    box.addEventListener("wheel", (e) => {
+      if (e.deltaX || e.ctrlKey || box.scrollWidth <= box.clientWidth) return;
+      e.preventDefault();
+      box.scrollLeft += e.deltaMode ? e.deltaY * 30 : e.deltaY;
+    }, { passive: false });
+    // Every drawing makes the row anew, and it stays where it was.
+    box.addEventListener("scroll", () => (chipsAt = box.scrollLeft));
+    queueMicrotask(() => (box.scrollLeft = chipsAt));
     return box;
   }
 
