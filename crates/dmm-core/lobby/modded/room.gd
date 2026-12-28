@@ -129,9 +129,9 @@ func back() -> bool:
 	return false
 
 
-## One begins on what comes next, not on the first seat.
+## One begins on what comes next, not on the first seat. With a password, that is the field for it.
 func wants_foot() -> bool:
-	return true
+	return _line.at_door() == ""
 
 
 func foot() -> Array:
@@ -323,6 +323,8 @@ func refresh() -> void:
 	if _lobby != _line.number():
 		_begin()
 	var at_door: bool = _line.at_door() != ""
+	if at_door and not _door.visible:
+		_door_edit.grab_focus.call_deferred()     # it can be heard of only after the page has opened
 	_door.visible = at_door
 	_inside.visible = not at_door
 	if at_door:
@@ -1192,8 +1194,17 @@ func _draw_status(people: Array) -> void:
 	elif not _am_ready():
 		text = _without_seat() if _seats.seat_of(_line.me()) == "" else "Press Ready when you want to play."
 	elif _not_ready(people).is_empty():
-		text = "Everybody is ready. %s starts the match." % _look.plain(_name_of(_line.owner_number()), NAME_MOST)
-		kind = "good"
+		var host: String = _look.plain(_name_of(_line.owner_number()), NAME_MOST)
+		var empty := _empty_side()
+		if empty != "":
+			text = "Everybody is ready, but nobody is on the %s side. %s starts the match." % [empty, host]
+			kind = "text"
+		elif _ready_left != "":
+			text = "You are still ready from the last match. %s starts the next one." % host
+			kind = "text"
+		else:
+			text = "Everybody is ready. %s starts the match." % host
+			kind = "good"
 	else:
 		text = "Waiting for %s." % _names(_not_ready(people))
 	if text == "" and _line.status() != "":

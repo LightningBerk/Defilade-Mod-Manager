@@ -22,6 +22,7 @@ extends Node
 const KEEP := "dmm_lobby"
 ## What goes from us to the next one when all mods are loaded again.
 const HANDED := "dmm_lobby_handed"
+const PASSED := "dmm_lobby_passed"
 const CONFIG := "lobby.json"
 const FORMAT := 1
 const HERE := "127.0.0.1"
@@ -97,7 +98,11 @@ var _looked := {}
 var _asked := {}
 var _parts
 var _part_sign: CanvasLayer
-var _agree := false
+var _agrees := false                 # in the manager
+var _agree := false                  # the same, unless `fresh` keeps it from counting
+var _rest_page
+var _rest_said := []                 # lobby and reason for which the page came by itself
+var fresh                            # fresh.gd: whether this is the newest manager
 var _scripts := {}
 # id -> print of what came in during this match and waits for the next one.
 var _agreed := {}                   # our mods when everybody had last said yes
@@ -170,8 +175,8 @@ func _mod_init(api) -> void:
 	var config := _read(_api.resolve_path(CONFIG))
 	# Kept through a reload of all mods, which may come much later.
 	# The battle's process starts whenever a match does, and does nothing without its window's word.
-	var fresh: bool = _se.has_meta(KEEP) or _value(SOLO_SPLIT, "is_child") == true or absf(Time.get_unix_time_from_system() - float(config.get("made", 0))) < START_LIMIT
-	if int(config.get("format", 0)) != FORMAT or not fresh or not config.get("mods") is Dictionary:
+	var is_new: bool = _se.has_meta(KEEP) or _value(SOLO_SPLIT, "is_child") == true or absf(Time.get_unix_time_from_system() - float(config.get("made", 0))) < START_LIMIT
+	if int(config.get("format", 0)) != FORMAT or not is_new or not config.get("mods") is Dictionary:
 		_say("Not in use: the manager didn't start this game with \"Allow Multiplayer Mods\" on.")
 		set_process(false)
 		_take_over(false)
@@ -180,7 +185,9 @@ func _mod_init(api) -> void:
 	# With the manager's list, which has a mod before the game loads it. Or it looks like other files for a moment.
 	if _se.has_signal("mods_changed"):
 		_se.connect("mods_changed", _look_at_list)
-	_agree = config.get("agree") == true
+	_agrees = config.get("agree") == true
+	fresh = _api.load_script("fresh.gd").new()
+	fresh.setup(_api)
 	_listed = config["mods"]
 	_private = _ids(config.get("private"))
 	_resting = config["resting"] if config.get("resting") is Dictionary else {}
@@ -207,11 +214,19 @@ func _mod_init(api) -> void:
 		_parts.setup(_api, _asking.line, _asking.consent)
 		_part_sign = _api.load_script("part_sign.gd").new()
 		add_child(_part_sign)
+		if DisplayServer.get_name() != "headless":
+			_rest_page = _api.load_script("rest_page.gd").new()
+			_rest_page.setup(_api.load_script("modded_look.gd").new(_api.load_script("consent.gd")), fresh)
+			_rest_page.is_covered = _asking.is_covered
+			add_child(_rest_page)
+		_asking.consent.passed_in = int(_se.get_meta(PASSED, 0))
+		_look_at_manager()
 		_tell_mods()
 		if DisplayServer.get_name() != "headless":
 			_modded = _api.load_script("modded_hub.gd").new()
 			_modded.setup(_api, self)
 			add_child(_modded)
+			_rest_page.use(_modded.look)
 			_modded.set_mods(_asking.consent.my_mods(), _asking.consent.loader)
 	_write_state()
 
@@ -685,12 +700,42 @@ func _look_at_list() -> void:
 		var config := _read(_api.resolve_path(CONFIG))
 		if int(config.get("format", 0)) == FORMAT and config.get("mods") is Dictionary: # Or it is being written right now.
 			_list_time = time
-			_agree = config.get("agree") == true
+			_agrees = config.get("agree") == true
 			_listed = config["mods"]
 			if not _has_begun():
 				_private = _ids(config.get("private"))
 				_resting = config["resting"] if config.get("resting") is Dictionary else {}
+	_look_at_manager()
 	_look_at_mods()
+
+# Without a check that says that this is the newest manager, nothing is agreed. What runs in a match stays.
+func _look_at_manager() -> void:
+	fresh.look()
+	_agree = _agrees and (fresh.is_ok() or (_agree and _state == "good"))
+	if _asking != null:
+		_asking.consent.app = fresh.mark()
+		_se.set_meta(PASSED, _asking.consent.passed_in)
+	_look_at_rest()
+
+# Whoever wants to host or join a modded lobby gets the page then. In a lobby it comes once by itself, if mods wait for
+# answers there or it is one of ours. Nobody is thrown out of one.
+func _look_at_rest() -> void:
+	if _rest_page == null:
+		return
+	if _api.is_in_match() or _has_begun():
+		_rest_page.close()
+		return
+	var lobby: int = _asking.line.lobby()
+	if lobby == 0 or fresh.is_ok() or fresh.state == "checking":
+		return
+	var ours: bool = _modded != null and _modded.line.number() != 0
+	if (ours or _asking.consent.question != "") and _rest_said != [lobby, fresh.state]:
+		_rest_said = [lobby, fresh.state]
+		say_rest()
+
+func say_rest(then := Callable()) -> void:
+	if _rest_page != null:
+		_rest_page.open(then)
 
 # What counts is what DefiladeSE really runs. Its F9 menu can switch a mod on or off at any time,
 # and a mod can fail to load. If that changes anything, everybody has to agree again.
@@ -1048,6 +1093,8 @@ func _verdict(shape: String, others: Array, leads: bool) -> Dictionary:
 			if _asked.has(id):
 				still_there[id] = str(_asked[id].get("print"))
 		verdict = {"said": "good", "why": "", "on": still_there, "off": {}, "at_host": still_there.keys().filter(func(id): return kind_for_all(id, _asked[id], others) == "host")}
+	elif not _was_good and consent.people().any(func(p): return p.why.begins_with("app ")):
+		return {"said": "bad", "why": "Not everybody's mod manager is known to be the newest one."}
 	elif consent.mine() == null and not _was_good and not consent.can_agree():
 		return {"said": "bad", "why": "Not everybody's mods could be shown, so nobody could be asked."}
 	elif consent.mine() == null:

@@ -40,6 +40,23 @@ const KIND := {
 	"reload": ["Off for now", "A player's game has to load it again first, with Reload Mods in the F9 menu."],
 	"": ["Not tested online", "Nobody has said whether it works online."],
 }
+## What keeps somebody's manager from counting (`app_problem` in consent.gd). A copy that was changed on purpose can say
+## anything, so these texts claim nothing about anybody.
+const APPS := {
+	"old": "has a mod manager that needs an update. Nobody can agree until then.",
+	"older": "has an older version of the mod manager. Nobody can agree until they update it.",
+	"newer": "has a newer version of the mod manager. Update yours, then you can agree.",
+	"unsure": "has a mod manager that couldn't check for updates. Nobody can agree until it has.",
+	"changed": "has a mod manager whose files in the game were changed. Nobody can agree until they start the game from it again.",
+	"other": "has a mod manager that isn't built like yours, although the version is the same. One of the two isn't the published one, so nobody can agree.",
+	"silent": "has a mod manager that doesn't say its version. Nobody can agree until they update it.",
+}
+const APPS_ME := {
+	"old": "need an update of the mod manager first. Nobody can agree until then.",
+	"unsure": "have a mod manager that couldn't check for updates. Nobody can agree until it has.",
+	"changed": "have a mod manager whose files in the game were changed. Close Defilade and press Play in the manager.",
+	"silent": "have a mod manager that doesn't say its version",
+}
 ## Parts of mods that need more words. They are ours and not the host's, so that everybody reads the same.
 const ABOUT := {
 	"scenario_box/gods_eye": "While the battle runs, the host can see the whole map, add, move, heal and remove units on every side, give them orders, and call in fire. "
@@ -781,6 +798,8 @@ func _line(p: Dictionary) -> Dictionary:
 		colour = WARN
 		if p.why == "many":
 			text = "%s too many mods on to show them all, so nobody can agree to them. Fewer mods would help." % ("have" if p.me else "has")
+		elif p.why.begins_with("app "):
+			text = APPS_ME[p.why.trim_prefix("app ")] if p.me else APPS[p.why.trim_prefix("app ")]
 		elif p.why == "newer":
 			text = "has a newer version of the mod manager. Update yours, then you can agree."
 		elif p.why == "older":

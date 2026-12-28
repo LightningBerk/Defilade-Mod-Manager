@@ -107,6 +107,7 @@ func _as_guest() -> void:
 	var lobby: Node = t.me.lobby
 	await t.wait(0.3)
 	t.ok("a password is asked for", _room()._door.visible and not _room()._inside.visible)
+	t.ok("one can type it at once", _room()._door_edit.has_focus())
 	for word in ["wrong", "secret"]:
 		_room()._door_edit.text = word
 		await t.press("Join")
@@ -114,6 +115,8 @@ func _as_guest() -> void:
 		if word == "wrong":
 			t.ok("a wrong one is told", _room()._door.visible and "wrong" in _room()._door_text.text, _room()._door_text.text)
 	t.ok("the right one lets in", _room()._inside.visible and lobby.my_seat() != "")
+	var now: Control = t.get_viewport().gui_get_focus_owner()
+	t.ok("and the focus goes on to Ready", now != null and t.text_of(now) == "READY", t.text_of(now) if now != null else "nowhere")
 	t.ok("a guest has nothing of the host's", t.button("Rename") == null and t.button("Shuffle") == null)
 	await _seat(lobby.seat_of(host.number))
 	t.ok("and can't move or remove", t.button("Move") == null and t.button("Remove") == null)

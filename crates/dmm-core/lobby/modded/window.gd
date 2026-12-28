@@ -35,6 +35,7 @@ var _refresh := false
 var _size_button: Button
 var _size := 0                       # one of SIZES
 var _shown_since := 0
+var _opens := false                  # a page has just opened and hasn't given the focus to anything yet
 var _came := {}                      # when a careful button came that the page did not have: name -> time
 
 
@@ -145,6 +146,7 @@ func _show(to: String, arg = null) -> void:
 	if page == to:
 		_draw_head()
 		redraw_foot()
+		_opens = true
 		_give_focus.call_deferred()
 
 
@@ -219,6 +221,9 @@ func _process(_seconds: float) -> void:
 		if page != "":
 			_draw_head()
 			redraw_foot()
+			# What had it has gone, such as the field for a password. Without it, no key would do anything.
+			if get_viewport().gui_get_focus_owner() == null and not _opens:
+				_focus_the_way_on()
 	if _tell_until != 0 and Time.get_ticks_msec() > _tell_until:
 		tell("")
 		redraw_foot()
@@ -254,6 +259,7 @@ func redraw_foot() -> void:
 			var one: Dictionary = wanted[i]
 			var made: Button = _look.button(_look.plain(one.text, 40), one.get("main", false))
 			made.set_meta("name_of", SAME.get(one.text, one.text))
+			made.set_meta("careful", one.get("main", false) and one.get("careful", false))
 			var stood := before.size() - wanted.size() + i
 			if one.get("careful", false) and stood > 0 and not made.get_meta("name_of") in before:
 				_came[made.get_meta("name_of")] = Time.get_ticks_msec()
@@ -279,11 +285,19 @@ func redraw_foot() -> void:
 		var same := buttons.filter(func(b): return b.get_meta("name_of") == had and not b.disabled)
 		if not same.is_empty():
 			same[0].grab_focus()
-		elif not opening and wanted.any(func(b): return b.get("main", false) and b.get("careful", false)):
-			# Such as Start for whoever was on Ready and has become the host.
-			buttons[0].grab_focus()
-		else:
+		elif opening:
 			focus_main()
+		else:
+			_focus_the_way_on()
+
+
+# The button that stands out. Not a careful one, such as Start for whoever was on Ready and has become the host.
+func _focus_the_way_on() -> void:
+	var buttons := _foot.get_children().filter(func(b): return b is Button)
+	if buttons.any(func(b): return b.get_meta("careful", false)):
+		buttons[0].grab_focus()
+	else:
+		focus_main()
 
 
 func _press(button: Button) -> void:
@@ -300,6 +314,7 @@ func _press(button: Button) -> void:
 
 # The page can take the focus itself in `opened`. Otherwise the first thing in it that can have it does.
 func _give_focus() -> void:
+	_opens = false
 	if page == "":
 		return
 	var now := get_viewport().gui_get_focus_owner()

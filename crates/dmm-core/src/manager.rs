@@ -48,6 +48,28 @@ pub struct Answer {
     pub failed: Vec<Site>,
 }
 
+#[cfg(feature = "lobby-mods")]
+impl Answer {
+    /// For tries without a connection: "" means that nothing newer is out. Nothing for what isn't a version.
+    pub fn made_up(newer: Option<&str>) -> Option<Answer> {
+        let newer = newer.map(|v| {
+            Some(Newer {
+                site: Site::Nexus,
+                version: released(v)?,
+                can_install: false,
+            })
+        });
+        let newer = match newer {
+            Some(one) => vec![one?],
+            None => vec![],
+        };
+        Some(Answer {
+            newer,
+            failed: vec![],
+        })
+    }
+}
+
 pub fn check(app_version: &str) -> Result<Answer> {
     let ours = version(app_version).ok_or("This version has no number")?;
     let answers = [

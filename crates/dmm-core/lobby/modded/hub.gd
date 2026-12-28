@@ -45,6 +45,7 @@ func setup(to_api, to_main = null) -> void:
 	look = part("look").new(consent_rules)
 	line = part("line").new()
 	line.setup(api.get_game, consent_rules)
+	line.rests = rests
 	add_child(line)
 	told = part("told").new(consent_rules)
 	teller = told.Teller.new(told)
@@ -98,6 +99,17 @@ func mine() -> Dictionary:
 ## "Get missing mods" (catchup.gd), or null.
 func catchup() -> Node:
 	return main.get("_catchup") if main != null else null
+
+
+## Why modded lobbies rest at the moment, or "": the mod manager isn't known to be the newest one (fresh.gd).
+func rests() -> String:
+	var fresh = main.get("fresh") if main != null else null
+	return fresh.short() if fresh != null else ""
+
+
+## The page that says so. `then` goes on once it's over.
+func say_rest(then := Callable()) -> void:
+	main.say_rest(then)
 
 
 ## The key of DefiladeSE's menu.
@@ -170,6 +182,8 @@ func _add_button(menu: CanvasLayer) -> void:
 func open() -> void:
 	if line.number() != 0:
 		show_room()
+	elif rests() != "":
+		say_rest(open)
 	elif _cover():
 		window.go("browser")
 

@@ -37,7 +37,7 @@ macro_rules! modded {
     };
 }
 /// Its scripts. `main.gd` loads the others.
-const PARTS: [(&str, &str); 30] = [
+const PARTS: [(&str, &str); 32] = [
     ("main.gd", include_str!("../lobby/main.gd")),
     ("asking.gd", include_str!("../lobby/asking.gd")),
     ("consent.gd", include_str!("../lobby/consent.gd")),
@@ -47,6 +47,8 @@ const PARTS: [(&str, &str); 30] = [
     ("part_sign.gd", include_str!("../lobby/part_sign.gd")),
     ("chat_consent.gd", include_str!("../lobby/chat_consent.gd")),
     ("catchup.gd", include_str!("../lobby/catchup.gd")),
+    ("fresh.gd", include_str!("../lobby/fresh.gd")),
+    ("rest_page.gd", include_str!("../lobby/rest_page.gd")),
     // Modded Multiplayer. In the game's folder its files lie beside the others.
     modded!("hub"),
     modded!("browser"),
@@ -76,7 +78,7 @@ const LIST: &str = "lobby.json";
 /// while they run, and only somebody who saw them before that knows which ones they came with.
 const EARLIER: &str = "dmm-lobby-earlier.json";
 /// Other files that change during a game.
-const DATA: [&str; 7] = [
+const DATA: [&str; 9] = [
     "here.json",
     "leave.json",
     "left.json",
@@ -84,6 +86,8 @@ const DATA: [&str; 7] = [
     "came.json",
     "wanted.json",
     "opened.json",
+    crate::fresh::FILE,
+    crate::fresh::AGAIN,
 ];
 /// What it decided, one file for each copy of the game.
 const STATE: &str = "state-";
@@ -155,7 +159,7 @@ pub(crate) fn is_ours(dir: &Path) -> bool {
 }
 
 /// The window asks for many things at a time, and none may write over what another one just wrote.
-fn alone() -> MutexGuard<'static, ()> {
+pub(crate) fn alone() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
