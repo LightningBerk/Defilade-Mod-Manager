@@ -266,6 +266,9 @@ dialog p { white-space: pre-line; }
 #paste-mods span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #paste-found label { display: block; margin: 12px 0 4px; font-size: 13px; }
 #paste-found input { width: 100%; }
+#by-hand-steps { margin: 10px 0 12px; padding-left: 22px; list-style: decimal; }
+#by-hand-steps li { margin: 5px 0; }
+#by-hand-auto { margin-top: 12px; padding: 10px 12px; background: var(--picked); border-radius: 4px; }
 #changelog-list { max-height: calc(100vh - 200px); overflow-y: auto; margin-top: 10px; padding: 2px 14px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 13px; user-select: text; -webkit-user-select: text; }
 #changelog h3 { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 4px; font-size: 14px; color: var(--text); }
 #changelog h3 span { font-size: 12px; font-weight: 400; color: var(--muted); }

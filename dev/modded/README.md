@@ -30,10 +30,16 @@ the game: it shows that our side is right, not how the game reacts. A script wit
 | `game` | The made-up game itself |
 | `whole` | Menu, list, opening a lobby, others who come, match, rematch, leaving, a normal lobby that stays untouched, joining, being removed |
 | `broken` | Lobbies full of nonsense, Steam that refuses or doesn't answer, a host whose PC crashes |
+| `finding` | A lobby among many: by mod, game or friend. Joining that is stopped, refused or never answered, and more than a hundred lobbies |
+| `strangers` | People with names nobody can see or that look like ours, a host who changes the label, and lobbies of the game opened right after ours |
+| `finding_random` | Lobbies come, change and go while somebody presses at random: the list stays true, and nobody is in a lobby that they didn't choose |
+| `drops` | Random evenings: hosts, players and Steam drop at any moment while somebody presses whatever is there. `SEED=21` begins with another one, `EVENINGS=30` plays more |
 | `restless` | A lobby that says something else at every search, and a host who changes the mods in the moment in which the player joins |
 | `two` | Two copies in two programs, one of them killed in between |
 | `unmodded` | Friends without the manager, also as the lobby's owner |
+| `host_evening` | Three matches in one lobby, each set otherwise, a bot for somebody who leaves, sides swapped, kept as a set-up |
 | `newcomer` | Somebody who only presses the button that stands out |
+| `first_look` | What somebody new could press by mistake (double click, Enter once more), what tells them where they are, larger text in small windows |
 | `keys` | Every page without a mouse |
 | `speed` | What our scripts cost in a frame |
 

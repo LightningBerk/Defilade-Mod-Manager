@@ -9,6 +9,13 @@ signal closed
 
 const LAYER := 60                    # over the game's menu, below the question about mods and "Get missing mods"
 const TELL_FOR := 8.0
+## How large everything is drawn. Every page has to work in LEAST, so more than that isn't offered in a small window.
+const SIZES := [["Text: normal", 1.0], ["Text: large", 1.12], ["Text: largest", 1.25]]
+const LEAST := Vector2(1280, 720)
+const IN_SMALL := 1.12               # at most this much larger by itself where the game draws everything smaller
+const TOO_SOON := 1000               # the second half of a double click isn't meant for the button that comes to that place
+# A button that says something else now and is still the same one. Any other that comes to a place is a new one.
+const SAME := {"Cancel ready": "Ready", "Send the list again": "Get them first", "Send the new list": "Get them first", "Join anyway": "Join"}
 const PAGES := {"browser": "browser", "create": "create", "join": "join_page", "room": "room"}
 
 var page := ""                       # the name of the page that shows, "" while the window is closed
@@ -25,6 +32,10 @@ var _before := []                    # the pages that lead here, the newest last
 var _tell_until := 0
 var _foot_was := []
 var _refresh := false
+var _size_button: Button
+var _size := 0                       # one of SIZES
+var _shown_since := 0
+var _came := {}                      # when a careful button came that the page did not have: name -> time
 
 
 func setup(hub) -> void:
@@ -34,7 +45,6 @@ func setup(hub) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
 	_root = Control.new()
-	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_root)
 
@@ -50,7 +60,14 @@ func _build() -> void:
 	_title = _look.label("", 34, _look.INK, 740, 1)
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	both.add_child(_title)
-	all.add_child(both)
+	both.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head: HBoxContainer = _look.row(16)
+	head.add_child(both)
+	_size_button = _look.chip("")
+	_size_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_size_button.pressed.connect(_next_size)
+	head.add_child(_size_button)
+	all.add_child(head)
 	all.add_child(_look.rule())
 	_slot = MarginContainer.new()
 	_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -67,6 +84,36 @@ func _build() -> void:
 	_news = _look.paragraph("", 2, 14, _look.WARN, 520)
 	_news.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_news.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var saved = _saved()
+	_size = clampi(saved.text_size(), 0, SIZES.size() - 1) if saved != null else 0
+	get_viewport().size_changed.connect(_fit)
+	_fit()
+
+
+# In a small window the game draws everything smaller, down to letters of 9 pixels. Ours stay somewhat larger there, and
+# larger still for those who want it. What a page has less room for scrolls.
+func _fit() -> void:
+	var room := get_viewport().get_visible_rect().size
+	var drawn := get_tree().root.get_final_transform().get_scale().y
+	var most := maxf(minf(room.x / LEAST.x, room.y / LEAST.y), 1.0)
+	var by: float = SIZES[_size][1] * clampf(1.0 / maxf(drawn, 0.1), 1.0, IN_SMALL)
+	scale = Vector2.ONE * minf(by, most)
+	_root.size = room / scale
+	_size_button.text = SIZES[_size][0].to_upper()
+
+
+func _next_size() -> void:
+	_size = (_size + 1) % SIZES.size()
+	var saved = _saved()
+	if saved != null:
+		saved.set_text_size(_size)
+	_fit()
+
+
+# What this PC keeps for our pages: setups.gd.
+func _saved():
+	var panel = _hub.panel("settings")
+	return panel.get("setups") if panel != null else null
 
 
 ## One of PAGES. `arg` is what the page wants, such as the row that was pressed in the list.
@@ -88,6 +135,7 @@ func _show(to: String, arg = null) -> void:
 		_pages[page].closed()
 		_pages[page].hide()
 	page = to
+	_shown_since = Time.get_ticks_msec()
 	_foot_was = []
 	tell("")                         # it was about what was there before
 	visible = true
@@ -184,29 +232,38 @@ func _draw_head() -> void:
 func redraw_foot() -> void:
 	if page == "" or _foot == null:
 		return
-	var wanted := [{"text": "Back", "press": back}]
+	# A page from which this goes somewhere special has `back_words`.
+	var wanted := [{"text": _pages[page].back_words() if _pages[page].has_method("back_words") else "Back", "press": back}]
 	wanted.append_array(_pages[page].foot())
 	var shape := wanted.map(func(b): return [b.text, b.get("main", false)])
+	var had := ""
+	# A page says all that it knows only a moment after it has opened.
+	var opening := Time.get_ticks_msec() - _shown_since < TOO_SOON
 	if shape != _foot_was:
-		# Before the first one goes, because then the others move up.
-		var had := -1
+		# Counted from the right, because the buttons lie there. The first is the way back, at the left.
+		var before := _foot_was.map(func(one): return SAME.get(one[0], one[0]))
+		# Whoever was on a button stays on the one with its name. Another one could have come to its place, such as Leave.
 		for b in _foot.get_children():
 			if b.has_focus():
-				had = b.get_index()
+				had = b.get_meta("name_of", "-")
 		for b in _foot.get_children():
 			_foot.remove_child(b)
 			if b != _news:
 				b.queue_free()
-		for one in wanted:
+		for i in wanted.size():
+			var one: Dictionary = wanted[i]
 			var made: Button = _look.button(_look.plain(one.text, 40), one.get("main", false))
-			made.pressed.connect(func() -> void:
-				if made.has_meta("press"):
-					made.get_meta("press").call())
+			made.set_meta("name_of", SAME.get(one.text, one.text))
+			var stood := before.size() - wanted.size() + i
+			if one.get("careful", false) and stood > 0 and not made.get_meta("name_of") in before:
+				_came[made.get_meta("name_of")] = Time.get_ticks_msec()
+			made.gui_input.connect(func(event: InputEvent) -> void:
+				if event is InputEventMouseButton and event.pressed:
+					made.set_meta("double", event.double_click))
+			made.pressed.connect(_press.bind(made))
 			_foot.add_child(made)
-			if one.text == "Back":
+			if _foot.get_child_count() == 1:
 				_foot.add_child(_news)
-		if had >= 0:
-			(_foot.get_child(mini(had, _foot.get_child_count() - 1)) as Control).grab_focus()
 		_foot_was = shape
 	var buttons := _foot.get_children().filter(func(b): return b is Button)
 	for i in wanted.size():
@@ -218,6 +275,27 @@ func redraw_foot() -> void:
 		if wanted[i].get("main", false) and _tell_until == 0:
 			_news.text = _look.plain(off, 240)
 			_news.add_theme_color_override("font_color", _look.SOFT)
+	if had != "":
+		var same := buttons.filter(func(b): return b.get_meta("name_of") == had and not b.disabled)
+		if not same.is_empty():
+			same[0].grab_focus()
+		elif not opening and wanted.any(func(b): return b.get("main", false) and b.get("careful", false)):
+			# Such as Start for whoever was on Ready and has become the host.
+			buttons[0].grab_focus()
+		else:
+			focus_main()
+
+
+func _press(button: Button) -> void:
+	if not button.has_meta("press"):
+		return
+	var now := Time.get_ticks_msec()
+	if button.get_meta("double", false) and now - _shown_since < TOO_SOON:
+		return
+	# Whoever presses in this moment meant the one that was there.
+	if now - int(_came.get(button.get_meta("name_of"), -TOO_SOON)) < TOO_SOON:
+		return tell("That button has just changed. Press again if you mean it.")
+	button.get_meta("press").call()
 
 
 # The page can take the focus itself in `opened`. Otherwise the first thing in it that can have it does.

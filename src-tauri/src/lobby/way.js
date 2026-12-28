@@ -1,0 +1,24 @@
+// dmm-lobby-mods-not-for-release
+//
+// The way to modded lobbies from here. The list of them is in the game's main menu, and nothing else
+// in this window says so. A development build adds this to the page itself, like the switch in toggle.js.
+addEventListener("DOMContentLoaded", () => {
+  const note = document.getElementById("steam-note");
+  if (!note) return; // The picture shown while the game starts.
+  const link = Object.assign(document.createElement("button"), { id: "modded-lobbies", className: "link", textContent: "Modded lobbies" });
+  note.parentElement.before(link);
+  const about = "Modded Multiplayer is a menu in Defilade for lobbies that are played with mods. It shows which mods each lobby has and which of them you don't have yet. You can also host your own.";
+  link.onclick = async () => {
+    if (!view.game || view.extender !== "installed") return void (await ask(`${about}\n\nIt needs DefiladeSE, like all mods. Install that first.`, "OK"));
+    if (!(await invoke("multiplayer_mods"))) {
+      if (!(await ask(`${about}\n\nIt isn't turned on yet. Once it is, everybody in a lobby is asked whether mods may be on, and mods that hold back online run in full if everyone agrees. You can turn it off again under Options.`, "Turn it on"))) return;
+      await run(async () => {
+        await invoke("set_multiplayer_mods", { on: true });
+        document.getElementById("lobby-mods").checked = true;
+      });
+      if (!(await invoke("multiplayer_mods"))) return; // The message says why.
+    }
+    if (view.running) return void (await ask(`${about}\n\nLook for it in Defilade's main menu. If it isn't there, close Defilade and press Play here: it only comes with a game that starts after it was turned on.`, "OK"));
+    if (await ask(`${about}\n\nPress Play, then choose Modded Multiplayer in Defilade's main menu.`, "Play")) document.getElementById("play").click();
+  };
+});

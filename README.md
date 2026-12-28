@@ -48,7 +48,7 @@ The builds aren't signed with a paid certificate, so your system may warn you th
 - **Mac:** drag the app to Applications and try to open it. Then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
 - **Linux AppImage:** allow the file to run as a program in its properties, or use `chmod +x`.
 
-When a newer version is out, press **Update** at the bottom of the window. The `.deb` and the download from Nexus Mods have no such button: close the game and the manager, then install the newer version the same way. Your mods and settings stay either way.
+When a newer version is out, press **Update** at the bottom of the window. In the download from Nexus Mods, that button shows the steps and opens the page. The `.deb` has no such button: close the game and the manager, then install the newer version the same way. Your mods and settings stay either way.
 
 For a test build of the newest code, open the latest successful run on the [Actions page](https://github.com/NotInTheBand/Defilade-Mod-Manager/actions) while signed in to GitHub, and look under Artifacts.
 
@@ -291,7 +291,7 @@ The manager also looks for a newer version of itself. It never downloads or inst
 
 If you got it from GitHub with the Windows installer, the Mac disk image or the AppImage, an **Update** button shows up at the bottom of the window. Press it, and the manager downloads the same kind of file from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases), compares it with the checksum GitHub gives for it, installs it and opens again. Close Defilade first. The old version is kept until the new one has opened, and comes back if that fails. The checksum shows that you got the file from our page undamaged. The builds aren't signed yet, so it can't show more than that.
 
-Everyone else gets a link to the page with the new version. The download from GitHub asks both Nexus Mods and GitHub, and says which one has the newer version. The download from Nexus Mods only asks Nexus Mods.
+The download from Nexus Mods doesn't install anything itself, because the rules there don't allow it. Its **Update** button shows the steps, opens the page, and links to the version from GitHub. Everyone else gets a link to the page with the new version. The download from GitHub asks both Nexus Mods and GitHub, and says which one has the newer version. The download from Nexus Mods only asks Nexus Mods.
 
 To stop all of this, open **Options** and untick **Look for updates by itself**. **Check everything**, next to it, still looks when you ask. If a check fails, everything else keeps working.
 

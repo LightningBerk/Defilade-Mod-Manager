@@ -23,6 +23,7 @@ var give_up := GIVE_UP                       # shorter in tries
 var answers_lost := 0                       # searches given up
 var _asks := []                              # [{who, filters, done}], the first one is on its way
 var _age := 0.0
+var _asked := 0
 
 
 func start() -> Dictionary:
@@ -64,6 +65,7 @@ func asking(who: String) -> bool:
 
 
 func _ask() -> void:
+	_asked += 1
 	_age = 0.0
 	for f in _asks[0].filters:
 		match f[0]:
@@ -80,9 +82,11 @@ func _answer(found: Array) -> void:
 	if _asks.is_empty():
 		return
 	var asked: Dictionary = _asks.pop_front()
+	var before := _asked
 	if asked.done.is_valid():
 		asked.done.call(found)
-	if not _asks.is_empty():
+	# Whoever got the answer may have asked again already.
+	if not _asks.is_empty() and _asked == before:
 		_ask()
 
 

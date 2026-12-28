@@ -18,7 +18,9 @@ extends RefCounted
 #   empty_list             a search finds nothing
 #   offline                nothing goes out or comes in
 #   join                   every try to join is answered with this number (2 gone, 3 not allowed, 4 full, 10 blocked)
+#   no_join                a try to join is never answered
 #   create                 the same for opening a lobby (2 failed, 3 no connection)
+#   no_create              opening a lobby is never answered
 #   no_names               names of others never arrive
 
 signal lobby_created(result: int, lobby: int)
@@ -42,12 +44,15 @@ const LISTED := 50
 const GONE_AFTER := 8.0                      # seconds without a sign of life
 const PUBLIC := 2
 const INVISIBLE := 3
+const FRIENDS_ONLY := 1
 const NOTHING := {}
 
 var faults := {}
 var folder := ""
 var me := 0
+var friends := []                            # numbers of players who are this one's friends
 var invites := []                            # lobbies for which the window with friends was opened
+var asked_for := []                          # lobbies whose texts were asked for on their own
 var asked := 0                               # searches, to see whether somebody asks too often
 
 var _name := ""
@@ -153,8 +158,28 @@ func requestUserInformation(_id: int, _only_name: bool) -> bool:
 	return true
 
 
-func getFriendRelationship(_id: int) -> int:
-	return 0
+func getFriendRelationship(id: int) -> int:
+	return 3 if id in friends else 0
+
+
+func getFriendCount(_flags: int) -> int:
+	return friends.size()
+
+
+func getFriendByIndex(at: int, _flags: int) -> int:
+	return friends[at] if at < friends.size() else 0
+
+
+## Empty for somebody who isn't playing. Without a lobby that one can see, GodotSteam gives a text there. So it does for a full one.
+func getFriendGamePlayed(id: int) -> Dictionary:
+	if _read("people/%d" % id).is_empty():
+		return {}
+	var there = "No valid lobby"
+	for one in all_lobbies():
+		var l := state_of(one)
+		if l.get("kind", INVISIBLE) in [PUBLIC, FRIENDS_ONLY] and id in l.members and l.members.size() < l.limit:
+			there = one
+	return {"id": 0, "ip": "0.0.0.0", "game_port": 0, "query_port": 0, "lobby": there}
 
 
 func isOverlayEnabled() -> bool:
@@ -179,6 +204,8 @@ func accept_invite(lobby: int, from: int) -> void:
 
 
 func createLobby(kind: int, most: int) -> void:
+	if _fault("no_create", false):
+		return
 	var fault: int = _fault("create", 0)
 	_later(_fault("delay_ms", 60) * 2, func() -> void:
 		if fault != 0 or _fault("offline", false):
@@ -194,6 +221,8 @@ func createLobby(kind: int, most: int) -> void:
 
 
 func joinLobby(id: int) -> void:
+	if _fault("no_join", false):
+		return
 	_later(_fault("delay_ms", 60) * 2, func() -> void:
 		var answer: int = _fault("join", 0)
 		if _fault("offline", false):
@@ -284,6 +313,7 @@ func sendLobbyChatMsg(id: int, text: String) -> bool:
 
 
 func requestLobbyData(id: int) -> bool:
+	asked_for.append(id)
 	_later(_fault("delay_ms", 60), func() -> void:
 		var now := state_of(id)
 		if not now.is_empty() and not _in.has(id):

@@ -37,7 +37,7 @@ macro_rules! modded {
     };
 }
 /// Its scripts. `main.gd` loads the others.
-const PARTS: [(&str, &str); 29] = [
+const PARTS: [(&str, &str); 30] = [
     ("main.gd", include_str!("../lobby/main.gd")),
     ("asking.gd", include_str!("../lobby/asking.gd")),
     ("consent.gd", include_str!("../lobby/consent.gd")),
@@ -50,6 +50,7 @@ const PARTS: [(&str, &str); 29] = [
     // Modded Multiplayer. In the game's folder its files lie beside the others.
     modded!("hub"),
     modded!("browser"),
+    modded!("browser_pick"),
     modded!("browser_rules"),
     modded!("browser_search"),
     modded!("compare"),

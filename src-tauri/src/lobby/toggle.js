@@ -12,7 +12,7 @@ addEventListener("DOMContentLoaded", async () => {
     return node;
   };
   const box = make("input", { type: "checkbox", id: "lobby-mods" });
-  const note = make("small", { textContent: "In a match where everyone agreed, mods that hold back online run as in single player. Everyone is asked in the game's lobby. Two copies on this PC count as agreed. Counts from the next Play. If you host, turn your mods on before you open the lobby: some only start with the game, and a lobby closes if you leave it while nobody else is in it." });
+  const note = make("small", { textContent: "Adds Modded Multiplayer to Defilade's main menu, where you find and host lobbies with mods. In a match where everyone agreed, mods that hold back online run as in single player. Everyone is asked in the game's lobby. Two copies on this PC count as agreed. Counts from the next Play. If you host, turn your mods on before you open the lobby: some only start with the game, and a lobby closes if you leave it while nobody else is in it." });
   // Which of the player's own unfinished mods nobody else hears of. Read when it is opened, because mods come and go.
   const list = make("div", {});
   const keep = make("details", {},

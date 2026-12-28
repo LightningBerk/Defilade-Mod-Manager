@@ -267,12 +267,15 @@ people who come late, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
 menu open or a tiny window: add whatever a player found to break. `hosting.gd` plays whole matches at
 random, with the match on one PC or another, and START pressed too early or taken back. `monkey.tscn` clicks at random, with another `SEED` each time.
+`noise.gd` counts what lands in the log, and how long a frame takes, when others write nonsense beside themselves. Every list and number from
+somebody else goes through `read_list` and `number_of` in `consent.gd` for that, and what is asked for in each frame is only read again once its text is another.
 
 ```
 godot --headless --script dev/lobby/chat_consent.gd
 godot --headless --script dev/lobby/whole_chat.gd -- 60
 PICTURES=<folder> godot --path dev/consent --script "$PWD/dev/lobby/chat_pictures.gd"
 godot --headless --path dev/consent --script rules.gd
+godot --headless --path dev/consent --script noise.gd
 godot --headless --path dev/consent --script setups.gd
 godot --headless --path dev/consent --script crowd.gd
 godot --headless --path dev/consent --script matches.gd [-- part of a test's name]
