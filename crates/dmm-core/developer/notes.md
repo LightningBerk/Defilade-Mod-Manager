@@ -64,7 +64,8 @@ https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/main/docs/mod-pages.md
 `"battle_process"` and `"lobby_mods"` in `mod.json` say whether the mod works when a solo battle runs in a process of its
 own, and who needs it in an online match. The person's mod manager shows both as tags. `{guide}` lists the values, under
 "What mod.json tells players". Only write what the person has tried. Never guess, and never add a line just to get rid
-of a tag.
+of a tag. How players in a lobby agree to mods, and what a mod has to do for it:
+https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/main/docs/lobby-mods-for-authors.md
 
 ## What goes wrong most
 
