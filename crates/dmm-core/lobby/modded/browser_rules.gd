@@ -10,6 +10,7 @@ extends RefCounted
 #   more   how many mods the lobby had no room to name, count: how many it says there are
 #   fit    what compare.gd says about these mods and ours, or {} without it: state, word, speaks and more
 #   found  all that told.gd read, for the view of the mods
+#   gone     Steam no longer lists it, and its line only stays while the pointer is over the list
 #   note     what is wrong with the list of mods although it can be read, as told.gd says it, or ""
 #   friends  names of the player's Steam friends in it, as Steam itself says. No lobby can claim that
 
@@ -60,6 +61,7 @@ func row(id: int, texts: Dictionary, seen: Dictionary) -> Dictionary:
 		"people": people,
 		"places": number(texts.get("places", ""), MOST_PLACES),
 		"state": state if state in STATES else "open",
+		"gone": false,
 		"locked": seen.get("locked", false) == true,
 		"removed": seen.get("removed", false) == true,
 		"same_game": seen.get("same_game", true) == true,
@@ -96,6 +98,8 @@ static func fit_of(r: Dictionary) -> int:
 
 ## Why the player can't get in, or "". Everything else is advice and never keeps anybody out.
 static func barred(r: Dictionary) -> String:
+	if r.get("gone", false):
+		return "The list no longer has this lobby. It may be full or closed."
 	if r.removed:
 		return "The host removed you from this lobby."
 	if not r.same_game:
