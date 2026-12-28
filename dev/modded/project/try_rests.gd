@@ -62,6 +62,14 @@ func run(main: Node) -> void:
 	say("old", {"newer": {"version": "0.6.3", "site": "nexus", "button": false}})
 	await t.wait(0.7)
 	t.ok("in an open room START waits, and says why", not "Update it first" in before and "Update it first" in t.hub.line.can_start() and "Update it first" in t.hub.line.start())
+	var link = t.robots[0].link
+	var id: int = t.me.lobby.lobby
+	for one in [["0.6.2 0123456789abcdef ok", "Manager checked"], ["0.6.1 0123456789abcdef ok", "Manager outdated"], ["0.6.2 0123456789abcdee ok", "Not the same manager"]]:
+		t.me.link.set_member_data(id, "dmm", "2")
+		t.me.link.set_member_data(id, "dmm_app", "0.6.2 0123456789abcdef ok")
+		link.set_member_data(id, "dmm", "2")
+		link.set_member_data(id, "dmm_app", one[0])
+		t.ok("the room shows a \"%s\"" % one[1], await t.until(func(): return one[1] in t.words()))
 	t.ok("nobody is thrown out", t.me.lobby.lobby != 0 and t.hub.window.page == "room")
 	await t.shot("rests-room-%d" % t.get_window().size.x)
 	say("ok")

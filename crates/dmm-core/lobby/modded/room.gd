@@ -9,6 +9,7 @@ const EDGE := 2
 const PASSWORD_MOST := 24
 const MARK_LATE := 6.0               # seconds
 const WITHOUT := "They see Defilade's own lobby page and can play along. Mods that everybody needs stay off while they are here."
+const MANAGERS := {"old": "Manager outdated", "older": "Manager outdated", "newer": "Newer manager than yours", "unsure": "Manager not checked", "changed": "Manager changed", "other": "Not the same manager", "silent": "Manager says no version"}
 const TABS := [["settings", "Match"], ["maps", "Map"], ["mods_view", "Mods"]]
 const NAME_MOST := 28
 const TITLE_MOST := 40
@@ -83,6 +84,7 @@ var _mods_shown := ""
 var _mods_known := {}                # the last list of mods that could be read: raw, by, mods (id -> name and version), more
 var _was_ready := false
 var _phase := ""
+var _silent := {}                    # person -> since when their manager says nothing about itself
 var _unmarked := {}                  # person -> since when they are here without a mark of the manager
 var _look_again := 0.0
 var _ready_left := ""                # who was ready when the last match ended, until that changes
@@ -352,6 +354,7 @@ func _begin() -> void:
 	_phase = _line.phase()
 	_ready_left = ""
 	_unmarked = {}
+	_silent = {}
 	_let_go_of_all()
 	_muted = {}
 	_seen = {}
@@ -537,6 +540,9 @@ func _build_seat(seat: String) -> Control:
 	all.add_child(line)
 	var without: Label = _look.label("Without the manager", 12, _look.FAINT)
 	without.tooltip_text = WITHOUT
+	var edge := StyleBoxEmpty.new()
+	edge.content_margin_left = 23            # below the name
+	without.add_theme_stylebox_override("normal", edge)
 	without.mouse_filter = MOUSE_FILTER_PASS
 	without.hide()
 	all.add_child(without)
@@ -578,6 +584,37 @@ func _is_without(id: int) -> bool:
 	return Time.get_ticks_msec() - _unmarked[id] > MARK_LATE * 1000
 
 
+# Under each name: whether their manager is as new as ours and the same. Only that decides whether anybody can agree to mods.
+func _draw_manager(at: Label, person) -> void:
+	var words := ""
+	var kind := "faint"
+	var tip := WITHOUT
+	if person != null and _is_without(person.id):
+		words = "Without the manager"
+	elif person != null:
+		var wrong = _seats.manager_problem(person.id)
+		if wrong == "":
+			words = "Manager checked"
+			tip = "Their mod manager says that it's the newest version, and it's the same as yours."
+			if person.id == _line.me():
+				tip = "Your mod manager is the newest version."
+		elif wrong != null and (wrong != "silent" or Time.get_ticks_msec() - _since(person.id) > MARK_LATE * 1000):
+			words = MANAGERS.get(wrong, MANAGERS.silent)
+			kind = "warn"
+			tip = "Mods that need everybody's yes stay off as long as somebody's mod manager isn't the newest one, or not the same as the others'. You can play without them."
+	_set_text(at, words, kind)
+	at.tooltip_text = tip
+	at.visible = words != ""
+
+
+# When their manager was first seen to say nothing. What it says can come a moment after its mark.
+func _since(id: int) -> int:
+	if not _silent.has(id):
+		_silent[id] = Time.get_ticks_msec()
+		_look_again = MARK_LATE + 0.2
+	return _silent[id]
+
+
 func _draw_seat(seat: Dictionary, person) -> void:
 	var row: Dictionary = _rows[seat.seat]
 	var open: bool = _line.phase() == "open"
@@ -615,7 +652,7 @@ func _draw_seat(seat: Dictionary, person) -> void:
 		tag = "" if here else ("Swap" if person != null else "Put here")
 	_set_text(row.words, words, "faint" if person == null and ai == "" else "text")
 	_set_text(row.tag, tag, kind)
-	row.without.visible = person != null and _is_without(person.id)
+	_draw_manager(row.without, person)
 	main.tooltip_text = words if person != null and words.length() > 10 else ""      # it may be cut off
 	main.disabled = off
 	main.focus_mode = FOCUS_NONE if off else FOCUS_ALL

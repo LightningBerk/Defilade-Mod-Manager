@@ -116,6 +116,20 @@ func is_without_manager(id: int) -> bool:
 	return str(lb.link.member_data(lb.lobby, _line.me(), mark)) != "" and str(lb.link.member_data(lb.lobby, id, mark)) == ""
 
 
+## What is wrong with somebody's manager, as `app_problem` in consent.gd says it. "" if it's as new as ours and the same,
+## and null while that can't be told: they have none, or ours has said nothing yet.
+func manager_problem(id: int) -> Variant:
+	var lb = _line.raw()
+	if _line.number() == 0 or not is_instance_valid(lb) or not is_instance_valid(lb.link):
+		return null
+	var rules: Script = _hub.consent_rules
+	var says := func(who: int, key: String) -> String: return str(lb.link.member_data(lb.lobby, who, key))
+	var ours: String = says.call(_line.me(), rules.APP)
+	if ours == "" or says.call(id, rules.HAS) == "":
+		return null
+	return rules.app_problem(ours, says.call(id, rules.APP))
+
+
 # --- Whether the host is there -------------------------------------------------------------------
 
 ## The game notes in its list when a host hasn't touched the lobby for long. It only sees that on its own page, so while
