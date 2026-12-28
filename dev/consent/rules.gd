@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 156
+const ALL := 157
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -870,7 +870,7 @@ func managers() -> void:
 			["0.6.1 0123456789abcdef ok", "older"], ["0.6.3 0123456789abcdef ok", "newer"], ["0.6.2-test.1 0123456789abcdef ok", "older"], ["0.6.2 0123456789abcdee ok", "other"],
 			["0.6.2", "silent"], ["x".repeat(5000), "silent"], ["0.6.2 0123456789abcdef fine", "silent"]]:
 		pcs[3].app = bad[0]
-		run(8)
+		run(20)
 		var about: Dictionary = pcs[5].people()[1]
 		ok("not with a manager that is %s" % bad[1], pcs[5].state() == "wait" and not pcs[5].asks_me() and about.why == "app " + bad[1])
 	pcs[3].app = good
@@ -891,6 +891,9 @@ func managers() -> void:
 	come(4, [])
 	run(1)
 	var early: String = pcs[5].people().filter(func(p): return p.id == 4)[0].way
-	run(8)
+	run(20)
 	var late: String = pcs[5].people().filter(func(p): return p.id == 4)[0].why
+	pcs[4].app = "0.0.0 0000000000000000 checking"
+	run(1)
+	ok("while a manager is looking, it tells the others nothing wrong", steam.data[4].get("dmm_app", "") == "" and pcs[4].my_app() == "unsure")
 	ok("one that says nothing gets a moment first", early == "unknown" and late == "app silent")

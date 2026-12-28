@@ -1,5 +1,4 @@
 extends CanvasLayer
-# dmm-lobby-mods-not-for-release
 # Part of the companion mod for agreed lobbies. "Get missing mods" in the pop-up opens this small
 # window. It hands the host's mods to Defilade Mod Management as a list, also in the clipboard in case
 # nobody takes it there, and ticks off what has arrived. It also tells the manager which lobby this is, and closes the game

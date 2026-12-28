@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # The only file here that touches the game's lobby. It reads who is there, and reads and writes
 # short texts that Steam keeps beside each player. It never searches, opens, joins or leaves, never
 # writes the lobby's own data and opens no connection. Who gets in stays the game's business.

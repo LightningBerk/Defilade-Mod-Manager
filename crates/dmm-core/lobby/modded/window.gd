@@ -1,6 +1,4 @@
 extends CanvasLayer
-# dmm-lobby-mods-not-for-release
-#
 # The frame around every page of Modded Multiplayer: title, page, a line for news, and the buttons at the foot.
 # A page and a panel are Controls with the functions in docs/modded-multiplayer.md. The window knows neither the game
 # nor Steam.
@@ -57,7 +55,7 @@ func _build() -> void:
 	all.add_theme_constant_override("separation", 14)
 	_root.add_child(all)
 	var both: VBoxContainer = _look.column(0)
-	both.add_child(_look.heading("Modded multiplayer", _look.ACCENT))
+	both.add_child(_look.heading("Modded multiplayer  ·  experimental", _look.ACCENT))
 	_title = _look.label("", 34, _look.INK, 740, 1)
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	both.add_child(_title)

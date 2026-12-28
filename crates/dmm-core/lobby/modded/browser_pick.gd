@@ -1,6 +1,4 @@
 extends Control
-# dmm-lobby-mods-not-for-release
-#
 # A list to choose one thing from, which opens below a button of the page with the lobbies: a game, or a mod that has to
 # be in the lobby. Each says how many lobbies it leaves. Names come from strangers and only go into plain labels.
 # It lies over the whole page, so a click beside it closes it, and so does Esc or going elsewhere with the keys.

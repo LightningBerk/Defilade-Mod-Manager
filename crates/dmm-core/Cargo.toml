@@ -6,11 +6,11 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["github"]
+default = ["github", "lobby-mods"]
 # Also looks for a newer version of this app on GitHub. Without it, only Nexus Mods is asked.
 github = []
-# Development only, never in a release: mods that hold back online run where everybody agreed.
-# .github/no-lobby-mods.py stops a build for players that has it.
+# Experimental, and off until the player turns it on: mods that hold back online run where everybody
+# agreed, and Modded Multiplayer. In every download. Without it, nothing of that is in the program.
 lobby-mods = []
 
 [dependencies]

@@ -1,6 +1,4 @@
 extends CanvasLayer
-# dmm-lobby-mods-not-for-release
-#
 # Says why modded lobbies rest at the moment and what to do about it (fresh.gd). It opens when the player wants
 # one, and once by itself in a lobby whose mods can't be asked about because of it. It keeps nobody from anything of the
 # game's own.

@@ -1,8 +1,6 @@
-//! dmm-lobby-mods-not-for-release
-//!
 //! Closing the running game and coming back to the same lobby, for mods that only a restart can
 //! bring in. `lobby/catchup.gd` says which lobby it is, closes the game, and tells after the start
-//! whether it got in. Only in development builds, like the rest of `lobby`.
+//! whether it got in.
 //!
 //! The way back is on disk from the moment the game agrees to close until the player is in the
 //! lobby or gives it up, so that nothing that happens in between can lose it.

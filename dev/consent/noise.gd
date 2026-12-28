@@ -47,9 +47,11 @@ func _init() -> void:
 		"whose PC": {rules.HAS: rules.RULES, rules.MODS: "[]", rules.HOST: NINES + "9"},
 		"rules": {rules.HAS: "9".repeat(4000)},
 		"answers from chat": {rules.HAS: rules.RULES, rules.MODS: "[]", rules.CHAT: "x;" + ",".join(PackedStringArray(range(80).map(func(_n): return NINES + "9=y")))},
+		"manager": {rules.HAS: rules.RULES, rules.MODS: "[]", rules.APP: "0.6.2-test.%s9 0123456789abcdef ok" % NINES},
 	}
 	for what: String in marks:
 		var consent = rules.new()
+		consent.app = "0.6.2 0123456789abcdef ok"
 		consent.line = Line.new()
 		consent.set_mods([{"id": "a", "name": "A", "version": "1", "print": "0123456789ab", "kind": "host", "asks": 1, "page": 0, "hint": ""}])
 		consent.line.data = marks[what]

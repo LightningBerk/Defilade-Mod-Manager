@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # What a modded lobby tells players about its mods before they join: written by its owner, read by the
 # server browser. Knows neither Steam nor the game nor a window. docs/modded-lobby-data.md has the format.
 #

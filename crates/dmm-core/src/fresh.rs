@@ -1,5 +1,3 @@
-//! dmm-lobby-mods-not-for-release
-//!
 //! Whether this is the newest manager, for the helper in the game. Mods in agreed lobbies and Modded
 //! Multiplayer rest without a check from the last hour that says so (the user's wish, December 2026):
 //! what decides about everybody's mods should be the same and the newest at all of them. So here
@@ -7,12 +5,7 @@
 //!
 //! It helps people with an honest copy. Whoever changes theirs can write anything into this file.
 
-use crate::{
-    game::Game,
-    lobby,
-    manager::{Answer, Site},
-    write_json, Result,
-};
+use crate::{game::Game, lobby, manager::Answer, write_json, Result};
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -31,7 +24,14 @@ const EVERY: Duration = Duration::from_secs(20 * 60);
 const SOON: Duration = Duration::from_secs(2 * 60);
 /// However often somebody presses the button.
 const LEAST: Duration = Duration::from_secs(5);
+/// After three presses. GitHub answers one address about 60 times an hour, and others may share it.
+const LATER: Duration = Duration::from_secs(60);
+const PRESSES: u32 = 3;
+/// Looks in a row that find our files changed, before anybody hears of it: one may come while a virus
+/// scanner holds a file.
+const CHANGED: u32 = 3;
 /// So long a check counts. `fresh.gd` has the same, in case this program is gone.
+const SITES: usize = if cfg!(feature = "github") { 2 } else { 1 };
 const COUNTS: Duration = Duration::from_secs(60 * 60);
 
 /// What this program found out since it was started. Nothing of it is kept for the next time.
@@ -42,6 +42,8 @@ pub struct Watch {
     /// When a check last said that nothing newer is out: for us, and for the file.
     good: Option<(Instant, u64)>,
     newer: Option<Value>,
+    presses: u32,
+    changed: u32,
     wrote: Value,
 }
 
@@ -72,6 +74,7 @@ impl Watch {
                 self.write(&dir, version, "checking")?;
             }
             self.asked = Some(now);
+            self.presses = if again { self.presses + 1 } else { 0 };
             self.hear(ask());
         }
         let state = if !allowed {
@@ -88,8 +91,13 @@ impl Watch {
         if !dir.join("mod.json").is_file() {
             return Ok(());
         }
-        let ours = lobby::is_ours(&dir);
-        self.write(&dir, version, if ours { state } else { "changed" })
+        self.changed = if lobby::has_our_scripts(&dir) {
+            0
+        } else {
+            self.changed + 1
+        };
+        let changed = self.changed >= CHANGED;
+        self.write(&dir, version, if changed { "changed" } else { state })
     }
 
     fn is_due(&self, now: Instant, again: bool) -> bool {
@@ -97,7 +105,8 @@ impl Watch {
             return true;
         };
         let wait = match (again, self.failed) {
-            (true, _) => LEAST,
+            (true, _) if self.presses < PRESSES => LEAST,
+            (true, _) => LATER,
             (_, true) => SOON,
             _ => EVERY,
         };
@@ -105,13 +114,9 @@ impl Watch {
     }
 
     fn hear(&mut self, answer: Result<Answer>) {
-        // The site this copy came from has to answer. The other one can only add that something is newer.
-        #[cfg(feature = "github")]
-        let own = Site::GitHub;
-        #[cfg(not(feature = "github"))]
-        let own = Site::Nexus;
+        // One of the sites has to answer. GitHub sometimes doesn't, when many people share an address.
         let newer = answer.as_ref().ok().and_then(|a| a.newer.first());
-        self.failed = answer.as_ref().map_or(true, |a| a.failed.contains(&own));
+        self.failed = answer.as_ref().map_or(true, |a| a.failed.len() >= SITES);
         if let Some(newer) = newer {
             self.newer = Some(json!({
                 "version": newer.version.to_string(),
@@ -119,7 +124,10 @@ impl Watch {
                 "button": newer.can_install,
             }));
             self.good = None;
-        } else if !self.failed {
+        } else if !self.failed
+            && (self.newer.is_none() || answer.is_ok_and(|a| a.failed.is_empty()))
+        {
+            // What only one site knew stays known until that one says otherwise.
             self.newer = None;
             let time = SystemTime::now().duration_since(UNIX_EPOCH);
             self.good = Some((Instant::now(), time.map_or(0, |t| t.as_secs())));
@@ -157,7 +165,7 @@ pub fn pretend(game: &Game, version: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manager::Newer;
+    use crate::manager::{Newer, Site};
     use std::path::Path;
 
     fn state(dir: &Path) -> String {
@@ -174,18 +182,19 @@ mod tests {
     }
 
     fn answer(newer: Option<&str>, failed: bool) -> Result<Answer> {
-        #[cfg(feature = "github")]
-        let site = Site::GitHub;
-        #[cfg(not(feature = "github"))]
-        let site = Site::Nexus;
+        let all = [
+            Site::Nexus,
+            #[cfg(feature = "github")]
+            Site::GitHub,
+        ];
         let newer = newer.map(|v| Newer {
-            site,
+            site: Site::Nexus,
             version: v.parse().unwrap(),
             can_install: false,
         });
         Ok(Answer {
             newer: newer.into_iter().collect(),
-            failed: if failed { vec![site] } else { vec![] },
+            failed: if failed { all.to_vec() } else { vec![] },
         })
     }
 
@@ -253,10 +262,20 @@ mod tests {
         assert_eq!(state(dir.path()), "ok");
         // Our own files there aren't a change.
         assert!(lobby::is_ours(&dir.path().join("mods/dmm_lobby")));
+        // Neither is what Windows leaves in a folder that somebody looked at.
+        fs::write(dir.path().join("mods/dmm_lobby/desktop.ini"), "").unwrap();
+        let mut watch = Watch::default();
+        let good = || answer(None, false);
+        for _ in 0..4 {
+            watch.look(&game, "0.6.2", true, good).unwrap();
+            assert_eq!(state(dir.path()), "ok");
+        }
         let script = dir.path().join("mods/dmm_lobby/consent.gd");
         fs::write(&script, fs::read_to_string(&script).unwrap() + "\n# more").unwrap();
-        pretend(&game, "0.6.2").unwrap();
-        assert_eq!(state(dir.path()), "changed");
+        for said in ["ok", "ok", "changed"] {
+            watch.look(&game, "0.6.2", true, good).unwrap();
+            assert_eq!(state(dir.path()), said);
+        }
     }
 
     #[test]

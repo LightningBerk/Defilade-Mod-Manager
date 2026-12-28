@@ -76,27 +76,13 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked -p dmm-core
       - run: cargo test --locked -p defilade-mod-manager
-      - run: cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
-      # Mods in agreed lobbies, which only development builds have. The app refuses them for a version without a test label.
-      - name: Check the code for mods in agreed lobbies
-        shell: bash
-        run: |
-          app=--workspace
-          if grep -qE '^version = "[0-9]+\.[0-9]+\.[0-9]+"' Cargo.toml; then app='-p dmm-core'; fi
-          cargo clippy --locked $app --all-targets --features lobby-mods -- -D warnings
-      - run: cargo test --locked -p dmm-core --features lobby-mods lobby
+      - run: cargo clippy --locked --workspace --all-targets --no-default-features --features lobby-mods -- -D warnings
+      # Modded lobbies are experimental. If they have to come out again, everything else still has to build.
+      - run: cargo clippy --locked --workspace --all-targets --no-default-features --features github -- -D warnings
       - run: npx tauri build ${{ matrix.args }} -- --locked
       - name: Check that the AppImage was packed with them
         if: matrix.name == 'linux'
         run: .github/appimage-tools.sh check target/release/bundle/appimage/*.AppImage
-      # First shows on a program that has it that the search finds it.
-      - name: Check that mods in agreed lobbies are left out
-        shell: bash
-        run: |
-          python=$(command -v python3 || command -v python)
-          cargo build --locked -p dmm-core --features lobby-mods --example lobby_mods
-          $python .github/no-lobby-mods.py --there target/debug/examples/lobby_mods${{ matrix.name == 'windows' && '.exe' || '' }}
-          $python .github/no-lobby-mods.py ${{ matrix.program }}
       # Debian would see 0.6.0-test.3 as newer than 0.6.0, but not 0.6.0~test.3.
       - name: Mark a test version in the .deb
         if: matrix.name == 'linux'
@@ -233,12 +219,11 @@ jobs:
         run: |
           rm -rf target/release/bundle target/universal-apple-darwin/release/bundle
           case ${{ matrix.name }} in
-            windows) npx tauri build --no-bundle -- --locked --no-default-features; file=target/release/defilade-mod-manager.exe ;;
-            mac) npx tauri build ${{ matrix.args }} --bundles dmg -- --locked --no-default-features; file=target/universal-apple-darwin/release/bundle/dmg/*.dmg ;;
-            linux) npx tauri build --bundles appimage -- --locked --no-default-features; file=target/release/bundle/appimage/*.AppImage ;;
+            windows) npx tauri build --no-bundle -- --locked --no-default-features --features lobby-mods; file=target/release/defilade-mod-manager.exe ;;
+            mac) npx tauri build ${{ matrix.args }} --bundles dmg -- --locked --no-default-features --features lobby-mods; file=target/universal-apple-darwin/release/bundle/dmg/*.dmg ;;
+            linux) npx tauri build --bundles appimage -- --locked --no-default-features --features lobby-mods; file=target/release/bundle/appimage/*.AppImage ;;
           esac
           python=$(command -v python3 || command -v python)
-          $python .github/no-lobby-mods.py ${{ matrix.program }}
           if [ ${{ matrix.name }} = linux ]; then .github/appimage-tools.sh check $file; fi
           $python .github/nexus-zip.py ${{ matrix.name }} $file nexus
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

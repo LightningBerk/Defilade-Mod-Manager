@@ -1,6 +1,4 @@
 extends Node
-# dmm-lobby-mods-not-for-release
-#
 # Puts the parts together that ask everybody in a lobby whether mods may be on: the rules
 # (consent.gd), the game's lobby (lobby_line.gd), the pop-up (consent_page.gd) and the chat
 # (chat_consent.gd). `main.gd` adds it, gives it this PC's mods and reads the answers.

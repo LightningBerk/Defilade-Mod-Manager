@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # "May these mods be on in this lobby's matches?" Who has to answer, what they answered, and whether it still
 # counts. It knows neither Steam nor the game nor a window: `line` (lobby_line.gd) reads and writes
 # the short texts that each player has in the lobby. Strangers write those, so all of them are
@@ -627,8 +625,9 @@ func look() -> void:
 	if lobby == 0:
 		_tell()
 		return
+	# While the manager is still looking, the others hear nothing instead of something wrong.
 	if app != "":
-		line.set_mark(APP, app)
+		line.set_mark(APP, app if not app.ends_with(" checking") else "")
 	line.set_mark(HAS, RULES)
 	line.set_mark(MODS, _packed)
 	line.set_mark(BACK, "1" if _leaving else "")
@@ -668,13 +667,13 @@ static func app_problem(mine: String, theirs: String) -> String:
 		return ""
 	var parts := theirs.split(" ")
 	var own := mine.split(" ")
-	if own.size() != 3 or theirs.length() > 64 or parts.size() != 3 or parts[1].length() != 16 or not parts[1].is_valid_hex_number() or not parts[2] in ["ok", "old", "unsure", "changed"]:
+	if own.size() != 3 or theirs.length() > 64 or parts.size() != 3 or parts[1].length() != 16 or not parts[1].is_valid_hex_number() or not parts[2] in ["ok", "old", "unsure", "changed", "checking"]:
 		return "silent"
 	var number := _app_number(parts[0])
 	if number.is_empty():
 		return "silent"
 	if parts[2] != "ok":
-		return parts[2]
+		return parts[2] if parts[2] != "checking" else "unsure"
 	if parts[0] == own[0]:
 		return "" if parts[1] == own[1] else "other"
 	return "newer" if number > _app_number(own[0]) else "older"
@@ -686,7 +685,7 @@ static func _app_number(text: String) -> Array:
 	var number := _version(of[0])
 	if number.is_empty() or of.size() > 2 or (of.size() == 2 and not (of[1].begins_with("test.") and of[1].trim_prefix("test.").is_valid_int())):
 		return []
-	return number + [1 if of.size() == 1 else 0, 0 if of.size() == 1 else int(of[1].trim_prefix("test."))]
+	return number + [1 if of.size() == 1 else 0, 0 if of.size() == 1 else number_of(of[1].trim_prefix("test."))]
 
 
 ## What is wrong with this player's own manager, as far as it counts in this lobby.
@@ -1047,7 +1046,7 @@ func _find_way(id: int) -> String:
 	var one: Dictionary = _people[id]
 	if one.has and one.get("app", "") != "":
 		# They may only just have come in, or loaded their mods anew, and Steam passes texts on one by one.
-		return "unknown" if one.app == "silent" and _now - one.since < LATE else "unreadable"
+		return "unknown" if one.app == "silent" and _now - one.since < LATE_AGAIN else "unreadable"
 	if one.has:
 		if one.mods != null:
 			return "popup"

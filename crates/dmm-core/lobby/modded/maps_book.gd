@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # Map codes and the maps a player keeps, as plain data. Knows neither the game nor a window.
 # A code can come from anybody: a lobby, the clipboard, a file that was edited. So it is cut to letters and length
 # here, and only then the game's own reader gets it.

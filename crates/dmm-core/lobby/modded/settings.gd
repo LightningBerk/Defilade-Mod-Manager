@@ -1,6 +1,4 @@
 extends VBoxContainer
-# dmm-lobby-mods-not-for-release
-#
 # Panel in the room: game, mode and everything about the match but the map. rules.gd says what can be set, setups.gd keeps
 # set-ups. There is one of these for the whole window, so list, room and the page that opens a lobby ask it, too:
 # `words_of`, `summary`, the functions for bots, and `begin_with`.

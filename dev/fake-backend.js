@@ -7,7 +7,7 @@
 // lobbychosen (chosen from the list of modded lobbies, and not in it yet),
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
-// tags (how mods are limited), agreed (the same in a development build with mods in agreed lobbies), scenarios, scenariosgame (running), addon (scenarios without The Scenario Box), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// tags (how mods are limited), agreed (the same with what an agreed lobby can lift), scenarios, scenariosgame (running), addon (scenarios without The Scenario Box), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, updating (by Steam), failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state") ?? "";
@@ -258,7 +258,7 @@ const commands = {
   start_over: () => { damaged = false; return ["presets.damaged.json"]; },
   check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
   mod_tags: () => {
-    // As in tags.rs. The state agreed adds what src-tauri/src/lobby/marks.rs says in development builds.
+    // As in tags.rs. The state agreed adds what src-tauri/src/lobby/marks.rs says.
     const adds = mods.filter((m) => m.addon).map((m) => ({ ...keyFrom(m), tags: [{ about: "addon", label: "Scenario Box addon", text: `Adds ${m.addon.scenarios} scenarios to The Scenario Box, which it needs. In the game, they are under Scenarios.`, more: null, sure: true, listed: true }] }));
     if (!["tags", "agreed"].includes(state)) return adds;
     const online = (label, text, more = null, sure = true, listed = true) => ({ about: "online", label, text, more: state === "agreed" ? more : null, sure, listed });
@@ -629,6 +629,7 @@ const commands = {
   },
   multiplayer_mods: () => window.allowed ?? false,
   set_multiplayer_mods: ({ on }) => { window.allowed = on; },
+  can_keep_mods: () => true,
   private_mods: () => mods.filter((m) => m.enabled).map((m) => [m.id, m.name, false]),
   set_private_mod: () => {},
   lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, chosen: running && inLobby && state === "lobbychosen", alone: state === "lobbyalone", away: "", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {

@@ -1,6 +1,4 @@
 extends Node
-# dmm-lobby-mods-not-for-release
-#
 # Modded Multiplayer's lobbies, through the game's own lobby. One of ours is an ordinary lobby of the game that carries
 # another label, so neither list shows the other's. Everything else stays the game's: who gets in, seats, settings, map,
 # START and joining a match. Nothing here goes around any of it, and a lobby that wasn't opened here is never relabelled.

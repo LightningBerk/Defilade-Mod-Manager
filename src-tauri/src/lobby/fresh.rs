@@ -1,5 +1,3 @@
-//! dmm-lobby-mods-not-for-release
-//!
 //! Tells the running game whether this manager is the newest one. See `dmm_core::fresh`.
 
 use crate::{find_game, read_settings};

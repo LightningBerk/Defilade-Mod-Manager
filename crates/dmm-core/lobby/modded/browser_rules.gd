@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # What the list of modded lobbies holds: it cleans what strangers wrote, filters, sorts and keeps the
 # player's choices. It knows neither Steam nor the game nor a window, so it can be tried alone.
 #
@@ -23,6 +21,8 @@ const STATES := ["open", "starting", "ready", "playing"]
 const SORTS := ["best", "title", "game", "people", "mods"]
 # So many letters of what the player types. More would only make the search slow.
 const TYPED := 60
+const GUESS := 4                      # letters from which on a typing mistake is forgiven
+const MOST_GUESSED := 5000            # words that are compared for that at most
 
 # How well the lobby's mods fit ours. The order is the order in the list.
 enum Fit {READY, TURN_ON, GET, UNKNOWN}
@@ -31,6 +31,7 @@ enum Fit {READY, TURN_ON, GET, UNKNOWN}
 var plain := Callable()
 
 var typed := ""
+var guessed := {}                     # word that was typed -> similar ones that lobbies have, if nothing else was found
 var game := ""                       # "" for all
 var mod := ""                        # the id of a mod that has to be in it, "" for any
 var mod_name := ""
@@ -116,34 +117,99 @@ static func is_open(r: Dictionary) -> bool:
 
 ## The rows to show, in their order.
 func shown(rows: Array) -> Array:
+	guessed = {}
 	var words := _words()
 	var out := rows.filter(func(r): return _passes(r, words))
+	if out.is_empty() and not words.is_empty():
+		guessed = _similar(rows)
+		words = _words()
+		if not guessed.is_empty():
+			out = rows.filter(func(r): return _passes(r, words))
+		if out.is_empty():
+			guessed = {}
 	# Sorted by keys that are worked out once, not for each comparison.
 	var keyed := out.map(func(r): return [_key(r), r])
 	keyed.sort_custom(func(a, b): return _before(a, b))
 	return keyed.map(func(k): return k[1])
 
 
-func _words() -> PackedStringArray:
-	return typed.left(TYPED).to_lower().split(" ", false)
+# For each word that was typed what counts as finding it. "40k" finds "40,000" and "40000", too.
+func _words() -> Array:
+	var out := []
+	for w in typed.left(TYPED).to_lower().split(" ", false):
+		var any := [w]
+		var bare := _bare(w)
+		if bare != w and bare != "":
+			any.append(bare)
+		if w.length() > 1 and w.ends_with("k") and w.trim_suffix("k").is_valid_int():
+			any.append(w.trim_suffix("k") + "000")
+		any.append_array(guessed.get(w, []))
+		out.append(any)
+	return out
+
+
+static func _bare(text: String) -> String:
+	return text.replace(",", "").replace(".", "").replace("'", "").replace("-", "")
+
+
+# All that can be searched in a lobby, worked out once for each time it is read.
+static func _text_of(r: Dictionary) -> String:
+	if not r.has("text"):
+		var all := PackedStringArray([r.title, r.host, r.game, r.mode, r.map, r.rules] + r.friends)
+		if r.mods is Array:
+			for m in r.mods:
+				all.append(str(m.name))
+				all.append(str(m.id))
+		var text := " ".join(all).to_lower()
+		r.text = text + " " + _bare(text)
+	return r.text
+
+
+# For words that are in no lobby at all: those there that differ from them by one letter. A search that finds nothing
+# because of the filters isn't a typing mistake.
+func _similar(rows: Array) -> Dictionary:
+	var texts := rows.map(_text_of)
+	var out := {}
+	for one in _words():
+		var w: String = one[0]
+		if w.length() < GUESS or texts.any(func(text): return one.any(func(x): return x in text)):
+			continue
+		var near := {}
+		var looked := {}
+		for text in texts:
+			for x in text.split(" ", false):
+				if looked.has(x) or x.length() < GUESS - 1 or x[0] != w[0]:
+					continue
+				looked[x] = true
+				if looked.size() > MOST_GUESSED:
+					break
+				if _is_near(w, x):
+					near[x] = true
+		if not near.is_empty():
+			out[w] = near.keys()
+	return out
+
+
+# Whether `x` begins with what was typed, apart from one letter that is wrong, missing, too many, or changed places.
+static func _is_near(w: String, x: String) -> bool:
+	var i := 0
+	while i < w.length() and i < x.length() and w[i] == x[i]:
+		i += 1
+	if x.substr(i + 1).begins_with(w.substr(i + 1)) or x.substr(i).begins_with(w.substr(i + 1)) or x.substr(i + 1).begins_with(w.substr(i)):
+		return true
+	return i + 1 < w.length() and i + 1 < x.length() and w[i] == x[i + 1] and w[i + 1] == x[i] and x.substr(i + 2).begins_with(w.substr(i + 2))
 
 
 # `but`: "game" or "mod", a filter that is left out.
-func _passes(r: Dictionary, words: PackedStringArray, but := "") -> bool:
+func _passes(r: Dictionary, words: Array, but := "") -> bool:
 	if (only_open and not is_open(r)) or (no_locked and r.locked) or (only_ready and fit_of(r) != Fit.READY):
 		return false
 	if (game != "" and but != "game" and r.game != game) or (mod != "" and but != "mod" and not has_mod(r, mod)):
 		return false
 	if words.is_empty():
 		return true
-	var all := " ".join([r.title, r.host, r.game, r.mode, r.map, r.rules] + r.friends).to_lower()
-	if r.mods is Array:
-		for m in r.mods:
-			all += " " + str(m.name).to_lower() + " " + str(m.id).to_lower()
-	for w in words:
-		if not w in all:
-			return false
-	return true
+	var all := _text_of(r)
+	return words.all(func(any): return any.any(func(w): return w in all))
 
 
 static func has_mod(r: Dictionary, id: String) -> bool:
@@ -265,7 +331,8 @@ func named(r: Dictionary, most: int) -> Array:
 	var rest := []
 	for m in all:
 		var low := _name_of(m).to_lower()
-		if str(m.id) == mod or Array(words).any(func(w): return w in low):
+		low += " " + _bare(low)
+		if str(m.id) == mod or words.any(func(any): return any.any(func(w): return w in low)):
 			first.append(m)
 			if first.size() == most:
 				break

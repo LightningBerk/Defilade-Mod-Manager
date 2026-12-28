@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # A mod can hold back only one part of itself online, such as Gods Eye View in The Scenario Box.
 # Then only that part is asked about, and only while the player whose PC runs the match wants it.
 # So nobody is asked about something that isn't going to be used. For the question a part is like
