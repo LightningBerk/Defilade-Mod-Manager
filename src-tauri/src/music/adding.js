@@ -221,10 +221,12 @@ document.addEventListener("DOMContentLoaded", () => {
   async function put(station) {
     const s = song();
     if (!s || desk.busy) return;
-    desk.busy = true;
+    const at = desk;
+    at.busy = true;
     const old = now.stations.get(station)?.songs.includes(s.id);
     const went = station && !old ? await radio.putOn([s.id], station) : station;
-    desk.busy = false;
+    at.busy = false;
+    if (desk !== at) return; // Closed meanwhile.
     if (station && !went) return draw();
     desk.done.push({ at: desk.at, song: s.id, station: old ? "" : went, isNew: station === "new" });
     desk.at++;
@@ -233,10 +235,12 @@ document.addEventListener("DOMContentLoaded", () => {
     hear();
   }
   async function back() {
-    const last = desk.done.pop();
+    const at = desk;
+    const last = at.done.pop();
     if (!last) return;
     if (last.isNew && last.station) await radio.change({ do: "remove", station: last.station }, null, "station_do");
     else if (last.station) await radio.change({ do: "take", station: last.station, songs: [last.song] }, null, "station_do");
+    if (desk !== at) return;
     desk.at = last.at;
     draw();
     hear();

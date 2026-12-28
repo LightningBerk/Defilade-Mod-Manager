@@ -94,6 +94,10 @@ await tries("sort new songs, a new station, and back", async () => {
   await press("1"); await page.waitForTimeout(300); await press("l"); await page.waitForTimeout(300);
   assert(!(await page.$("dialog.radio-desk[open]")), "the desk is still open");
   assert.equal(await page.evaluate(() => radio.heard()), "");
+  // Closed before the program has answered: a mistake in the page would count as failed.
+  await open("radio"); await reach("radio sort them"); await press("Enter");
+  await page.evaluate(() => { document.querySelector('[data-focus="desk 1"]').click(); document.querySelector(".radio-desk").dispatchEvent(new Event("cancel", { cancelable: true })); });
+  await page.waitForTimeout(400);
 });
 await tries("stations: the keyboard goes on where it was", async () => {
   await open("radio", "stations");
