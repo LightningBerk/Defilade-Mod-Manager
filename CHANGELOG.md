@@ -13,6 +13,7 @@ Only versions that players could download are listed, newest first. The manager 
 - In the download from Nexus Mods, an **Update** button shows how to get a new version and takes you to its page.
 - Join our Discord with the button beside **Play**.
 - For people who make mods: one line in `mod.json` tells players how your mod works in such lobbies, or keeps it out of them.
+- Fixed: after taking a mod out of the running game, the manager named sound channels of other mods as left behind.
 - Fixed: now and then the manager missed a press on a button, because it redrew its window at that moment.
 
 ## 0.6.1 (2026-12-27)
