@@ -67,6 +67,11 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   radio.adding = () => Boolean(work?.busy);
 
+  /** For a page without any songs of one's own. */
+  radio.firstSongs = () => el("div", "radio-first", icon("note"),
+    el("span", "radio-names", el("b", "", "Add your own songs"), el("small", "", "Drop files or a folder here: .mp3, .ogg, .wav, .flac, .m4a or .aiff from your PC. Not from Spotify or YouTube.")),
+    button("first songs", "primary", () => radio.add(null), "Choose songs"), button("first folder", "", () => radio.addFolder(), "Choose a folder"));
+
   // Files or a folder: the window for choosing can't offer both at once.
   const choice = el("div", "menu radio-choice");
   choice.hidden = true;

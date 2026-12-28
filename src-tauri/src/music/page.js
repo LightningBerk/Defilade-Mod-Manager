@@ -198,8 +198,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   function alertOf() {
     if (now.problem) return [el("div", "alert", icon("warn"), el("span", "", now.problem), iconButton("radio problem", "close", "Close", () => ((now.problem = ""), radio.draw())))];
-    if (radio.isOff()) return [el("div", "alert radio-off", icon("info"), el("span", "", el("b", "", "The radio is off. "), "Turn it on, and it plays the next time you press Play."), button("radio turn on", "primary", turnOn, "Turn it on"))];
-    return [];
+    return [
+      radio.isOff() && el("div", "alert radio-off", icon("info"), el("span", "", el("b", "", "The radio is off. "), "Turn it on, and it plays the next time you press Play."), button("radio turn on", "primary", turnOn, "Turn it on")),
+      now.all && now.tab === "stations" && !radio.adding() && ![...now.songs.values()].some((s) => !s.of_the_mod) && radio.firstSongs(),
+    ].filter(Boolean);
   }
 
   function headOf(tab) {
@@ -261,7 +263,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   /** Cover, title and artist, as in every list. `more` are the cells behind it. */
   radio.row = (song, ...more) => el("div", "radio-song", radio.cover(song, 32),
-    el("span", "radio-names", el("b", "", song.title), el("small", "", song.artist || (song.of_the_mod ? "Ambience" : "No artist in the file"))), ...more);
+    el("span", "radio-names", el("b", "", song.title), el("small", "", song.artist || (song.of_the_mod ? "Ambience" : ""))), ...more);
 
   /** A list that stays quick with thousands of rows, because only those in view exist. Call it
    *  again with the same `id` for new items: place, chosen ones and focus stay.

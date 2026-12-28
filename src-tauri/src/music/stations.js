@@ -560,7 +560,7 @@ document.addEventListener("DOMContentLoaded", () => {
         mine && grip(station, id, i, about.title),
         el("span", "number", plays ? icon("music-radio") : String(i + 1)),
         song ? heardOn(radio.cover(song, 30), song, playable) : el("span", "station-hole", icon("music-note")),
-        song ? press(`song ${id}`, "row", () => radio.openSong(id), el("b", "", about.title), el("small", "muted", about.artist || "No artist")) : el("span", "row", el("b", "", about.title), el("small", "muted", about.artist || "No artist")),
+        song ? press(`song ${id}`, "row", () => radio.openSong(id), el("b", "", about.title), el("small", "muted", about.artist)) : el("span", "row", el("b", "", about.title), el("small", "muted", about.artist)),
         no && el("small", "warn", no),
         !song && press(`choose ${id}`, "", () => chooseFor(station, id), icon("folder"), "Choose the file"),
         song?.moment && el("small", `station-made in-${song.moment}`, LINES.find((l) => l.id === song.moment)?.name),
@@ -697,7 +697,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const move = press(`hold ${s.id}`, "bare grip", () => {}, icon("grip"));
       move.tabIndex = -1; // With the keyboard, the plus does the same.
       move.setAttribute("aria-hidden", "true");
-      const node = el("li", "", move, radio.cover(s, 30), el("span", "row", el("b", "", s.title), el("small", "muted", `${s.artist || "No artist"}, ${radio.clock(s.seconds)}`)),
+      const node = el("li", "", move, radio.cover(s, 30), el("span", "row", el("b", "", s.title), el("small", "muted", [s.artist, radio.clock(s.seconds)].filter(Boolean).join(", "))),
         small(`add ${s.id}`, "add", `Add ${s.title}`, () => putSong(station, s.id, null, s.title)));
       node.onpointerdown = (e) => !e.target.closest("button:not(.grip)") && holdSong(e, station.id, s.id, s.title);
       return node;
@@ -752,7 +752,7 @@ document.addEventListener("DOMContentLoaded", () => {
       tick.checked = now.songs.has(s.id);
       tick.dataset.focus = `radio tick ${s.id}`;
       tick.onchange = () => ((tick.checked ? now.songs.add(s.id) : now.songs.delete(s.id)), redraw());
-      return el("li", "", el("label", `station-tick${tick.checked ? " on" : ""}`, tick, radio.cover(s, 30), el("span", "row", el("b", "", s.title), el("small", "muted", s.artist || "No artist")),
+      return el("li", "", el("label", `station-tick${tick.checked ? " on" : ""}`, tick, radio.cover(s, 30), el("span", "row", el("b", "", s.title), el("small", "muted", s.artist)),
         el("small", "muted", s.of_the_mod ? "Ambience" : "Your songs"), el("span", "number", radio.clock(s.seconds))));
     };
     return [
@@ -825,7 +825,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const id = now.chosen[i] ?? s.have;
       const song = id && radio.songs().get(id);
       return el("li", `station-song${id ? "" : " off"}`, song ? radio.cover(song, 30) : el("span", "station-hole", icon("music-note")),
-        el("span", "row", el("b", "", s.title), el("small", "muted", s.artist || "No artist")), el("span", "number", s.seconds ? radio.clock(s.seconds) : ""),
+        el("span", "row", el("b", "", s.title), el("small", "muted", s.artist)), el("span", "number", s.seconds ? radio.clock(s.seconds) : ""),
         id ? el("span", "station-have", icon("tick"), now.chosen[i] ? "Chosen" : "You have it") : press(`choose line ${i}`, "", async () => {
           try {
             const file = await oneFile();

@@ -1,5 +1,5 @@
 // Made-up songs and stations for the page of Defilade - Radio in the preview (npm run preview).
-// ?state=radio (a few songs), radiofirst (none yet), radiooff (the mod is off), radiogone (three can't play), radiomany (2,000),
+// ?state=radio (a few songs), radiofirst (none yet), radionew (none yet, and the mod is off), radiooff (the mod is off), radiogone (three can't play), radiomany (2,000),
 // radiogame (the game runs and plays, on Auto), radiostation (tuned to a station), radiobetween (between
 // two), radioother (on a station of another mod), radiomission (a mission steers it), radiofifteen (that many stations). Files that are dropped or chosen come in one after the other:
 //   dragFiles("drop", ["C:/Music/x.mp3"], { x: 500, y: 300 })
@@ -12,12 +12,12 @@
   const song = (id, title, artist, seconds, more = {}) => ({ id, file: `${title}.mp3`, title, artist, album: "", seconds, gain: 0, shape: shape(title.length), cover: false, skip: false, moment: "", of_the_mod: false, gone: false, damaged: false, added: today, even: true, measured: 0, ...more });
   let songs = AMBIENCE.map(([title, seconds, moment], i) => song(`ambience-${i}`, title, "", seconds, { of_the_mod: true, moment, added: 0 }));
   const own = OWN.map(([title, artist, seconds], i) => song(`own${i}`, title, artist, seconds, { added: today - i * 40000, gain: (i % 5) * 2 - 4, cover: i % 4 === 0 }));
-  if (state !== "radiofirst") songs.push(...own);
+  if (!["radiofirst", "radionew"].includes(state)) songs.push(...own);
   if (state === "radiogone") Object.assign(own[2], { gone: true }), Object.assign(own[5], { gone: true }), Object.assign(own[7], { damaged: true });
   if (state === "radiomany") for (let i = 0; i < 1980; i++) songs.push(song(`many${i}`, `${OWN[i % 12][0]} ${i}`, OWN[(i * 5) % 12][1], 120 + (i * 37) % 240, { added: today - i * 5000 }));
   const station = (id, name, dial, list, more = {}) => ({ id, name, about: "", songs: list, shuffle: true, repeat: "all", place: 0, dial, wanted: [], of_the_mod: false, ...more });
   let stations = [station("ambience", "Ambience", 45, songs.filter((s) => s.of_the_mod).map((s) => s.id), { of_the_mod: true })];
-  if (state !== "radiofirst") stations.push(station("a1", "Winter road", 49.5, ["own1", "own2", "own3", "own4", "own5", "own6", "own7", "ambience-4"]), station("a2", "Calm evening", 57, ["own0", "own2", "own3"]), station("a3", "Loud ones", 61.5, ["own9", "own5", "w1", "own8", "own7"], { wanted: [{ id: "w1", title: "Roof of Tin", artist: "Ina Voss", seconds: 281 }] }));
+  if (!["radiofirst", "radionew"].includes(state)) stations.push(station("a1", "Winter road", 49.5, ["own1", "own2", "own3", "own4", "own5", "own6", "own7", "ambience-4"]), station("a2", "Calm evening", 57, ["own0", "own2", "own3"]), station("a3", "Loud ones", 61.5, ["own9", "own5", "w1", "own8", "own7"], { wanted: [{ id: "w1", title: "Roof of Tin", artist: "Ina Voss", seconds: 281 }] }));
   if (state === "radiofifteen") ["Old tapes", "Night watch", "Downhill", "Two trumpets", "From Mara", "Rainy days", "Only piano", "Tank weather", "Last ten minutes", "Sunday", "Not sorted yet"].forEach((name, i) => stations.push(station(`b${i}`, name, [43, 47, 48.5, 51, 53.5, 54.5, 55.5, 58.5, 60, 62.5, 63.5][i], songs.slice(i, i * 2 + 4).map((x) => x.id))));
   if (state === "radiomany") stations[1].songs.push(...songs.filter((s, i) => i % 3 === 0 && !s.of_the_mod && !stations[1].songs.includes(s.id)).map((s) => s.id));
   let removed = [];
@@ -172,12 +172,12 @@
   const { listen } = tauri.event;
   tauri.event.listen = (name, f) => (name === "music-added" ? Promise.resolve((hear = f)) : listen(name, f));
   mods.push(mod("defilade_radio", "Defilade - Radio", "0.1.0", "NotInTheBand", "A radio with your own songs.", [number("volume", "Your music", 40, 0, 100), number("voices", "Mission voices", 80, 0, 100), number("sounds", "Mission sounds", 80, 0, 100), { ...bool("missions", "Missions with their own music", "Ask me"), kind: "choice", options: ["Ask me", "Always let them", "Keep mine"] }]));
-  if (state === "radiooff") mods.at(-1).active_folder = mods.at(-1).enabled = false;
+  if (["radiooff", "radionew"].includes(state)) mods.at(-1).active_folder = mods.at(-1).enabled = false;
   running = Boolean(plays);
   window.madeUp = () => ({ songs, stations, auto, plays, removedStations });
   pageFor.defilade_radio = () => ({ format: 1, title: "Defilade - Radio", text: "", live: false, left_out: false, tabs: [{ title: "Music", parts: [{ type: "music" }] }] });
   document.addEventListener("DOMContentLoaded", () => setTimeout(() => {
-    pages.at = { root: 0, entry: "defilade_radio", active_folder: state !== "radiooff" };
+    pages.at = { root: 0, entry: "defilade_radio", active_folder: !["radiooff", "radionew"].includes(state) };
     showTab("pages");
   }, 400));
 }

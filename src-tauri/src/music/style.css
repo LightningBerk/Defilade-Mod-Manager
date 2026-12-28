@@ -8,11 +8,16 @@
 .radio-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .radio-head { height: 46px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--line); }
-.radio-head h2 { font-size: 18px; white-space: nowrap; }
-.radio-head small { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radio-head h2 { font-size: 18px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.radio-head small { flex-shrink: 99; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .radio-head .page-tabs { align-self: stretch; flex: none; flex-wrap: nowrap; border: 0; }
 #radio .radio-head .page-tabs button { height: 100%; }
-.radio-alert { flex: none; padding: 8px 14px 0; }
+.radio-alert { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 14px 0; }
+.radio-first { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--accent); border-radius: 6px; }
+.radio-first > svg { flex: none; color: var(--accent); }
+.radio-first .radio-names { flex: 1; }
+.radio-first small { white-space: normal; }
+.radio-first button { flex: none; }
 
 .radio-middle { flex: 1; min-height: 0; display: flex; position: relative; }
 .radio-body { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; }
