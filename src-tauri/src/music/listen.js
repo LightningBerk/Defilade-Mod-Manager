@@ -3,7 +3,7 @@
 /** Plays a .wav from `music_listen`. No <audio>: on Linux, WebKitGTK 2.52 froze the whole window about once in
  *  a hundred times when that got another song, because it takes its player apart and waits for it. Here, one
  *  output stays for all songs. */
-const radioPlayer = {
+const radioPlayer = (window.radioPlayer = {
   paused: true,
   time: 0,
   length: 0,
@@ -79,7 +79,7 @@ const radioPlayer = {
     if (plays) this.start();
     this.ontick();
   },
-};
+});
 
 document.addEventListener("DOMContentLoaded", () => {
   const player = radioPlayer;
