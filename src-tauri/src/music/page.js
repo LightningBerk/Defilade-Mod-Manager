@@ -19,6 +19,7 @@ document.addEventListener("DOMContentLoaded", () => {
     all: null, // What the command `music` gave last.
     mark: "", // So that the program only sends it again when something changed.
     songs: new Map(),
+    theirs: new Map(), // Songs of stations that other mods bring. They stay there.
     stations: new Map(),
     on: new Map(), // The stations of each song.
     tab: "stations",
@@ -57,6 +58,8 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   radio.key = () => keyOf(currentEntry());
   radio.songs = () => now.songs;
+  /** Also one that only stands on another mod's station. */
+  radio.songOf = (id) => now.songs.get(id) ?? now.theirs.get(id);
   radio.stations = () => now.stations;
   radio.stationsOf = (id) => now.on.get(id) ?? [];
   /** The player's own ones, along the dial. */
@@ -116,6 +119,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function takeOver(all) {
     now.all = all;
     now.songs = new Map(all.songs.map((s) => [s.id, s]));
+    now.theirs = new Map(all.stations.songs.map((s) => [s.id, s]));
     now.stations = new Map(all.stations.all.map((s) => [s.id, s]));
     now.on = new Map();
     for (const station of [...all.stations.all].sort((a, b) => a.dial - b.dial)) {

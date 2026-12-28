@@ -6,7 +6,7 @@ use dmm_core::{order::Key, Result};
 use dmm_music::{
     share,
     stations::{Parked, Pasted, Playing, Removed},
-    store::{Playlist, Step, Store},
+    store::{Playlist, Song, Step, Store},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -16,6 +16,10 @@ use tauri::AppHandle;
 pub struct Stations {
     /// Ambience first. The window orders them by their place on the dial.
     all: Vec<Playlist>,
+    /// The songs of stations that other mods bring.
+    songs: Vec<Song>,
+    /// Places that only stations of other mods get.
+    kept: Vec<f64>,
     removed: Vec<Removed>,
     /// The station of each line, in the order of a match. Nothing for silence.
     auto: [String; 4],
@@ -28,6 +32,8 @@ pub struct Stations {
 pub fn read(store: &Store) -> Result<Stations> {
     Ok(Stations {
         all: store.playlists()?,
+        songs: store.guest_songs(),
+        kept: store.kept(),
         removed: store.removed_lists(),
         auto: store.auto()?,
         playing: store.playing(),

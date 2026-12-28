@@ -5,6 +5,7 @@
 //! what the file holds right now, and never a whole list as somebody saw it a while ago.
 
 use crate::{
+    guests::{self, Guest},
     share,
     take_in::{self, one_line, Taken},
     Result,
@@ -17,7 +18,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, atomic::AtomicU32, atomic::Ordering, Arc};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MOST_SONGS: usize = 2000;
@@ -46,8 +47,10 @@ pub struct Song {
     pub skip: bool,
     /// The line of Auto that it was made for. Only songs of the mod have one.
     pub moment: String,
-    /// It came with the mod and can't be changed.
+    /// It came with a mod and can't be changed.
     pub of_the_mod: bool,
+    /// The name of that mod, if it isn't Radio itself.
+    pub from: String,
     /// Its file is no longer there.
     pub gone: bool,
     /// Its file was changed since, and can't be played.
@@ -73,6 +76,8 @@ pub struct Playlist {
     /// Songs from a shared list that aren't here yet.
     pub wanted: Vec<Wanted>,
     pub of_the_mod: bool,
+    /// The name of the other mod that brings it.
+    pub from: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -134,6 +139,10 @@ pub struct Store {
     pub(crate) dir: PathBuf,
     /// The songs that come with the mod.
     own: PathBuf,
+    /// Mods that bring a station.
+    guests: Vec<Guest>,
+    /// Read once for each `Store`, which lives as long as one question of the window.
+    seen: OnceLock<Vec<(Playlist, Vec<Song>)>>,
 }
 
 impl Store {
@@ -143,7 +152,36 @@ impl Store {
         Store {
             dir: user_data.join("mod_music").join(id),
             own: mod_dir.join("ambience"),
+            guests: Vec::new(),
+            seen: OnceLock::new(),
         }
+    }
+
+    pub fn with_guests(self, guests: Vec<Guest>) -> Self {
+        Store { guests, ..self }
+    }
+
+    fn guests(&self) -> &[(Playlist, Vec<Song>)] {
+        self.seen.get_or_init(|| {
+            let on = self.guests.iter().filter(|g| g.is_on);
+            let mut all: Vec<_> = on.filter_map(guests::read).collect();
+            all.sort_by(|(a, _), (b, _)| a.id.cmp(&b.id));
+            all
+        })
+    }
+
+    /// Places that stations of other mods wish for, also while such a mod is off. No station of the
+    /// player's gets a new place there, so nothing has to move when the mod is on.
+    pub fn kept(&self) -> Vec<f64> {
+        let wishes = self.guests.iter().filter_map(guests::read);
+        wishes.map(|(s, _)| s.dial).filter(|d| *d > 0.0).collect()
+    }
+
+    /// The songs of stations that other mods bring. They aren't in `songs`, because no station of
+    /// the player's can have them.
+    pub fn guest_songs(&self) -> Vec<Song> {
+        let all = self.guests().iter().flat_map(|(_, songs)| songs);
+        all.cloned().collect()
     }
 
     pub fn dir(&self) -> &Path {
@@ -204,6 +242,13 @@ impl Store {
 
     /// Where a song's sound or cover lies, only for what is in a library. For listening here.
     pub fn file_of(&self, id: &str, cover: bool) -> Option<PathBuf> {
+        if id.contains('/') {
+            let is_it =
+                |g: &&Guest| guests::read(g).is_some_and(|(p, _)| p.songs.iter().any(|s| s == id));
+            let guest = self.guests.iter().filter(|g| g.is_on).find(is_it);
+            let guest = guest.filter(|_| !cover)?;
+            return guests::file_of(guest, id);
+        }
         let song = self.songs().ok()?.into_iter().find(|s| s.id == id)?;
         let dir = match song.of_the_mod {
             true => &self.own,
@@ -713,7 +758,8 @@ impl Store {
             .ok_or_else(|| "This station came with the mod. Make a copy to change it.".into())
     }
 
-    /// The mod's own, then the player's. One that can't be read is left out here and left alone.
+    /// Radio's own, those of other mods, then the player's. One that can't be read is left out here
+    /// and left alone.
     /// Songs that were removed keep their place in the file for when they come back, but don't show.
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
         let theirs = read_json(&self.own.join(LIBRARY))
@@ -758,6 +804,16 @@ impl Store {
                 list.songs.retain(|id| shows(id));
             }
         }
+        // Those of other mods come after the player's, which never move because of one. First each that
+        // finds its place free, then the others above theirs.
+        let guests = self.guests().iter().map(|(station, _)| station.clone());
+        let finds_it = |g: &Playlist| g.dial > 0.0 && taken.insert(halves(g.dial));
+        let (mut guests, mut late): (Vec<_>, Vec<_>) = guests.partition(finds_it);
+        for guest in &mut late {
+            guest.dial = free_dial(guest.dial, &mut taken);
+        }
+        out.append(&mut guests);
+        out.append(&mut late);
         out.append(&mut own);
         Ok(out)
     }
@@ -783,6 +839,7 @@ impl Store {
         let place = all.iter().map(|p| p.place).fold(0.0, f64::max) + 1.0;
         let mut taken: HashSet<i64> = TAKEN.into();
         taken.extend(all.iter().map(|p| halves(p.dial)));
+        taken.extend(self.kept().into_iter().map(halves));
         let wish = if DIAL.contains(&halves(dial)) {
             dial
         } else {
@@ -993,6 +1050,7 @@ fn songs_in(json: &Map<String, Value>, dir: &Path, of_the_mod: bool) -> Vec<Song
             damaged: s["damaged"] == true,
             added: number("added").max(0.0) as u64,
             even: s["even"] != false,
+            from: String::new(),
             measured: match s["even"] == false {
                 true => number("measured").clamp(-24.0, 12.0),
                 false => number("gain").clamp(-24.0, 12.0),
@@ -1061,6 +1119,7 @@ fn playlist(json: &Map<String, Value>, id: Option<&str>) -> Option<Playlist> {
             })
             .collect(),
         of_the_mod: id.is_none(),
+        from: String::new(),
     })
     .filter(|p| is_id(&p.id))
 }

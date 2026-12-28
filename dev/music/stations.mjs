@@ -362,6 +362,38 @@ const tries = {
     await click(on("Winter"));
     assert.deepEqual((await where(song("own3"))).to, { station: "a1" });
   },
+  "stations of other mods": async () => {
+    await open("radiomods");
+    assert.equal(await page.locator('.station-row:has-text("From a mod")').count(), 7);
+    await picture("mods");
+    // Any part of Auto can have one, and it can be taken back.
+    await page.selectOption('[data-focus="radio line battle"]', "radio_3/Metal");
+    await settle();
+    assert.equal((await data()).auto[2], "radio_3/Metal");
+    await sees("In the battle: Metal.");
+    await undo();
+    assert.equal((await data()).auto[2], "ambience");
+    // Its page has the songs, and nothing to change them with.
+    await click(on("Metal"));
+    await picture("mods-open");
+    await sees("From the mod Metal for Radio, so it can't be changed here");
+    assert.equal(await page.locator(".station-song").count(), 8);
+    assert.equal(await page.locator('.station-song .grip, .station-song [title^="Take"], .station-add, .station-step, [data-focus="radio copy"], [data-focus="radio more"]').count(), 0);
+    await click('.station-song [title^="Listen"]');
+    await sees("Only you hear this, here in the window");
+    await click('[data-focus="radio tune"]');
+    await sees("The radio starts here next time");
+    // One of the player's goes beside it, not onto it.
+    await click('[title="All stations"]');
+    await drag(await middle(on("Loud")), await middle(on("Synth")));
+    assert.equal((await station("radio_4/Synth")).dial, 73);
+    const loud = (await station("a3")).dial;
+    assert(loud !== 73 && Math.abs(loud - 73) <= 1, loud);
+    // Its songs can't go into a station of the player's.
+    await page.evaluate(() => radio.go("songs"));
+    await settle();
+    assert.equal(await page.locator('.radio-chip:has-text("Metal")').count(), 0);
+  },
   "2,000 songs stay quick": async () => {
     await open("radiomany");
     await click(on("Winter"));
@@ -370,7 +402,7 @@ const tries = {
     assert(time < 250);
   },
   "every state": async () => {
-    for (const state of ["radio", "radiofirst", "radiogone", "radiogame", "radiostation", "radiobetween", "radioother", "radiomission", "radiofifteen"])
+    for (const state of ["radio", "radiofirst", "radiogone", "radiogame", "radiostation", "radiobetween", "radioother", "radiomission", "radiofifteen", "radiomods"])
       for (const [name, size] of [["", [1180, 740]], ["-small", [860, 560]]]) {
         await open(state, size);
         await picture(state + name);

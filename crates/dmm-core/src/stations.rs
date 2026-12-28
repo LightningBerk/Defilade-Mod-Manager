@@ -21,9 +21,8 @@ pub(crate) fn has_file(dir: &Path) -> bool {
     fs::symlink_metadata(dir.join(FILE)).is_ok_and(|f| f.is_file())
 }
 
-/// What the mod in this folder brings. Nothing if it has no such file, and an error if Radio
-/// couldn't use it. The songs themselves aren't looked at.
-pub(crate) fn station(dir: &Path) -> Result<Option<Station>> {
+/// What its file holds, all of it text from a stranger. Nothing if it has no such file.
+pub fn read(dir: &Path) -> Result<Option<Value>> {
     if !has_file(dir) {
         return Ok(None);
     }
@@ -39,6 +38,15 @@ pub(crate) fn station(dir: &Path) -> Result<Option<Station>> {
         Some(format) if format >= 1.0 => {}
         _ => return Err(format!("{FILE} has to say \"format\": 1.")),
     }
+    Ok(Some(json))
+}
+
+/// What the mod in this folder brings. Nothing if it has no such file, and an error if Radio
+/// couldn't use it. The songs themselves aren't looked at.
+pub(crate) fn station(dir: &Path) -> Result<Option<Station>> {
+    let Some(json) = read(dir)? else {
+        return Ok(None);
+    };
     let songs = json["songs"].as_array().map_or(0, Vec::len);
     match songs {
         0 => return Err(format!("{FILE} names no songs.")),

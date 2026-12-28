@@ -44,10 +44,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // What a mission plays isn't on the dial. The radio comes back to its place afterwards.
   const heard = (playing) => Boolean(playing && !playing.mission);
-  const known = () => radio.now.all?.stations ?? { all: [], removed: [], auto: [], playing: null, parked: null };
+  const known = () => radio.now.all?.stations ?? { all: [], removed: [], kept: [], auto: [], playing: null, parked: null };
   const byDial = () => [...known().all].sort((a, b) => a.dial - b.dial);
   const opened = () => known().all.find((s) => s.id === radio.now.station);
-  const songsOf = (station) => station.songs.map((id) => radio.songs().get(id)).filter(Boolean);
+  const songsOf = (station) => station.songs.map(radio.songOf).filter(Boolean);
   const tell = (what, undo = null) => radio.change(what, undo && ((back) => ({ ...undo(back), command: "station_do" })), "station_do");
   const redraw = () => radio.draw();
   const later = queueMicrotask; // After a drawing that was asked for before.
@@ -74,7 +74,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---- Places on the dial ----
 
   const whoIsOn = (dial, but = "") => known().all.find((s) => s.id !== but && s.dial === dial);
-  const isFree = (dial, but = "") => dial >= LOW && dial <= HIGH && !NOT_FREE.includes(dial) && !whoIsOn(dial, but);
+  const isFree = (dial, but = "") => dial >= LOW && dial <= HIGH && !NOT_FREE.includes(dial) && !whoIsOn(dial, but) && !known().kept.includes(dial); // The last are for stations of mods.
 
   // The next free place in one direction, or null at the end of the dial.
   function freeFrom(dial, step, but = "") {
@@ -265,7 +265,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function holdStation(e, station, scale, low, high) {
     hold(e, { kind: "station", id: station.id, name: station.name, dial: station.dial }, (move) => {
       const dial = dialUnder(move, scale, low, high);
-      held.dial = NOT_FREE.includes(dial) || dial === GAME ? closestFree(dial, station.id) : dial;
+      held.dial = NOT_FREE.includes(dial) || dial === GAME || (!whoIsOn(dial) && !isFree(dial)) ? closestFree(dial, station.id) : dial;
       held.taken = Boolean(whoIsOn(held.dial, station.id));
       layDial();
     }, (was) => {
@@ -321,7 +321,17 @@ document.addEventListener("DOMContentLoaded", () => {
     else box.append(...songs.map((s) => radio.cover(s, size / 2)));
     return box;
   }
-  const lengthOf = (station) => (station.songs.length ? `${count(station.songs.length, "song")}, ${radio.length(songsOf(station))}` : "No songs yet");
+  const lengthOf = (station) => {
+    if (!station.songs.length) return "No songs yet";
+    const songs = songsOf(station);
+    const known = !station.from || songs.every((s) => s.seconds); // Another mod doesn't have to say how long its songs are.
+    return `${count(station.songs.length, "song")}${known ? `, ${radio.length(songs)}` : ""}`;
+  };
+  function fromMod(station) {
+    const node = el("small", "station-from", "From a mod");
+    node.title = `${station.from} brings this station`;
+    return node;
+  }
   const linesWith = (id) => (radio.autoIsOff() ? [] : LINES.filter((_, i) => known().auto[i] === id));
   const alert = (kind, ...inside) => el("div", `alert ${kind}`, icon(kind === "info" ? "info" : "warn"), el("span", "", ...inside));
 
@@ -407,7 +417,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const made = station?.of_the_mod ? songsOf(station).filter((s) => s.moment === line.id).length : 0;
     const about = !station ? "Nothing plays then" : !station.songs.length ? "It has no songs yet, so nothing plays"
       : made ? `${made} of its ${station.songs.length} songs, made for this` : count(station.songs.length, "song");
-    const song = playing && radio.songs().get(playing.song);
+    const song = playing && radio.songOf(playing.song);
     return el("div", `station-line in-${line.id}${playing ? " on" : ""}`, icon(line.icon),
       el("div", "station-name", el("b", "", line.name), el("small", "", line.about)),
       el("label", "station-pick", station ? mosaic(station, 24) : icon("music-quiet"), pick),
@@ -428,7 +438,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const { playing } = known();
     const row = (s) => {
       const node = el("li", `station-row${heard(playing) && playing.tuned === s.id ? " on" : ""}`,
-        press(`open ${s.id}`, "row", () => openStation(s.id), el("b", "number", at(s.dial)), mosaic(s, 30), el("b", "station-name", s.name), el("small", "muted", lengthOf(s)),
+        press(`open ${s.id}`, "row", () => openStation(s.id), el("b", "number", at(s.dial)), mosaic(s, 30), el("span", "station-name", el("b", "", s.name), s.from && fromMod(s)), el("small", "muted", lengthOf(s)),
           el("span", `station-in${linesWith(s.id).length > 2 ? " short" : ""}`, ...linesWith(s.id).map(inAuto))),
         tuneButton(s.id, small(`tune ${s.id}`, "play", `Tune in to ${s.name}`, () => tuneTo(s.id))));
       node.dataset.station = s.id;
@@ -437,7 +447,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return el("section", "", el("div", "station-title", el("h3", "", "All stations, from left to right"),
       all.length > 6 && finder("find station", here.findStation, "Find a station", (text) => ((here.findStation = text), redraw()))),
     shown.length ? el("ul", "station-box", ...shown.map(row)) : el("p", "muted", "No station has that name."),
-    all.length === 1 && el("div", "station-empty", el("p", "", "Make a station of your own songs, and it gets a place on the dial."), press("first station", "", startNew, icon("music-radio"), "New station")));
+    all.every((s) => s.of_the_mod) && el("div", "station-empty", el("p", "", "Make a station of your own songs, and it gets a place on the dial."), press("first station", "", startNew, icon("music-radio"), "New station")));
   }
 
   function removedPart(removed) {
@@ -478,12 +488,12 @@ document.addEventListener("DOMContentLoaded", () => {
         here.naming = station.name;
         redraw();
         later(() => document.getElementById("station-name")?.select());
-      })), el("p", "muted", place, el("span", "", lengthOf(station)), wanted > 0 && el("span", "warn", `${count(wanted, "song")} missing`))),
+      })), el("p", "muted", place, el("span", "", lengthOf(station)), wanted > 0 && el("span", "warn", `${count(wanted, "song")} missing`), station.from && el("span", "", `From the mod ${station.from}, so it can't be changed here`))),
       mine && press("songs to add", "station-small-only", () => ((here.adding = !here.adding), redraw()), icon(here.adding ? "close" : "add"), here.adding ? "Done" : "Add songs"),
       tuneButton(station.id, press("tune", "", () => tuneTo(station.id), icon("music-radio"), el("span", "", "Tune in"))),
       mine && shuffle,
       mine && press("share", "", () => share(station), icon("music-share"), el("span", "", "Share")),
-      mine ? el("span", "station-more", more, here.menu === "more" && moreMenu(station)) : press("copy", "", () => copy(station), icon("copy"), "Copy as your own"),
+      mine ? el("span", "station-more", more, here.menu === "more" && moreMenu(station)) : !station.from && press("copy", "", () => copy(station), icon("copy"), "Copy as your own"),
     ];
   }
 
@@ -557,7 +567,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const list = el("ol", "station-songs");
     const playable = songsOf(station).filter((s) => !s.gone && !s.damaged).map((s) => s.id);
     const rows = station.songs.map((id, i) => {
-      const song = radio.songs().get(id);
+      const song = radio.songOf(id);
       const about = song ?? wanted.get(id) ?? { title: "A song that is gone", artist: "", seconds: 0 };
       const plays = playing?.song === id && playing.station === station.id;
       const no = !song ? "You don't have this song" : song.gone ? "Its file is gone" : song.damaged ? "Its file is damaged" : song.skip ? "Never plays" : "";
@@ -565,7 +575,7 @@ document.addEventListener("DOMContentLoaded", () => {
         mine && grip(station, id, i, about.title),
         el("span", "number", plays ? icon("music-radio") : String(i + 1)),
         song ? heardOn(radio.cover(song, 30), song, playable) : el("span", "station-hole", icon("music-note")),
-        song ? press(`song ${id}`, "row", () => radio.openSong(id), el("b", "", about.title), el("small", "muted", about.artist)) : el("span", "row", el("b", "", about.title), el("small", "muted", about.artist)),
+        song && !station.from ? press(`song ${id}`, "row", () => radio.openSong(id), el("b", "", about.title), el("small", "muted", about.artist)) : el("span", "row", el("b", "", about.title), el("small", "muted", about.artist)),
         no && el("small", "warn", no),
         !song && press(`choose ${id}`, "", () => chooseFor(station, id), icon("folder"), "Choose the file"),
         song?.moment && el("small", `station-made in-${song.moment}`, LINES.find((l) => l.id === song.moment)?.name),
@@ -897,7 +907,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function playingBar() {
     const { playing } = known();
     if (!playing) return null;
-    const song = radio.songs().get(playing.song);
+    const song = radio.songOf(playing.song);
     const station = known().all.find((s) => s.id === playing.station);
     const line = LINES.find((l) => l.id === playing.moment);
     const title = song?.title || playing.title || (playing.song || (playing.other && playing.length) ? "A song" : playing.tuned || playing.other ? "Nothing plays" : "Static");

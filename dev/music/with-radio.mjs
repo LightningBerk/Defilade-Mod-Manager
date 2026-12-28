@@ -17,6 +17,11 @@ if (!fs.existsSync(join(mod, "sounds/static.ogg"))) fs.copyFileSync(join(clone, 
 fs.mkdirSync(join(work, "songs/Night road"), { recursive: true });
 ["One", "Two", "Three", "Four"].forEach((title, i) => noise(join(work, `songs/Night road/${title}.mp3`), title, 300 + i * 90));
 noise(join(work, "songs/Later.mp3"), "Later", 900);
+// Another mod with a station of its own, as Radio's guide shows it.
+const their = "radio_station/Example station";
+fs.cpSync(join(clone, "examples/radio_station"), join(mods, "radio_station"), { recursive: true });
+fs.mkdirSync(join(mods, "radio_station/music"));
+["first", "second"].forEach((name, i) => noise(join(mods, `radio_station/music/${name}.wav`), name, 700 + i * 90));
 
 // The made-up game has the player's folder where the manager looks for Defilade's.
 const made = join(work, "game");
@@ -103,6 +108,18 @@ try {
   await later("Auto plays the station that its line names", () => state().tuned === "auto" && mine().songs.includes(state().playing), 8);
   await picture("line");
 
+  const choose = (station) => run("const s=document.querySelector('[data-focus=\"radio line before\"]');s.value=arguments[0];s.dispatchEvent(new Event('change',{bubbles:true}))", station);
+  await choose(their);
+  await later("or one of another mod", async () => state().playing.startsWith(their) && (await bar()).includes("Auto, before the first shots: Example station"), 8);
+  await choose(mine().id);
+  await until(() => mine().songs.includes(state().playing), 8);
+  await press(onDial("Example station"));
+  await press('[data-focus="radio tune"]');
+  await later("tune in to another mod's station", async () => state().tuned === their && (await bar()).includes("71.5, Example station"));
+  check("it stands on the same place in both", Math.abs(state().dial - 71.5) < 0.01, state().dial);
+  check("and can't be changed", await says("so it can't be changed here"));
+  await picture("other-mod");
+
   await press(onDial("Night road"));
   await press('[data-focus="radio tune"]');
   await until(() => state().tuned === mine().id);
@@ -126,6 +143,34 @@ try {
   check("tune in while it is closed", await says("The radio starts here next time"));
   await startGame();
   await later("the next start plays it", () => state().tuned === id && mine().songs.includes(state().playing), 10);
+
+  // Auto switched off in the running game, as DefiladeSE passes it on, and later on the page.
+  order("volume 0");
+  await wait(300);
+  await run("radio.go('stations', '')");
+  await wait(200);
+  await press('[data-focus="radio tune auto"]');
+  await later("on Auto once more", () => state().tuned === "auto" && Boolean(state().playing));
+  await wait(1200); // Until the song of the station before is surely gone.
+  const song = state().playing;
+  order("auto false");
+  await later("Auto goes off: the same song on a station", () => state().tuned !== "auto" && state().playing === song);
+  order("battle");
+  await wait(1500);
+  check("and the battle changes nothing", state().playing === song && state().tuned === state().playlist, JSON.stringify(state()));
+  await quitGame();
+  await until(async () => (await bar()) === "", 20);
+  await run("radio.go('settings', '')");
+  await wait(300);
+  await press('[data-focus="radio set auto"]');
+  const saved = () => JSON.parse(fs.readFileSync(join(user, "defiladese_config.json"), "utf8")).mod_settings.defilade_radio;
+  check("the page saves it", await until(() => saved().auto === false), JSON.stringify(saved()));
+  await picture("auto-off");
+  await run("radio.go('stations', '')");
+  await wait(300);
+  check("no Auto on the page any more", (await says("Auto is off.")) && !(await run("return document.querySelectorAll('.dial-auto').length")));
+  await startGame();
+  await later("the next start has no Auto either", () => state().tuned !== "auto" && Boolean(state().playing), 10);
   await quitGame();
 } catch (e) {
   check(`stopped: ${e.message}`, false);
