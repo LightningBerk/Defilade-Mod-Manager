@@ -38,10 +38,20 @@ UPDATES
   downloads anything by itself. To turn this off, open Options and
   untick "Look for updates by itself".
 
-To update, press Update at the bottom of the window. It shows the steps
-and opens the page. In short: close Defilade and the manager, then
-replace the program with the newer one. Your mods, presets and settings stay. To remove it, close
-Defilade, open the manager once, then delete the program.
+  To update, press Update at the bottom of the window. It shows the
+  steps and opens the page. In short: close Defilade and the manager,
+  then replace the program with the newer one. Your mods, presets and
+  settings stay. To remove it, close Defilade, open the manager once,
+  then delete the program.
+
+MODDED LOBBIES (EXPERIMENTAL)
+  Off until you turn on "Allow Multiplayer Mods" under Options. It adds
+  Modded Multiplayer to Defilade's main menu. That menu has never been
+  tried with other players, so expect faults and tell us about them.
+  Everybody in a lobby with you can see which mods you have on. Leave
+  the manager open while you play: it then looks for a newer version of
+  itself about every 20 minutes, because these lobbies pause while an
+  update is out.
 
 LICENCE AND SOURCE
   GNU General Public License 3.0, see LICENSE.txt. The licences of the

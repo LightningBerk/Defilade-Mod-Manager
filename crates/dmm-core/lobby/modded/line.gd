@@ -12,6 +12,7 @@ signal failed(why: String)           # opening or joining didn't work
 const LABEL := "dmm_modded"
 const VERSION := "1"
 const NO_NAME := "a player"          # as the game says it
+const CUT_OFF := "Steam isn't connected. Check your internet connection, or go online in Steam if it is in offline mode."
 const MOST_TITLE := 40
 const MOST_LINES := 100
 const NO_ANSWER := 20.0              # seconds until opening counts as failed
@@ -189,6 +190,8 @@ func why_not() -> String:
 		return _rests()
 	if not find():
 		return problem if problem != "" else "Steam isn't there. Start Steam, then start Defilade again."
+	if is_cut_off():
+		return CUT_OFF
 	if not _opening.is_empty() or _late:
 		return "Steam is still opening a lobby. Try again in a moment."
 	if _lb.in_lobby():
@@ -198,6 +201,13 @@ func why_not() -> String:
 	if _lb._making():
 		return "The game is opening a lobby. Try again in a moment."
 	return ""
+
+
+## Whether Steam runs here but has no connection. If the question itself is gone, we believe in a connection, because
+## this may only keep somebody from hosting when it is certain.
+func is_cut_off() -> bool:
+	var steam = _link.get("api") if find() else null
+	return is_instance_valid(steam) and steam.has_method("loggedOn") and steam.loggedOn() == false
 
 
 func _rests() -> String:

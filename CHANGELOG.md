@@ -6,10 +6,13 @@ Only versions that players could download are listed, newest first. The manager 
 
 - Scenarios for The Scenario Box install like any mod, and are marked as an addon for it. Open one to see how many scenarios it adds. The manager says when The Scenario Box is missing or older than the version they were made with.
 - **Modded Multiplayer**, experimental: a new entry in Defilade's main menu with a list of lobbies that are played with mods. See which mods each lobby has and which you still need, and host your own with the game's modes, maps and settings. Turn it on under **Options**. The menu hasn't been tried with other players yet, so expect faults and tell us about them.
-- Mods that hold back online can run in full if everyone in the lobby agrees, also in normal lobbies. Part of the same switch, and experimental too.
-- Modded lobbies pause while an update of the manager is out, or if it couldn't check for one. A message in the game says why and what to do. Defilade's own multiplayer goes on as always.
+- **Get missing mods**, for a lobby you chose or are in: the game hands the list to the manager, which helps you download them and can start Defilade again right into that lobby. Nothing is downloaded or turned on by itself. Experimental too, and not tried with a real lobby yet.
+- Mods that hold back online can run in full if everyone in the lobby agrees, also in normal lobbies. Players without the manager are asked in the chat. Part of the same switch, and experimental too.
+- With that switch on, everybody in a lobby with you can see which mods you have on and their versions. All managers there have to be the same version.
+- Modded lobbies pause while an update of the manager is out, or if it couldn't check for one. So with the switch on, the manager also looks for a newer version of itself about every 20 minutes while you play. A message in the game says why it pauses and what to do. Defilade's own multiplayer goes on as always.
 - In the download from Nexus Mods, an **Update** button shows how to get a new version and takes you to its page.
 - Join our Discord with the button beside **Play**.
+- For people who make mods: one line in `mod.json` tells players how your mod works in such lobbies, or keeps it out of them.
 - For people who make mods: a new tab, **Game data**, reads the numbers behind Defilade from your own game, such as units, guns, explosions, artillery and prices. Search them, look at curves, see what an update changed, and save it all as a web page or as tables. AI programs can ask for the same numbers. It's off until you turn it on in the tab.
 - Fixed: now and then the manager missed a press on a button, because it redrew its window at that moment.
 
