@@ -12,7 +12,7 @@ func run(main: Node) -> void:
 	t.set_mods(WORLD.mods([2]))
 	var steam = t.me.steam
 	var quiet: int = WORLD.put(steam, "Tanks at dawn", WORLD.mods([2, 6]), 1, {}, 4, 1)
-	var zombies: int = WORLD.put(steam, "Come in", WORLD.mods([1, 2, 5, 0]), 2, {"map": "MADE UP SNOW", "kind": "FRONTLINES"}, 4, 2)
+	var zombies: int = WORLD.put(steam, "Come in", WORLD.mods([1, 2, 5, 0]), 2, {"host": "Friend  Zed (friend)", "map": "MADE UP SNOW", "kind": "FRONTLINES"}, 4, 2)
 	var closed: int = WORLD.put(steam, "Behind a password", WORLD.mods([2]), 1, {"lock": "77"}, 4, 3)
 	# Only for friends, so no search finds it. The friend sits in there, and another one only in a normal lobby.
 	var private: int = steam.put_lobby(WORLD.texts("Just us", WORLD.mods([2]), {"host": "Ana"}), {steam.FIRST_PLAYER + 9001: {"name": "Ana"}, steam.FIRST_PLAYER + 9002: {"name": "Zed"}}, 4, 1)
@@ -25,12 +25,13 @@ func run(main: Node) -> void:
 	await t.press("Modded multiplayer")
 	page = t.hub.window.page_of("browser")
 	t.ok("a friend's lobby is there although no search finds it, and stands first", await t.until(func(): return page._shown.size() == 4 and page._shown[0].id == private), str(_titles()))
-	t.ok("it says who", "Ana, with Zed (friend)" in t.words(), t.words())
+	t.ok("it says who", "Ana, with Zed" in t.words() and _is_tagged(private), t.words())
+	t.ok("nobody else has the mark, whatever they write into their name", not _is_tagged(quiet) and not _is_tagged(zombies))
 	t.ok("a friend in a normal lobby brings nothing here", not "Normal" in _titles())
 	await t.shot("finding-friend")
 	page._field.text = "zed"
 	page._on_typed("zed")
-	t.ok("friends can be searched for", _titles() == ["Just us"], str(_titles()))
+	t.ok("friends can be searched for", _titles().has("Just us") and _titles().size() == 2, str(_titles()))
 	page._show_all()
 
 	# By a mod.
@@ -93,6 +94,69 @@ func run(main: Node) -> void:
 	t.hub.line.leave()
 	await t.wait(0.4)
 
+	# Steam lets the player in after they have given up. Nobody may end up in a lobby then, and the list stays as it is.
+	await t.until(func(): return page._shown.size() == 4)
+	page._choose(quiet)
+	steam.faults.delay_ms = 400
+	await t.press("Join")
+	await t.wait(0.1)
+	await t.key(KEY_ESCAPE)
+	var side: int = page._side.get_node("Scroll").scroll_vertical
+	var moved := []
+	for n in 12:
+		await t.wait(0.1)
+		if t.hub.window.page != "browser" or page._chosen != quiet or t.hub.line.number() != 0 or page._side.get_node("Scroll").scroll_vertical != side:
+			moved.append(n)
+	t.ok("Steam's late answer puts nobody into a lobby and moves nothing", moved.is_empty() and steam._in.is_empty() and t.hub.line.joining() == 0, "%s %s" % [moved, steam._in.keys()])
+	# An invitation that was accepted meanwhile isn't thrown away with it.
+	await t.press("Join")
+	await t.wait(0.1)
+	t.hub.line.raw().join(zombies)
+	t.hub.line.stop_joining()
+	t.ok("but an invitation accepted meanwhile still counts", await t.until(func(): return t.hub.line.number() == zombies), str(t.hub.line.number()))
+	t.hub.line.leave()
+	steam.faults.erase("delay_ms")
+	await t.wait(0.4)
+
+	# Friends with strange names, and one whose lobby goes away between two looks.
+	if t.hub.window.page != "browser":
+		t.hub.window.go("browser")
+	var hostile: String = "[b]Zed[/b]\n\u202e" + "Z".repeat(300)
+	var odd: int = steam.put_lobby(WORLD.texts("Odd names", WORLD.mods([2])), {steam.FIRST_PLAYER + 9005: {"name": "x"}, steam.FIRST_PLAYER + 9006: {"name": "y"}}, 6, 1)
+	steam.friends += [steam.FIRST_PLAYER + 9005]
+	steam._named[steam.FIRST_PLAYER + 9005] = ""
+	page._look_now()
+	await t.until(func(): return "Odd names" in _titles() and not page._search.searching)
+	t.ok("a friend without a name is still one", _is_tagged(odd) and page._row_of(odd).friends == ["a friend"], str(page._row_of(odd).get("friends")))
+	steam.friends += [steam.FIRST_PLAYER + 9006]
+	steam._named[steam.FIRST_PLAYER + 9006] = hostile
+	page._look_now()
+	await t.until(func(): return page._row_of(odd).get("friends", []).size() == 2)
+	var said: String = page._row_of(odd).friends[-1]
+	t.ok("a hostile name stays one short line", said.length() <= 60 and not "\n" in said and not "\u202e" in said, said)
+	page._choose(odd)
+	await t.shot("finding-odd-friends")
+	var times: int = steam.asked_for.count(odd)
+	for n in 3:
+		page._look_now()
+		await t.until(func(): return not page._search.searching)
+	t.ok("Steam isn't asked for a friend's lobby at every look", times == 1 and steam.asked_for.count(odd) == 1, str(steam.asked_for.count(odd)))
+	await t.press("Refresh")
+	await t.until(func(): return not page._search.searching)
+	t.ok("but with Refresh", steam.asked_for.count(odd) == 2, str(steam.asked_for.count(odd)))
+	DirAccess.remove_absolute(steam.folder.path_join("lobbies/%d" % odd))
+	page._look_now()
+	t.ok("a friend's lobby that is gone leaves the list", await t.until(func(): return not "Odd names" in _titles()) and not page._search._asked.has(odd))
+	steam.friends = steam.friends.slice(0, 3)
+
+	# A list that isn't true any more, as told.gd notices it.
+	page._choose(quiet)
+	page._row_of(quiet).note = "The player who wrote this list has left."
+	page._told = {}
+	page._show_side()
+	t.ok("a list from somebody who left is marked beside the mods", "has left" in t.words() and not t.button("Join").disabled)
+	await t.shot("finding-note")
+
 	# Waiting for a lobby in another window.
 	t.hub.window.close()
 	for id in [quiet, zombies, closed, private]:
@@ -125,6 +189,10 @@ func run(main: Node) -> void:
 	t.ok("the open one is found behind a hundred battles", await t.until(func(): return "The open one" in _titles(), 6.0), str(_titles()))
 	t.ok("with two questions and no more", steam.asked - asked == 2, str(steam.asked - asked))
 	t.ok("and the list doesn't claim to miss any", not page._search.is_cut)
+
+
+func _is_tagged(id: int) -> bool:
+	return page._lines.has(id) and page._lines[id].get_node("Cells/title/First/Friend").visible
 
 
 func _titles() -> Array:

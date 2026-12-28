@@ -252,8 +252,10 @@ func joining() -> int:
 func stop_joining() -> void:
 	if _joining == 0:
 		return
+	var was := _joining
 	_joining = 0
-	if is_instance_valid(_lb) and int(_lb.lobby) == 0:
+	# Only this one. The player may have taken somebody's invitation meanwhile.
+	if is_instance_valid(_lb) and int(_lb.lobby) == 0 and _lb.get("_pending") in [was, null]:
 		_lb.leave()
 
 

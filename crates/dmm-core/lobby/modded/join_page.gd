@@ -268,6 +268,8 @@ func _about_mods() -> String:
 	if _fit.state == "unknown":
 		return "What this lobby says about its mods can't be read, so nobody knows whether you have them. You can join all the same, and see inside."
 	var out := PackedStringArray()
+	if str(_lobby.get("note", "")) != "":
+		out.append(_lobby.note)
 	var lacking: Array = _fit.missing + _fit.other + _fit.off
 	var waiting := lacking.filter(func(m): return m.asks == 1)
 	# 2: nobody can tell from its files whether it holds back.
@@ -281,10 +283,10 @@ func _about_mods() -> String:
 		out.append("%s %s only on your PC and %s online too. To be sure that the match is the same for all, turn %s off with %s first." % [_some(_fit.extra), "is" if _fit.extra.size() == 1 else "are", "runs" if _fit.extra.size() == 1 else "run", "it" if _fit.extra.size() == 1 else "them", _menu_key()])
 	if _fit.more > 0:
 		out.append("The lobby has %d more %s on that it doesn't name." % [_fit.more, "mod" if _fit.more == 1 else "mods"])
-	if out.is_empty():
+	if _short() == 0 and _fit.extra.is_empty() and _fit.more == 0:
 		out.append("You have everything that this lobby needs." if _was_short or not _fit.have.is_empty() else "Nothing to get for this lobby.")
 		if _fit.have.any(func(m): return m.asks in [1, 2]):
-			out.append("Inside, everyone is asked whether these mods may be on.")
+			out.append("Inside, everyone is asked about the mods.")
 	if _fit.rows.any(func(r): return r.state in ["missing", "other", "off", "same"]) and _is_older(_hub.loader, _lobby.get("loader", "")):
 		out.append("Your DefiladeSE is version %s, and the host has %s. Some mods may do less in your game then. Defilade Mod Management shows where to get the new one." % [_hub.loader, _lobby.loader])
 	return " ".join(out)

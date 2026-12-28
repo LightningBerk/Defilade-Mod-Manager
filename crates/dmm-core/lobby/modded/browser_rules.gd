@@ -10,6 +10,7 @@ extends RefCounted
 #   more   how many mods the lobby had no room to name, count: how many it says there are
 #   fit    what compare.gd says about these mods and ours, or {} without it: state, word, speaks and more
 #   found  all that told.gd read, for the view of the mods
+#   note     what is wrong with the list of mods although it can be read, as told.gd says it, or ""
 #   friends  names of the player's Steam friends in it, as Steam itself says. No lobby can claim that
 
 const MOST := 100                    # as many as we ask Steam for
@@ -69,7 +70,8 @@ func row(id: int, texts: Dictionary, seen: Dictionary) -> Dictionary:
 		"loader": _line(seen.get("loader", ""), 16),
 		"fit": seen.get("fit", {}),
 		"found": seen.get("found", {}),
-		"friends": seen.get("friends", []).map(func(n): return _line(n, NAME)).filter(func(n): return n != ""),
+		"friends": seen.get("friends", []).map(func(n): return _line(n, NAME)).map(func(n): return n if not n in ["", "[unknown]"] else "a friend"),
+		"note": str(seen.get("note", "")),
 	}
 	if out.title == "":
 		out.title = "%s's lobby" % out.host

@@ -149,7 +149,7 @@ func foot() -> Array:
 		why = "On the way into the lobby. Back stops it."
 	# After a failure the way on is to ask again, not to host for nobody.
 	return [
-		{"text": "Refresh", "press": _look_now, "main": _trouble != "" and (r.is_empty() or _cut), "off": ""},
+		{"text": "Refresh", "press": _look_now.bind(true), "main": _trouble != "" and (r.is_empty() or _cut), "off": ""},
 		{"text": "Host a lobby", "press": func(): _hub.window.go("create"), "main": _shown.is_empty() and _trouble == "", "off": why},
 		{"text": "Joining ..." if _hub.line.joining() != 0 else "Join", "press": _join, "main": not r.is_empty() and not _cut, "off": why if why != "" else bar},
 	]
@@ -182,10 +182,10 @@ func _process(delta: float) -> void:
 
 # --- The answers of Steam ----------------------------------------------------------------------------
 
-func _look_now() -> void:
+func _look_now(anew := false) -> void:
 	_next = AGAIN
 	_cut = _search.is_cut_off()
-	_search.look(_hub.mine())
+	_search.look(_hub.mine(), anew)
 
 
 func _on_found(rows: Array) -> void:
@@ -520,12 +520,34 @@ func _two(cells: Control, name_: String, grows: float) -> void:
 		l.name = part[0]
 		l.clip_text = true
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		cell.add_child(l)
+		if part[0] == "Upper":
+			var first: HBoxContainer = _look.row(8)
+			first.name = "First"
+			if name_ == "title":
+				first.add_child(_friend_tag())
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			first.add_child(l)
+			cell.add_child(first)
+		else:
+			cell.add_child(l)
 	cells.add_child(cell)
+
+
+# In a frame of its own, because a stranger can write "friend" into a name or a title.
+func _friend_tag() -> Label:
+	var tag: Label = _look.label("Friend", 12, _look.ACCENT, 620)
+	tag.name = "Friend"
+	var frame: StyleBoxFlat = _look.box(Color.TRANSPARENT, 6, 0)
+	frame.set_border_width_all(1)
+	frame.border_color = _look.ACCENT
+	tag.add_theme_stylebox_override("normal", frame)
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return tag
 
 
 func _write_line(line: Button, r: Dictionary) -> void:
 	line.button_pressed = r.id == _chosen
+	line.get_node("Cells/title/First/Friend").visible = not r.friends.is_empty()
 	var out: bool = _rules.barred(r) != ""
 	var ink: Color = _look.FAINT if out else _look.INK
 	_write(line, "title", r.title, _join_words(["Password" if r.locked else "", _host_words(r)]), ink)
@@ -539,21 +561,20 @@ func _write_line(line: Button, r: Dictionary) -> void:
 
 func _write(line: Button, cell: String, upper: String, lower: String, colour: Color) -> void:
 	var box := line.get_node("Cells/" + cell)
-	box.get_node("Upper").text = upper
+	var first := box.get_node("First/Upper")
+	first.text = upper
 	# Setting a colour lays the words out anew, also if it is the same one.
-	if box.get_node("Upper").get_theme_color("font_color") != colour:
-		box.get_node("Upper").add_theme_color_override("font_color", colour)
+	if first.get_theme_color("font_color") != colour:
+		first.add_theme_color_override("font_color", colour)
 	box.get_node("Lower").text = lower
 	box.get_node("Lower").visible = lower != ""
 
 
 # Friends are what most people look for. Their names come from Steam, not from the lobby.
 func _host_words(r: Dictionary) -> String:
-	if r.friends.is_empty():
+	if r.friends.is_empty() or r.host in r.friends:
 		return r.host
-	if r.host in r.friends:
-		return "%s (friend)" % r.host
-	return "%s, with %s (friend)" % [r.host, r.friends[0]] if r.friends.size() == 1 else "%s, with %d friends" % [r.host, r.friends.size()]
+	return "%s, with %s" % [r.host, r.friends[0]] if r.friends.size() == 1 else "%s, with %d friends" % [r.host, r.friends.size()]
 
 
 static func _join_words(words: Array) -> String:
@@ -650,7 +671,7 @@ func _show_side() -> void:
 	_fact("Map", _join_words([r.map, r.detail]))
 	_fact("Players", ("%d of %d places taken" % [r.people, r.places]) if r.places > 0 else str(r.people))
 	_fact("Now", {"open": "Waiting for players", "starting": "Starting", "ready": "Starting", "playing": "In battle"}[r.state])
-	_fact("Friends", ", ".join(r.friends.slice(0, 4)) + (" and %d more" % (r.friends.size() - 4) if r.friends.size() > 4 else ""))
+	_fact("Friend", ", ".join(r.friends.slice(0, 4)) + (" and %d more" % (r.friends.size() - 4) if r.friends.size() > 4 else ""))
 	_fact("Entry", "Asks for a password" if r.locked else "")
 	_side_picture(r, about)
 	_side_box.add_child(_look.gap(14))
@@ -663,7 +684,7 @@ func _side_how() -> void:
 	_side_box.add_child(_look.heading("How it works"))
 	_side_box.add_child(_look.gap(6))
 	for text in ["Each lobby here says which mods its host has on, and whether you have them, too.",
-			"You can always join. If mods are missing, you see beforehand which ones and what comes of it.",
+			"Missing mods never keep you out. You see beforehand which ones they are and what comes of it.",
 			"Mods that hold back online are only turned on once everyone in the lobby has agreed.",
 			"Friends without Defilade Mod Management can join, too: host a lobby and invite them through Steam."]:
 		_side_box.add_child(_look.paragraph(text, 5, 15, _look.SOFT))
@@ -699,7 +720,8 @@ func _fact(name_: String, text: String) -> void:
 	if text == "":
 		return
 	var line: HBoxContainer = _look.row(8)
-	var head: Label = _look.label(name_, 14, _look.FAINT)
+	# The same mark as in the list, beside whom it is about: the host may be somebody else.
+	var head: Label = _friend_tag() if name_ == "Friend" else _look.label(name_, 14, _look.FAINT)
 	head.custom_minimum_size.x = _look.px(54)
 	head.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	line.add_child(head)
@@ -732,6 +754,9 @@ func _side_mods(r: Dictionary, same_lobby: bool) -> void:
 	if r.mods.is_empty() and r.more == 0:
 		_side_box.add_child(_look.paragraph("None.", 1, 14, _look.FAINT))
 		return
+	if r.note != "":
+		_side_box.add_child(_look.paragraph(r.note, 5, 14, _look.WARN, 560))
+		_side_box.add_child(_look.gap(6))
 	_side_box.add_child(_look.paragraph(_what_comes(r), 3, 14, _fit_words(r)[1], 560))
 	_side_box.add_child(_look.gap(4))
 	if not same_lobby:
