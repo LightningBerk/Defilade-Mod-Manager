@@ -2196,6 +2196,12 @@ fn main() {
             #[cfg(feature = "music")]
             music::music_stop,
             #[cfg(feature = "music")]
+            music::music_replace,
+            #[cfg(feature = "music")]
+            music::music_find,
+            #[cfg(feature = "music")]
+            music::music_show,
+            #[cfg(feature = "music")]
             music::music_choose,
             #[cfg(feature = "music")]
             music::music_do,

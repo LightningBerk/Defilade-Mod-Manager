@@ -199,7 +199,7 @@ fn with_theirs(mods: &[Mod], first: Vec<String>) -> Vec<Need> {
     let mut ids = first;
     let mut at = 0;
     while at < ids.len() && at < MAX_NEEDS {
-        for id in copy_of(mods, &ids[at]).iter().flat_map(|m| &m.after) {
+        for id in copy_of(mods, &ids[at]).iter().flat_map(|m| &m.needs) {
             if !ids.contains(id) && ids.len() < MAX_NEEDS {
                 ids.push(id.clone());
             }
@@ -498,6 +498,28 @@ mod tests {
         assert_eq!(needs, expected);
         assert!(all[2].unfinished);
         assert_eq!(all[2].needs.len(), 1);
+    }
+
+    #[test]
+    fn a_scenario_needs_what_the_box_needs() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let root = &g.mod_roots[0];
+        // Only the manager reads this word. With `depends` the Box would silently stay off.
+        let about = json!({"id": BOX, "requires": ["defilade_radio"]});
+        put(&root.join(BOX).join("mod.json"), &about);
+        add(root, "river", "\"scenario_box\"");
+        scenario(&root.join("river"), "one", &json!({}));
+        let all = list(&g);
+        let needs: Vec<_> = all[0]
+            .needs
+            .iter()
+            .map(|n| (&*n.id, n.key.is_some()))
+            .collect();
+        assert_eq!(
+            needs,
+            [(BOX, true), ("river", true), ("defilade_radio", false)]
+        );
     }
 
     #[test]

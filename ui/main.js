@@ -1112,8 +1112,7 @@ $("review").addEventListener("keydown", (e) => {
 
 function onDrag({ payload }) {
   const { type, paths } = payload;
-  if (type === "over") return;
-  if (window.dropSongs?.(payload)) return;
+  if (window.dropSongs?.(payload) || type === "over") return;
   // Nothing in `paths` means it isn't a file, such as text dragged from a browser.
   // The window with mods to download takes them too.
   const waiting = $("missing").open && document.querySelectorAll("dialog[open]").length === 1 && !document.body.inert;
