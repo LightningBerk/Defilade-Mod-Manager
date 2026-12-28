@@ -38,8 +38,9 @@ UPDATES
   downloads anything by itself. To turn this off, open Options and
   untick "Look for updates by itself".
 
-To update, close Defilade and the manager, then replace the program with
-the newer one. Your mods, presets and settings stay. To remove it, close
+To update, press Update at the bottom of the window. It shows the steps
+and opens the page. In short: close Defilade and the manager, then
+replace the program with the newer one. Your mods, presets and settings stay. To remove it, close
 Defilade, open the manager once, then delete the program.
 
 LICENCE AND SOURCE
