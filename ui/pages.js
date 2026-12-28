@@ -273,6 +273,7 @@ function pageButton(entry, { label, press, confirm }, id, row = null) {
     if (confirm && !(await ask(`${pageOf(entry).name} asks: ${confirm}`, label))) return;
     sendPress(entry, { button: press, row: row?.id ?? null, setting: false });
   }, label);
+  node.dataset.press = JSON.stringify([press, row?.id, confirm]);
   node.disabled = !isListening();
   if (node.disabled) node.title = "Works while Defilade runs";
   if (row) node.setAttribute("aria-label", `${label}: ${spoken(row.cells[0])}`);

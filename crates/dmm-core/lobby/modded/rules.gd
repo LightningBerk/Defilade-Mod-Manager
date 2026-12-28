@@ -351,7 +351,7 @@ func _row_teams(lb, out: Array, push: bool) -> void:
 func _row_hunt_teams(lb, out: Array) -> void:
 	var slots: Script = _s["modes/hunt_slots.gd"]
 	var now: Vector2i = lb.hunt_layout()
-	var all: Array = Array(slots.LAYOUT_ORDER)
+	var all: Array = slots.LAYOUT_ORDER.duplicate()      # the game's own list can't be sorted
 	all.sort_custom(func(a, b): return a.x * 100 + a.y < b.x * 100 + b.y)
 	var choices := []
 	for lay: Vector2i in all:
@@ -801,7 +801,8 @@ func move_bots(to: Dictionary) -> Callable:
 
 func _put_bots(lb, held: Dictionary) -> void:
 	if _hunt(lb):
-		lb.set_rts_data("ai", ",".join(PackedStringArray(held.keys())))
+		# People come first, as in the other games, where the game sees to that itself.
+		lb.set_rts_data("ai", ",".join(PackedStringArray(held.keys().filter(func(s): return int(lb.seats.get(s, 0)) == 0))))
 	elif lb.rts():
 		_rts()._put_bots(lb, held)
 	else:
@@ -1019,9 +1020,53 @@ func clean(words) -> Dictionary:
 	if words is Dictionary and problem == "":
 		for key: String in ["map"] + _all_keys():
 			var text = words.get(key)
-			if text is String and text != "" and text.length() <= MOST_WORD:
+			if text is String and text != "" and text.length() <= MOST_WORD and _fits(key, text):
 				out[key] = text
 	return out
+
+
+# Whether the game can read this text without trouble. A friend's set-up can hold anything: a number that is far too
+# large writes into everybody's log at each look at the lobby, gives a match that never ends, and waves in another shape
+# than the game's own stop its lobby page.
+func _fits(key: String, text: String) -> bool:
+	if key == _rts().KEY_TICKETS:
+		return _is_short(text) and int(text) <= MOST_TICKETS
+	if _with("skirmish cap") and key == _s["logistics/skirmish_cap.gd"].KEY:
+		return _is_short(text.get_slice("/", 0))     # the time behind it is replaced anyway
+	for name in ["army cap", "ai supply"]:
+		if _with(name) and key == _s[MORE[name].keys()[0]].KEY:
+			return _is_short(text)
+	if _with("defend") and key == _s["modes/front_defend_setup.gd"].KEY:
+		return _is_plan(text)
+	if key in [_rts().KEY_GEN, _rts().KEY_IGEN]:
+		return true                              # a map's code. put() asks the game about it
+	return RegEx.create_from_string("[0-9]{10}").search(text) == null
+
+
+static func _is_short(number: String) -> bool:
+	return number.is_valid_int() and number.length() <= 6
+
+
+# The waves of Defend: numbers under "v", names in two lists, and a few single values.
+static func _is_plan(text: String) -> bool:
+	var json := JSON.new()
+	if json.parse(text) != OK or not json.data is Dictionary:
+		return false
+	for key in json.data:
+		var part = json.data[key]
+		if key == "v":
+			if not part is Dictionary or not part.values().all(_is_small):
+				return false
+		elif part is Array:
+			if not part.all(func(one): return one is String):
+				return false
+		elif not part is bool and not _is_small(part):
+			return false
+	return true
+
+
+static func _is_small(n) -> bool:
+	return n is float and absf(n) < 1e9
 
 
 ## Makes the lobby like that. Gives back why it isn't quite, or "".
@@ -1057,6 +1102,8 @@ func put(words: Dictionary) -> String:
 			lb.set_rts_data(key, text)
 	lb.fit_members()
 	lb._arbitrate()
+	if _hunt(lb) and not bots().is_empty():
+		_put_bots(lb, bots())
 	_people_first(lb, sat)
 	_games()._roll_first(lb)
 	return why

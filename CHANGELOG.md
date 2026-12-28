@@ -11,6 +11,7 @@ Only versions that players could download are listed, newest first. The manager 
 - In the download from Nexus Mods, an **Update** button shows how to get a new version and takes you to its page.
 - Join our Discord with the button beside **Play**.
 - For people who make mods: a new tab, **Game data**, reads the numbers behind Defilade from your own game, such as units, guns, explosions, artillery and prices. Search them, look at curves, see what an update changed, and save it all as a web page or as tables. AI programs can ask for the same numbers. It's off until you turn it on in the tab.
+- Fixed: now and then the manager missed a press on a button, because it redrew its window at that moment.
 
 ## 0.6.1 (2026-12-27)
 
