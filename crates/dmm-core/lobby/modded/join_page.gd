@@ -16,6 +16,7 @@ var _lobby := {}                     # the row of the list
 var _fit := {}
 var _seen := ""
 var _next := 0.0
+var _on_the_way := 0
 var _sent := ""                      # the mods that the manager was handed
 var _copied := ""                    # "" if they are in the clipboard too, or why not
 var _is_taken := false
@@ -75,6 +76,9 @@ func title() -> String:
 
 
 func back() -> bool:
+	if _hub.line.joining() != 0:
+		_hub.line.stop_joining()
+		return true
 	return false
 
 
@@ -108,6 +112,8 @@ func foot() -> Array:
 	var out := []
 	if short > 0 and _can_hand_over() and not (_is_taken and not _has_changed()):
 		out.append({"text": "Get them first" if _sent == "" else "Send the new list" if _has_changed() else "Send the list again", "press": _hand_over, "main": _sent == "" or _has_changed(), "off": ""})
+	if _hub.line.joining() != 0:
+		return [{"text": "Joining ...", "press": _join, "main": true, "off": "On the way into the lobby. Back stops it."}]
 	out.append({"text": "Join" if short == 0 else "Join anyway", "press": _join, "main": short == 0 or not (_can_hand_over() or _is_taken), "off": ""})
 	return out
 
@@ -115,6 +121,9 @@ func foot() -> Array:
 func _process(seconds: float) -> void:
 	if _lobby.is_empty() or not is_visible_in_tree():
 		return
+	if _on_the_way != _hub.line.joining():
+		_on_the_way = _hub.line.joining()
+		_hub.window.redraw_foot()
 	_next -= seconds
 	if _next <= 0.0:
 		_next = EVERY
@@ -123,7 +132,7 @@ func _process(seconds: float) -> void:
 
 func _join() -> void:
 	var id: int = _lobby.get("id", 0)
-	if id != 0:
+	if id != 0 and _hub.line.joining() == 0:
 		_hub.line.join(id)
 
 

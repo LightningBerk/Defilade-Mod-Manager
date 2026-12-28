@@ -5,11 +5,12 @@ extends RefCounted
 # player's choices. It knows neither Steam nor the game nor a window, so it can be tried alone.
 #
 # A row: {id, title, host, game, mode, rules, map, detail, code, people, places, state, locked, removed, same_game, newer,
-#   mods, more, count, loader, fit}
+#   mods, more, count, loader, fit, friends}
 #   mods   the records that told.gd reads, or null if the list can't be read
 #   more   how many mods the lobby had no room to name, count: how many it says there are
 #   fit    what compare.gd says about these mods and ours, or {} without it: state, word, speaks and more
 #   found  all that told.gd read, for the view of the mods
+#   friends  names of the player's Steam friends in it, as Steam itself says. No lobby can claim that
 
 const MOST := 100                    # as many as we ask Steam for
 const TITLE := 40
@@ -29,6 +30,8 @@ var plain := Callable()
 
 var typed := ""
 var game := ""                       # "" for all
+var mod := ""                        # the id of a mod that has to be in it, "" for any
+var mod_name := ""
 var only_open := true
 var no_locked := false
 var only_ready := false
@@ -66,6 +69,7 @@ func row(id: int, texts: Dictionary, seen: Dictionary) -> Dictionary:
 		"loader": _line(seen.get("loader", ""), 16),
 		"fit": seen.get("fit", {}),
 		"found": seen.get("found", {}),
+		"friends": seen.get("friends", []).map(func(n): return _line(n, NAME)).filter(func(n): return n != ""),
 	}
 	if out.title == "":
 		out.title = "%s's lobby" % out.host
@@ -106,7 +110,7 @@ static func is_open(r: Dictionary) -> bool:
 
 ## The rows to show, in their order.
 func shown(rows: Array) -> Array:
-	var words := typed.left(TYPED).to_lower().split(" ", false)
+	var words := _words()
 	var out := rows.filter(func(r): return _passes(r, words))
 	# Sorted by keys that are worked out once, not for each comparison.
 	var keyed := out.map(func(r): return [_key(r), r])
@@ -114,12 +118,19 @@ func shown(rows: Array) -> Array:
 	return keyed.map(func(k): return k[1])
 
 
-func _passes(r: Dictionary, words: PackedStringArray) -> bool:
-	if (only_open and not is_open(r)) or (no_locked and r.locked) or (only_ready and fit_of(r) != Fit.READY) or (game != "" and r.game != game):
+func _words() -> PackedStringArray:
+	return typed.left(TYPED).to_lower().split(" ", false)
+
+
+# `but`: "game" or "mod", a filter that is left out.
+func _passes(r: Dictionary, words: PackedStringArray, but := "") -> bool:
+	if (only_open and not is_open(r)) or (no_locked and r.locked) or (only_ready and fit_of(r) != Fit.READY):
+		return false
+	if (game != "" and but != "game" and r.game != game) or (mod != "" and but != "mod" and not has_mod(r, mod)):
 		return false
 	if words.is_empty():
 		return true
-	var all := " ".join([r.title, r.host, r.game, r.mode, r.map, r.rules]).to_lower()
+	var all := " ".join([r.title, r.host, r.game, r.mode, r.map, r.rules] + r.friends).to_lower()
 	if r.mods is Array:
 		for m in r.mods:
 			all += " " + str(m.name).to_lower() + " " + str(m.id).to_lower()
@@ -127,6 +138,10 @@ func _passes(r: Dictionary, words: PackedStringArray) -> bool:
 		if not w in all:
 			return false
 	return true
+
+
+static func has_mod(r: Dictionary, id: String) -> bool:
+	return r.mods is Array and r.mods.any(func(m): return str(m.id) == id)
 
 
 # Smaller comes first. The lobby's number at the end keeps equal ones from changing places at each look.
@@ -141,7 +156,7 @@ func _key(r: Dictionary) -> Array:
 			return [-r.people, name, r.id]
 		"mods":
 			return [fit_of(r), str(r.fit.get("word", "")), name, r.id]
-	return [0 if is_open(r) else 1, 1 if r.locked else 0, fit_of(r), -r.people, name, r.id]
+	return [0 if is_open(r) else 1, 0 if not r.friends.is_empty() else 1, 1 if r.locked else 0, fit_of(r), -r.people, name, r.id]
 
 
 func _before(a: Array, b: Array) -> bool:
@@ -180,26 +195,92 @@ static func held(now: Array, was: Array) -> Array:
 	return out
 
 
-## The games there are, for the filter. The chosen one stays in it when its last lobby closes.
+## The games that can be chosen: [{id, name, count}] by name. `count` is how many lobbies would be left, so nobody
+## chooses an empty list. The chosen one stays in it when its last lobby closes.
 func games(rows: Array) -> Array:
 	var out := {}
+	var words := _words()
 	for r in rows:
-		if r.game != "":
-			out[r.game] = true
-	if game != "":
-		out[game] = true
-	var all := out.keys()
-	all.sort()
+		if r.game != "" and _passes(r, words, "game"):
+			_count(out, r.game, r.game)
+	if game != "" and not out.has(game):
+		out[game] = {"id": game, "name": game, "count": 0}
+	return _by_name(out.values())
+
+
+## The same for the mods that lobbies name, the most common first.
+func mods(rows: Array) -> Array:
+	var out := {}
+	var words := _words()
+	for r in rows:
+		if not r.mods is Array or not _passes(r, words, "mod"):
+			continue
+		var here := {}               # a list can name a mod twice
+		for m in r.mods:
+			if not here.has(m.id):
+				here[m.id] = true
+				_count(out, str(m.id), _name_of(m))
+	if mod != "" and not out.has(mod):
+		out[mod] = {"id": mod, "name": mod_name, "count": 0}
+	var all := _by_name(out.values())
+	var keyed := all.map(func(m): return [[-m.count, m.name.to_lower(), m.id], m])
+	keyed.sort_custom(func(a, b): return a[0] < b[0])
+	return keyed.map(func(k): return k[1])
+
+
+static func _count(all: Dictionary, id: String, name: String) -> void:
+	if not all.has(id):
+		all[id] = {"id": id, "name": name, "count": 0}
+	all[id].count += 1
+
+
+static func _by_name(all: Array) -> Array:
+	all.sort_custom(func(a, b): return [a.name.to_lower(), a.id] < [b.name.to_lower(), b.id])
 	return all
 
 
+## The names of up to `most` of a lobby's mods, those first that matter to this player: what was searched for, then what
+## is missing here, then the rest. For every line at every look, so it reads no more than it has to.
+func named(r: Dictionary, most: int) -> Array:
+	if not r.mods is Array:
+		return []
+	var rows = r.get("fit", {}).get("rows")
+	var all: Array = r.mods
+	if rows is Array and not rows.is_empty():
+		# In that order already. At the end stands what only this PC has.
+		all = []
+		for one in rows:
+			if one.state != "extra":
+				all.append(one.mod)
+	var words := _words()
+	if mod == "" and words.is_empty():
+		return all.slice(0, most).map(_name_of)
+	var first := []
+	var rest := []
+	for m in all:
+		var low := _name_of(m).to_lower()
+		if str(m.id) == mod or Array(words).any(func(w): return w in low):
+			first.append(m)
+			if first.size() == most:
+				break
+		elif rest.size() < most:
+			rest.append(m)
+	return (first + rest).slice(0, most).map(_name_of)
+
+
+static func _name_of(m: Dictionary) -> String:
+	return str(m.name) if str(m.name) != "" else str(m.id)
+
+
 func is_filtered() -> bool:
-	return typed.strip_edges() != "" or game != "" or only_open or no_locked or only_ready
+	return typed.strip_edges() != "" or game != "" or mod != "" or only_open or no_locked or only_ready
 
 
 func show_all() -> void:
 	typed = ""
 	game = ""
+	mod = ""
+	mod_name = ""
 	only_open = false
 	no_locked = false
 	only_ready = false
@@ -207,7 +288,7 @@ func show_all() -> void:
 
 # --- What stays for the next time -----------------------------------------------------------------
 
-## What was typed isn't kept: an empty list the next day would be a riddle.
+## What was typed isn't kept, and neither is the mod: an empty list the next day would be a riddle.
 func keep() -> Dictionary:
 	return {"game": game, "only_open": only_open, "no_locked": no_locked, "only_ready": only_ready, "sort": sort, "down": down}
 

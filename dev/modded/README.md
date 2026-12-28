@@ -30,6 +30,7 @@ the game: it shows that our side is right, not how the game reacts. A script wit
 | `game` | The made-up game itself |
 | `whole` | Menu, list, opening a lobby, others who come, match, rematch, leaving, a normal lobby that stays untouched, joining, being removed |
 | `broken` | Lobbies full of nonsense, Steam that refuses or doesn't answer, a host whose PC crashes |
+| `finding` | A lobby among many: by mod, game or friend. Joining that is stopped, refused or never answered, and more than a hundred lobbies |
 | `restless` | A lobby that says something else at every search, and a host who changes the mods in the moment in which the player joins |
 | `two` | Two copies in two programs, one of them killed in between |
 | `unmodded` | Friends without the manager, also as the lobby's owner |

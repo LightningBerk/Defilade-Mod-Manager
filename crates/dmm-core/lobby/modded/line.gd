@@ -16,6 +16,7 @@ const VERSION := "1"
 const MOST_TITLE := 40
 const MOST_LINES := 100
 const NO_ANSWER := 20.0              # seconds until opening counts as failed
+const JOIN_ANSWER := 20.0            # and joining
 const LOST := 60.0                   # after that, no answer will come any more
 const LOOK_EVERY := 0.5
 const NEEDS := {
@@ -39,6 +40,7 @@ var _opening := {}                   # what the lobby is to carry, while Steam o
 var _late := false                   # given up, but Steam may still answer
 var _wait := 0.0
 var _joining := 0
+var _join_wait := 0.0
 var _wanted := false                 # leaving was the player's wish
 var _lost := false                   # out of our lobby, and nobody has heard it yet
 var _lines := []
@@ -63,6 +65,11 @@ func _process(seconds: float) -> void:
 				_late = true
 				_wait = LOST - NO_ANSWER
 				failed.emit("Steam didn't answer. Try again in a minute.")
+	if _joining != 0:
+		_join_wait -= seconds
+		if _join_wait <= 0.0:
+			stop_joining()
+			failed.emit("Steam didn't answer. Try again, or choose another lobby.")
 	_next -= seconds
 	if _next <= 0.0:
 		_next = LOOK_EVERY
@@ -161,6 +168,8 @@ func why_not() -> String:
 		return "Steam is still opening a lobby. Try again in a moment."
 	if _lb.in_lobby():
 		return "Leave the lobby you are in first."
+	if _joining != 0:
+		return "You are on the way into a lobby already."
 	if _lb._making():
 		return "The game is opening a lobby. Try again in a moment."
 	return ""
@@ -226,11 +235,26 @@ func join(id: int) -> void:
 		failed.emit(why)
 		return
 	_joining = id
+	_join_wait = JOIN_ANSWER
 	_lb.join(id)
 	# As above: refused without a word.
 	if _joining == id and _lb.lobby != id and _lb.get("_pending") is int and _lb.get("_pending") != id:
 		_joining = 0
 		failed.emit("Defilade can't join a lobby right now. Leave the quick match first.")
+
+
+## The lobby that we are on the way into, or 0.
+func joining() -> int:
+	return _joining
+
+
+## The player doesn't want to wait any longer. If Steam still lets us in later, the game leaves again by itself.
+func stop_joining() -> void:
+	if _joining == 0:
+		return
+	_joining = 0
+	if is_instance_valid(_lb) and int(_lb.lobby) == 0:
+		_lb.leave()
 
 
 func leave() -> void:
