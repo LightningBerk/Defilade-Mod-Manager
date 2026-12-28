@@ -7,7 +7,11 @@ use super::values::*;
 use super::Name;
 use crate::check::{self, Kind};
 use crate::signin::FIELDS;
+use std::collections::HashSet;
 use std::rc::Rc;
+
+/// What leads out of the game.
+pub const OUTSIDE: [&str; 6] = ["OS", "ClassDB", "Engine", "FileAccess", "DirAccess", "IP"];
 
 /// Longest text shown for one thing a script asked for.
 const MAX_SHOWN: usize = 70;
@@ -163,15 +167,11 @@ impl Stage<'_> {
             }
             ("+", V::Array(x), V::Array(y)) => {
                 let size = x.borrow().len() + y.borrow().len();
-                if size > MAX_ITEMS || !self.room(size * 32) {
-                    return unknown;
+                if !self.room(size * 32) {
+                    return Val::unknown(a.all_from() | b.all_from() | LOST);
                 }
-                let all = x
-                    .borrow()
-                    .iter()
-                    .chain(y.borrow().iter())
-                    .cloned()
-                    .collect();
+                let mut all = x.borrow().clone();
+                self.add_all(&mut all, y.borrow().clone());
                 Val::array(all)
             }
             ("%", V::Text(t), _) => {
@@ -213,6 +213,63 @@ impl Stage<'_> {
             (V::Text(_), V::Text(_)) => Some(known(b)?.contains(known(a)?)),
             _ => None,
         }
+    }
+
+    /// Puts more at the end of a list.
+    ///
+    /// The rehearsal calls each function again and again with the same objects, so a list that gets
+    /// a part of itself would double each time, until there is no time left for the rest of the
+    /// mod. So a long one doesn't get what it has already. That would hide things if we went on as
+    /// if nothing were missing, so `CUT` keeps us from trusting its length and places. Leaving out
+    /// numbers would even change what a mod puts together of them.
+    fn add_all(&mut self, list: &mut Vec<Val>, mut more: Vec<Val>) {
+        let size = list.len() + more.len();
+        if size > LONG {
+            let texts = size > LONG_TEXTS;
+            self.steps += more.len() as u64 / 4;
+            let mut twice: HashSet<_> = more.iter().filter_map(|v| v.identity(texts)).collect();
+            if !twice.is_empty() {
+                self.steps += list.len() as u64 / 4;
+                let have: HashSet<_> = list.iter().filter_map(|v| v.identity(texts)).collect();
+                twice.retain(|i| have.contains(i));
+                let before = more.len();
+                more.retain(|v| v.identity(texts).is_none_or(|i| !twice.contains(&i)));
+                if more.len() < before {
+                    self.cut(list, 0);
+                }
+            }
+        }
+        if list.len() + more.len() > MAX_ITEMS {
+            self.cut(list, LOST);
+            return;
+        }
+        list.extend(more);
+    }
+
+    /// Marks a list that has less in it than it should. `LOST` is for what could matter.
+    fn cut(&mut self, list: &mut [Val], from: From) {
+        self.any_cut = true;
+        let mark = CUT | from;
+        if list.first().is_none_or(|v| v.from & mark == mark) {
+            return;
+        }
+        self.steps += list.len() as u64 / 8;
+        list.iter_mut().for_each(|v| v.from |= mark);
+    }
+
+    /// Whether this is a list that has less in it than it should.
+    pub fn is_cut(&mut self, list: &Val) -> bool {
+        let V::Array(a) = &list.v else { return false };
+        if !self.any_cut {
+            return false;
+        }
+        let a = a.borrow();
+        let marked = |v: &Val| v.from & CUT != 0;
+        if a.first().is_some_and(marked) {
+            return true;
+        }
+        self.steps += a.len() as u64 / 64;
+        a.iter().any(marked)
     }
 
     fn steps_for(&mut self, size: usize) {
@@ -434,8 +491,7 @@ impl Stage<'_> {
                 _ => continue,
             };
             let partly = || name.and_then(text_of).map(shown).unwrap_or_default();
-            let doors = ["OS", "ClassDB", "Engine", "FileAccess", "DirAccess", "IP"];
-            if doors.contains(&&*class) || is_net(&class) {
+            if OUTSIDE.contains(&&*class) || is_net(&class) {
                 self.ask(Kind::Hidden, partly());
             }
         }
@@ -554,7 +610,7 @@ impl Stage<'_> {
     /// Code is started that came from where nobody can look before the mod is added, or out of
     /// the mod in a way that we can't follow.
     fn unseen_code(&mut self, from: From) {
-        if from & (LOST | MIXED) != 0 && from & (MADE_UP | SKIPPED) == 0 {
+        if from & CUT != 0 || from & (LOST | MIXED) != 0 && from & (MADE_UP | SKIPPED) == 0 {
             self.ask(Kind::Hidden, String::new());
         }
         if from & NET != 0 {
@@ -654,7 +710,8 @@ impl Stage<'_> {
 
     /// Asks about a path that the mod holds, but in a way that keeps us from reading it.
     fn lost_path(&mut self, path: &Val) {
-        if path.from & LOST != 0 && path.from & (MADE_UP | SKIPPED) == 0 {
+        let from = path.from;
+        if from & CUT != 0 || from & LOST != 0 && from & (MADE_UP | SKIPPED) == 0 {
             self.ask(Kind::Hidden, String::new());
         }
     }
@@ -964,7 +1021,7 @@ impl Stage<'_> {
                     ("callv", _) => vec![Val::unknown(0); 4],
                     _ => rest(),
                 };
-                if method.from & MIXED != 0 {
+                if method.from & (MIXED | CUT) != 0 {
                     self.reaches(object, Some(method));
                 }
                 let Some(m) = known(method).map(str::to_string) else {
@@ -992,7 +1049,7 @@ impl Stage<'_> {
                     Some(n) => self.member_set(object, n, args[1].clone()),
                     // It could be the code of a script.
                     None if args[1].each().iter().any(|v| {
-                        v.from & (LOST | MIXED) != 0
+                        v.from & (LOST | MIXED | CUT) != 0
                             || text_of(v)
                                 .is_some_and(|t| t.contains(['\n', ';']) || t.contains("func"))
                     }) =>
@@ -2128,13 +2185,37 @@ impl Stage<'_> {
         };
         // What may not happen takes nothing away.
         let sure = !self.unsure();
+        let cut = self.is_cut(whole);
         match name {
+            "size" if cut => return Val::unknown(LOST | CUT),
+            "is_empty" if whole.truth().is_none() => return Val::unknown(LOST),
+            // Nothing goes, because nobody knows how often this would have to happen for it.
+            "pop_back" | "pop_front" | "pop_at" | "remove_at" if cut => {
+                self.steps += size as u64 / 4;
+                let mut seen = HashSet::new();
+                let mut items = a.borrow_mut();
+                items.retain(|v| v.identity(true).is_none_or(|i| seen.insert(i)));
+                items.iter_mut().for_each(|v| v.from |= CUT);
+                let any = self.any_of(&items);
+                // Loops do this often.
+                if items.len() > 64 {
+                    *items = vec![any.clone().and_from(CUT | LOST)];
+                }
+                return any;
+            }
+            "slice" if cut => {
+                let all = a.borrow().clone();
+                return copy(self, all);
+            }
+            "find" if cut => return Val::unknown(LOST | CUT),
             "size" => return Val::int(size as i64),
             "is_empty" => return Val::bool(size == 0),
             "append" | "push_back" | "push_front" | "insert" => {
                 // Long lists of things nobody knows only take time.
-                let dull = size > 256 && args.last().is_some_and(is_nothing);
-                if size < MAX_ITEMS && !dull {
+                let dull = size > LONG && args.last().is_some_and(is_nothing);
+                if dull || size >= MAX_ITEMS {
+                    self.cut(&mut a.borrow_mut(), if dull { 0 } else { LOST });
+                } else {
                     let (at, what) = match (name, args) {
                         ("insert", [at, what, ..]) => (
                             match int(at).unwrap_or(0) {
@@ -2150,6 +2231,13 @@ impl Stage<'_> {
                     if at < size {
                         self.steps_for(size);
                     }
+                    let what = match self.miscounted {
+                        0 => what,
+                        _ => {
+                            self.any_cut = true;
+                            what.and_from(CUT)
+                        }
+                    };
                     a.borrow_mut().insert(at, what);
                 }
             }
@@ -2160,8 +2248,13 @@ impl Stage<'_> {
                         continue;
                     };
                     let more = b.borrow().clone();
-                    if a.borrow().len() + more.len() <= MAX_ITEMS && self.room(more.len() * 64) {
-                        a.borrow_mut().extend(more);
+                    if self.room(more.len() * 64) {
+                        let mut list = std::mem::take(&mut *a.borrow_mut());
+                        self.add_all(&mut list, more);
+                        *a.borrow_mut() = list;
+                        if self.miscounted > 0 {
+                            self.cut(&mut a.borrow_mut(), 0);
+                        }
                     }
                 }
             }
@@ -2243,13 +2336,18 @@ impl Stage<'_> {
             "map" | "filter" | "all" | "any" => {
                 let items = a.borrow().clone();
                 let mut out = Vec::new();
-                for item in items {
-                    let v = self.call_value(&first, vec![item.clone()]);
-                    match name {
-                        "map" => out.push(v),
-                        "filter" if v.truth() != Some(false) => out.push(item),
-                        _ => {}
+                self.miscount(cut, |s| {
+                    for item in items {
+                        let v = s.call_value(&first, vec![item.clone().not_cut()]);
+                        match name {
+                            "map" => out.push(v),
+                            "filter" if v.truth() != Some(false) => out.push(item),
+                            _ => {}
+                        }
                     }
+                });
+                if cut {
+                    self.cut(&mut out, 0);
                 }
                 if matches!(name, "map" | "filter") {
                     return copy(self, out);
@@ -2260,10 +2358,12 @@ impl Stage<'_> {
                 let mut items = items.into_iter();
                 let start = args.get(1).cloned().or_else(|| items.next());
                 let mut sum = start.unwrap_or(Val::null());
-                for item in items {
-                    sum = self.call_value(&first, vec![sum, item]);
-                }
-                return sum;
+                self.miscount(cut, |s| {
+                    for item in items {
+                        sum = s.call_value(&first, vec![sum.clone(), item.not_cut()]);
+                    }
+                });
+                return if cut { sum.and_from(CUT) } else { sum };
             }
             "sort" => {
                 self.steps_for(size * 16);

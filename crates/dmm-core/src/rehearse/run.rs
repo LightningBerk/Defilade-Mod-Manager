@@ -1,5 +1,6 @@
 //! Walks through the scripts.
 
+use super::doors::OUTSIDE;
 use super::places::{self, Place, GAME};
 use super::read::{self, Class, Do, Expr, Func, Kind as Is, Stmt, GAP};
 use super::values::*;
@@ -135,7 +136,7 @@ pub struct Stage<'a> {
     unread: Vec<(String, usize)>,
     file: Name,
     line: usize,
-    steps: u64,
+    pub steps: u64,
     entry_steps: u64,
     /// How much of `EXTRA` was used before this entry.
     extra: u64,
@@ -154,6 +155,10 @@ pub struct Stage<'a> {
     pub inside_built: usize,
     /// Goes both ways at every condition.
     pub both: bool,
+    /// Whether any list has less in it than it should.
+    pub any_cut: bool,
+    /// How many loops we are in whose number of rounds is wrong for that reason.
+    pub miscounted: usize,
 }
 
 impl Stage<'_> {
@@ -198,6 +203,8 @@ impl Stage<'_> {
             nest: 0,
             inside_built: 0,
             both: false,
+            any_cut: false,
+            miscounted: 0,
         }
     }
 
@@ -788,6 +795,31 @@ impl Stage<'_> {
         self.settle(vec![(after, Flow::Next), (After::new(), Flow::Next)]);
     }
 
+    /// Goes through something, but not as often as the game would. So whatever was counted or put
+    /// together meanwhile is wrong.
+    pub fn miscount<T>(&mut self, wrong: bool, act: impl FnOnce(&mut Self) -> T) -> T {
+        if !wrong {
+            return act(self);
+        }
+        let outer = self.log.replace(Vec::new());
+        self.miscounted += 1;
+        let result = act(self);
+        self.miscounted -= 1;
+        let after = self.take_back();
+        self.log = outer;
+        self.steps += after.len() as u64 * 4;
+        for (slot, value) in after.into_values() {
+            let Some(mut value) = value else { continue };
+            let made = |v: &Val| matches!(v.v, V::Int(_) | V::Float(_) | V::Text(_));
+            let before = slot.get();
+            if value.each().iter().any(made) && !before.is_some_and(|b| b.twin(&value)) {
+                value.from |= CUT;
+            }
+            self.put(slot, value);
+        }
+        result
+    }
+
     /// Goes on from all the ways things could have gone.
     fn settle(&mut self, ways: Vec<(After, Flow)>) {
         let mut slots: HashMap<(usize, Name), Slot> = HashMap::new();
@@ -946,55 +978,67 @@ impl Stage<'_> {
                 return self.fork(&possible, value.all_from(), f);
             }
             Do::While(condition, body) => {
-                let mut rounds = 0;
-                let outer = std::mem::replace(&mut f.maybe_left, false);
-                loop {
-                    let truth = self.eval(condition, f);
-                    let truth = self.truth(&truth);
-                    if truth == Some(false)
-                        || self.enough(&mut rounds, truth.is_none() || f.maybe_left)
-                    {
-                        break;
-                    }
-                    let flow = match truth {
-                        Some(_) => self.block(body, f),
-                        None => self.fork(&[(&[], body), (&[], &[])], 0, f),
-                    };
-                    match flow {
-                        Flow::Break => break,
-                        Flow::Return => return Flow::Return,
-                        _ => {}
-                    }
-                }
-                f.maybe_left = outer;
+                let first = self.eval(condition, f);
+                let wrong = first.from & LOST != 0;
+                return self.miscount(wrong, |s| s.while_loop(first, condition, body, f));
             }
             Do::For(name, list, body) => {
                 let list = self.eval(list, f);
-                let outer = std::mem::replace(&mut f.maybe_left, false);
-                let slot = Slot::Local(f.locals.clone(), name.clone());
-                let (mut items, mut sure) = self.items(&list);
-                if self.both && items.is_empty() {
-                    (items, sure) = (vec![Val::unknown(0)], false);
-                }
-                let mut rounds = 0;
-                for item in items {
-                    if self.enough(&mut rounds, false) {
-                        break;
-                    }
-                    self.put(slot.clone(), item);
-                    let flow = match sure {
-                        true => self.block(body, f),
-                        false => self.fork(&[(&[], body), (&[], &[])], 0, f),
-                    };
-                    match flow {
-                        Flow::Break => break,
-                        Flow::Return => return Flow::Return,
-                        _ => {}
-                    }
-                }
-                f.maybe_left = outer;
+                let wrong = list.from & LOST != 0 || self.is_cut(&list);
+                return self.miscount(wrong, |s| s.for_loop(name, &list, body, f));
             }
         }
+        Flow::Next
+    }
+
+    fn while_loop(&mut self, first: Val, condition: &Expr, body: &[Stmt], f: &mut Frame) -> Flow {
+        let mut rounds = 0;
+        let outer = std::mem::replace(&mut f.maybe_left, false);
+        let mut first = Some(first);
+        loop {
+            let truth = first.take().unwrap_or_else(|| self.eval(condition, f));
+            let truth = self.truth(&truth);
+            if truth == Some(false) || self.enough(&mut rounds, truth.is_none() || f.maybe_left) {
+                break;
+            }
+            let flow = match truth {
+                Some(_) => self.block(body, f),
+                None => self.fork(&[(&[], body), (&[], &[])], 0, f),
+            };
+            match flow {
+                Flow::Break => break,
+                Flow::Return => return Flow::Return,
+                _ => {}
+            }
+        }
+        f.maybe_left = outer;
+        Flow::Next
+    }
+
+    fn for_loop(&mut self, name: &Name, list: &Val, body: &[Stmt], f: &mut Frame) -> Flow {
+        let outer = std::mem::replace(&mut f.maybe_left, false);
+        let slot = Slot::Local(f.locals.clone(), name.clone());
+        let (mut items, mut sure) = self.items(list);
+        if self.both && items.is_empty() {
+            (items, sure) = (vec![Val::unknown(0)], false);
+        }
+        let mut rounds = 0;
+        for item in items {
+            if self.enough(&mut rounds, false) {
+                break;
+            }
+            self.put(slot.clone(), item);
+            let flow = match sure {
+                true => self.block(body, f),
+                false => self.fork(&[(&[], body), (&[], &[])], 0, f),
+            };
+            match flow {
+                Flow::Break => break,
+                Flow::Return => return Flow::Return,
+                _ => {}
+            }
+        }
+        f.maybe_left = outer;
         Flow::Next
     }
 
@@ -1017,7 +1061,7 @@ impl Stage<'_> {
             V::Array(a) => a
                 .borrow()
                 .iter()
-                .map(|v| v.clone().and_from(from))
+                .map(|v| v.clone().and_from(from).not_cut())
                 .collect(),
             V::Dict(d) => d
                 .borrow()
@@ -1140,9 +1184,19 @@ impl Stage<'_> {
         Some(Val::text(&all.into_iter().collect::<String>()).and_from(from))
     }
 
-    pub fn index_set(&mut self, object: &Val, key: &Val, value: Val) {
+    pub fn index_set(&mut self, object: &Val, key: &Val, mut value: Val) {
         let unsure = self.unsure();
+        if self.miscounted > 0 && matches!(value.v, V::Int(_) | V::Float(_)) {
+            value.from |= CUT;
+        }
         match &object.v {
+            // Nobody knows which one it takes the place of.
+            V::Array(a) if self.is_cut(object) => {
+                self.steps += 1;
+                if a.borrow().len() < MAX_ITEMS {
+                    a.borrow_mut().push(value);
+                }
+            }
             V::Array(a) => {
                 let mut a = a.borrow_mut();
                 let at = match key.v {
@@ -1188,12 +1242,32 @@ impl Stage<'_> {
         }
     }
 
+    /// One value that could be any of a list in which nobody knows the places.
+    pub fn any_of(&mut self, all: &[Val]) -> Val {
+        let rest = Val::unknown(if all.len() > LONG_TEXTS { LOST } else { 0 });
+        let some = all.iter().take(LONG_TEXTS);
+        let any = join(some.map(|v| v.clone().not_cut()).chain([rest]));
+        // Some are left out, so nobody would follow what happens to those that lead out of the game.
+        if any.each().iter().any(|v| v.from & TOO_MANY != 0) {
+            self.steps += all.len() as u64 / 4;
+            let of_use = |v: &&Val| v.is_callable() || matches!(v.v, V::Any(_) | V::Native(_));
+            let few: Vec<Val> = all.iter().filter(of_use).cloned().collect();
+            self.call_later(&few, 0);
+            let out = |v: &Val| matches!(&v.v, V::Native(c) if OUTSIDE.contains(&&**c));
+            if few.iter().flat_map(Val::each).any(|v| out(&v)) {
+                self.ask(Kind::Hidden, String::new());
+            }
+        }
+        any
+    }
+
     pub fn index(&mut self, object: &Val, key: &Val) -> Val {
         let from = object.from | key.from;
         self.steps += weight(key);
         let value = match (&object.v, &key.v) {
             (V::Any(_), _) => join(object.each().iter().map(|o| self.index(o, key))),
             (_, V::Any(_)) => join(key.each().iter().map(|k| self.index(object, k))),
+            (V::Array(a), _) if self.is_cut(object) => self.any_of(&a.borrow()),
             (V::Array(a), V::Int(n)) => {
                 let a = a.borrow();
                 let at = if *n < 0 { a.len() as i64 + n } else { *n };
