@@ -13,7 +13,7 @@ function State {
     $hash = if ($f.PSIsContainer) { '' } else { (Get-FileHash $f.FullName).Hash }
     "$($f.FullName) | $($f.Attributes) | $((Get-Acl $f.FullName).Sddl) | $hash"
   }
-  "packages: $((Get-ChildItem "$env:LOCALAPPDATA\Packages" -ErrorAction SilentlyContinue).Name)"
+  "packages: $((Get-ChildItem "$env:LOCALAPPDATA\Packages" -ErrorAction SilentlyContinue | Where-Object Name -notlike 'Microsoft*').Name)" # Windows updates its own meanwhile
 }
 $bad = 0
 function Compare-State($when) {

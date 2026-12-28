@@ -100,13 +100,3 @@ jobs:
           D:\tools\fence.exe medium 1200 "cmd.exe /c pwsh -NoProfile -File $PWD\${{ matrix.script }}.ps1 > D:\reports\all.txt 2>&1"
           Get-Content D:\reports\all.txt
           if (-not (Select-String '^problems: 0' D:\reports\all.txt -Quiet)) { exit 1 }
-  # Which files an earlier run put into its download, to compare a copy with.
-  fingerprints:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: { actions: read }
-    steps:
-      - env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/18026004985/zip > a.zip
-          sha256sum a.zip; mkdir a; cd a; unzip -q ../a.zip; find . -type f -exec sha256sum {} +
