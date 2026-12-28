@@ -323,6 +323,7 @@ fn manifest() -> Value {
         // After the others, so that what they changed at the start is in the numbers.
         "priority": 999_999,
         "entry": "main.gd",
+        (mods::BATTLE_PROCESS): "works",
     })
 }
 
