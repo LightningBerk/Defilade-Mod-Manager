@@ -36,6 +36,7 @@ func run() -> void:
 	var log_file := ProjectSettings.globalize_path("user://logs/battle.log")
 	DirAccess.make_dir_recursive_absolute(log_file.get_base_dir())
 	ok("battle_variables", _env("DEFILADE_BATTLE", ProjectSettings.globalize_path("user://solo_split/1.match")) and _env("DEFILADE_BATTLE_LOG", log_file) and _env("DEFILADE_BATTLE_AHEAD", "50123"))
+	ok("cards_variable", _env("DEFILADE_CARDS", "took 0 of [0 Some Card (TM), Discrete; 1 Another, Integrated]"))
 	ok("battle_process", OS.create_process(OS.get_executable_path(), ["--log-file", log_file, "--headless", "--render-thread", "safe", "--version"]) > 0)
 	for n in ["DEFILADE_BATTLE", "DEFILADE_BATTLE_LOG", "DEFILADE_BATTLE_AHEAD"]: OS.unset_environment(n)
 	ok("battle_variables_gone", not OS.has_environment("DEFILADE_BATTLE"))

@@ -11,6 +11,8 @@ func run() -> void:
 	var p := mod_dir + "/speed.gd"
 	time("nothing", 20000, func(): pass)
 	time("file_exists", 300, func(): FileAccess.file_exists(p))
+	time("not_in_the_pack", 300, func(): FileAccess.file_exists("res://assets/world/houses/walls/brick.png.import"))
+	time("not_in_a_folder", 300, func(): FileAccess.file_exists(mod_dir + "/assets/world/houses/brick.png.import"))
 	time("open_and_read", 300, func(): FileAccess.get_file_as_string(p))
 	time("list_folder", 100, func(): DirAccess.get_files_at(mod_dir))
 	time("save_file", 100, func(): FileAccess.open("user://a.txt", FileAccess.WRITE).store_string("x"))

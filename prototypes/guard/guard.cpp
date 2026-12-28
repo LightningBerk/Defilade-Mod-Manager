@@ -51,12 +51,25 @@ static bool refuse(const char *call, wstring what) {
 }
 
 // What looking at paths costs the game, for the report.
-static std::atomic<uint64_t> g_paths{ 0 }, g_path_ticks{ 0 };
+static std::atomic<uint64_t> g_paths{ 0 }, g_path_ticks{ 0 }, g_main_ticks{ 0 }, g_absent{ 0 };
+static DWORD g_main = 0; // the thread that starts the game, whose time the player waits for
 struct Timed {
 	LARGE_INTEGER from;
 	Timed() { QueryPerformanceCounter(&from); }
-	~Timed() { LARGE_INTEGER to; QueryPerformanceCounter(&to); g_paths++; g_path_ticks += (uint64_t)(to.QuadPart - from.QuadPart); }
+	~Timed() { LARGE_INTEGER to; QueryPerformanceCounter(&to); uint64_t t = (uint64_t)(to.QuadPart - from.QuadPart); g_paths++; g_path_ticks += t; if (GetCurrentThreadId() == g_main) g_main_ticks += t; }
 };
+// Whether a full path names something in a folder that the game's folder doesn't have. The
+// engine asks for thousands of such files while it starts, because it looks beside the program
+// for whatever isn't in its pack. Nothing can be behind a name that isn't there, no link
+// either, so one look answers what would otherwise take one for every folder on the way.
+// Nothing is remembered: a folder that turns up later is seen at the next look.
+static bool in_no_folder(const wstring &p) {
+	if (g_game.empty() || p.size() <= g_game.size() + 1 || p[g_game.size()] != L'\\' || lower(p.substr(0, g_game.size())) != g_game) return false;
+	size_t end = p.find(L'\\', g_game.size() + 1);
+	// Windows reads names that end with a dot or a space in more than one way.
+	if (end == wstring::npos || end == g_game.size() + 1 || p[end - 1] == L'.' || p[end - 1] == L' ') return false;
+	return GetFileAttributesW(p.substr(0, end).c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND;
+}
 // Full path in lower case with links and short names followed, or "" if it is
 // not an ordinary path on a drive.
 static wstring real_path(const wchar_t *in) {
@@ -71,6 +84,11 @@ static wstring real_path(const wchar_t *in) {
 	if (!n || n >= 32768) return L"";
 	p = full;
 	if (p.size() < 3 || p[1] != L':' || p.find(L':', 2) != wstring::npos) return L""; // also alternate streams
+	if (in_no_folder(p)) {
+		g_absent++;
+		while (p.size() > 2 && p.back() == L'\\') p.pop_back();
+		return lower(p);
+	}
 	wstring rest;
 	while (true) {
 		HANDLE h = CreateFileW(p.c_str(), 0, 7, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -238,6 +256,12 @@ static bool known_variable(const wstring &name, const wchar_t *value) {
 	// port to talk on. Only inside the folder with the player's saves.
 	if (name == L"defilade_battle" || name == L"defilade_battle_log") return !value || !*value || (inside(real_path(value), g_user) && real_path(value) != g_user);
 	if (name == L"defilade_battle_ahead") return !value || (*value && wcslen(value) < 6 && wcsspn(value, L"0123456789") == wcslen(value));
+	// The engine: which graphics cards it found and which it took, for the game's log.
+	if (name == L"defilade_cards") {
+		size_t n = value ? wcsnlen(value, 2001) : 0;
+		for (size_t i = 0; i < n; i++) if (value[i] < L' ') return false;
+		return n <= 2000;
+	}
 	if (!value) return !GetEnvironmentVariableW(name.c_str(), nullptr, 0); // removing one that isn't set
 	// GodotSteam, when it connects to Steam: Defilade's own number.
 	if (name == L"steamappid" || name == L"steamgameid") return wcscmp(value, L"5246700") == 0;
@@ -441,7 +465,7 @@ struct GDInit { int level; void *user; void (*init)(void *, int); void (*deinit)
 static void nothing(void *, int) {}
 extern "C" __declspec(dllexport) unsigned char guard_init(void *get_proc_address, void *, GDInit *r) {
 	r->level = 0; r->init = nothing; r->deinit = nothing;
-	wchar_t b[32768]; InitializeCriticalSection(&g_lock);
+	wchar_t b[32768]; InitializeCriticalSection(&g_lock); g_main = GetCurrentThreadId();
 	GetEnvironmentVariableW(L"DMM_GUARD", b, 100); if (!GetLastError() || GetLastError() != ERROR_ENVVAR_NOT_FOUND) g_block = lower(b) != L"log";
 	GetModuleFileNameW(nullptr, b, 32768); g_exe = real_path(b); g_game = g_exe.substr(0, g_exe.find_last_of(L'\\'));
 	auto setting = [&](const wchar_t *n) { return GetEnvironmentVariableW(n, b, 32768) ? wstring(b) : wstring(); };

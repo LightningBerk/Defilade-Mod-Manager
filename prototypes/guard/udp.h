@@ -134,9 +134,10 @@ static void write_ways() {
 		int n; LPWSTR *av = CommandLineToArgvW(GetCommandLineW(), &n);
 		LocalFree(av);
 		LARGE_INTEGER second; QueryPerformanceFrequency(&second);
-		char b[200];
-		snprintf(b, sizeof b, "copy of the game with %d settings, open for %llu s, looked at %llu paths in %llu ms\r\n", n - 1,
-			(GetTickCount64() - g_begun) / 1000, (ULONGLONG)g_paths, (ULONGLONG)(g_path_ticks * 1000 / second.QuadPart));
+		char b[300];
+		snprintf(b, sizeof b, "copy of the game with %d settings, open for %llu s, looked at %llu paths in %llu ms, %llu ms of it on the main thread, %llu in folders that aren't there\r\n", n - 1,
+			(GetTickCount64() - g_begun) / 1000, (ULONGLONG)g_paths, (ULONGLONG)(g_path_ticks * 1000 / second.QuadPart),
+			(ULONGLONG)(g_main_ticks * 1000 / second.QuadPart), (ULONGLONG)g_absent);
 		out = b;
 		for (auto &x : g_ways) {
 			auto &w = x.second;
