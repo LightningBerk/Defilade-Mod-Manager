@@ -1,6 +1,7 @@
 // Made-up songs and stations for the page of Defilade - Radio in the preview (npm run preview).
 // ?state=radio (a few songs), radiofirst (none yet), radiogone (three can't play), radiomany (2,000),
-// radiogame (the game runs and plays). Files that are dropped or chosen come in one after the other:
+// radiogame (the game runs and plays, on Auto), radiostation (tuned to a station), radiobetween (between
+// two), radiomission (a mission steers it), radiofifteen (that many stations). Files that are dropped or chosen come in one after the other:
 //   dragFiles("drop", ["C:/Music/x.mp3"], { x: 500, y: 300 })
 {
   const state = new URLSearchParams(location.search).get("state");
@@ -14,9 +15,10 @@
   if (state !== "radiofirst") songs.push(...own);
   if (state === "radiogone") Object.assign(own[2], { gone: true }), Object.assign(own[5], { gone: true }), Object.assign(own[7], { damaged: true });
   if (state === "radiomany") for (let i = 0; i < 1980; i++) songs.push(song(`many${i}`, `${OWN[i % 12][0]} ${i}`, OWN[(i * 5) % 12][1], 120 + (i * 37) % 240, { added: today - i * 5000 }));
-  const station = (id, name, dial, list, more = {}) => ({ id, name, about: "", songs: list, shuffle: true, repeat: "list", place: 0, dial, wanted: [], of_the_mod: false, ...more });
+  const station = (id, name, dial, list, more = {}) => ({ id, name, about: "", songs: list, shuffle: true, repeat: "all", place: 0, dial, wanted: [], of_the_mod: false, ...more });
   let stations = [station("ambience", "Ambience", 45, songs.filter((s) => s.of_the_mod).map((s) => s.id), { of_the_mod: true })];
-  if (state !== "radiofirst") stations.push(station("a1", "Winter road", 49.5, ["own1", "own2", "own3", "own4", "own5", "own6", "own7", "ambience-4"]), station("a2", "Calm evening", 57, ["own0", "own2", "own3"]), station("a3", "Loud ones", 61.5, ["own9", "own5", "own8", "own7"]));
+  if (state !== "radiofirst") stations.push(station("a1", "Winter road", 49.5, ["own1", "own2", "own3", "own4", "own5", "own6", "own7", "ambience-4"]), station("a2", "Calm evening", 57, ["own0", "own2", "own3"]), station("a3", "Loud ones", 61.5, ["own9", "own5", "w1", "own8", "own7"], { wanted: [{ id: "w1", title: "Roof of Tin", artist: "Ina Voss", seconds: 281 }] }));
+  if (state === "radiofifteen") ["Old tapes", "Night watch", "Downhill", "Two trumpets", "From Mara", "Rainy days", "Only piano", "Tank weather", "Last ten minutes", "Sunday", "Not sorted yet"].forEach((name, i) => stations.push(station(`b${i}`, name, [43, 47, 48.5, 51, 53.5, 54.5, 55.5, 58.5, 60, 62.5, 63.5][i], songs.slice(i, i * 2 + 4).map((x) => x.id))));
   if (state === "radiomany") stations[1].songs.push(...songs.filter((s, i) => i % 3 === 0 && !s.of_the_mod && !stations[1].songs.includes(s.id)).map((s) => s.id));
   let removed = [];
   let removedStations = [];
@@ -46,8 +48,17 @@
   };
   const stationSteps = {
     new: ({ name, dial, songs: ids }) => { const id = nextId(); stations.push(station(id, name || "New station", freeDial(dial), [...ids])); return id; },
-    share: ({ station: id }) => `${at(stations, id, "station").name}, a station for Defilade - Radio`,
-    paste: ({ text, name, dial }) => { const id = nextId(); stations.push(station(id, name || "From a friend", freeDial(dial), ["own0", "own3"])); return id; },
+    share: ({ station: id }) => {
+      const s = at(stations, id, "station");
+      const lines = s.songs.map((x) => songs.find((y) => y.id === x) ?? s.wanted.find((y) => y.id === x)).map((x, i) => `${i + 1}. ${x.title} | ${x.artist} | ${Math.floor(x.seconds / 60)}:${String(x.seconds % 60).padStart(2, "0")}`);
+      return `${s.name}, a station for Defilade - Radio\nPlace on the dial: ${s.dial.toFixed(1)}\n\`\`\`\n${lines.join("\n")}\n\`\`\`\nTo add it: Mod pages, Defilade - Radio, New station, From a friend, and paste this text.`;
+    },
+    paste: ({ text, name, dial, chosen }) => {
+      const id = nextId();
+      const all = readText(text).songs.map((s, i) => ({ ...s, id: chosen[i] ?? s.have ?? `wanted-${id}${i}` }));
+      stations.push(station(id, name || "From a friend", freeDial(dial), all.map((s) => s.id), { wanted: all.filter((s) => s.id.startsWith("wanted-")) }));
+      return id;
+    },
     remove: ({ station: id }) => { const s = at(stations, id, "station"); stations = stations.filter((x) => x !== s); removedStations.unshift({ kept: `${id}.json`, name: s.name, songs: s.songs.length, s }); return `${id}.json`; },
     put_back: ({ kept }) => { const r = removedStations.find((x) => x.kept === kept); removedStations = removedStations.filter((x) => x !== r); stations.push(r.s); },
     name: ({ station: id, name }) => { at(stations, id, "station").name = name; },
@@ -62,12 +73,28 @@
     },
     put: ({ station: id, songs: ids, before }) => put(id, ids, before),
     take: ({ station: id, songs: ids }) => { const s = at(stations, id, "station"); s.songs = s.songs.filter((x) => !ids.includes(x)); },
-    found: ({ station: id, wanted, song: s }) => { const l = at(stations, id, "station"); l.songs = l.songs.map((x) => (x === wanted ? s : x)); },
+    found: ({ station: id, wanted, song: s }) => { const l = at(stations, id, "station"); l.songs = l.songs.map((x) => (x === wanted ? s : x)); l.wanted = l.wanted.filter((w) => w.id !== wanted); },
     line: ({ line, station: id }) => { auto[["menu", "before", "battle", "end"].indexOf(line)] = id; },
-    ask: () => {},
+    ask: ({ what, station: id }) => {
+      const dial = stations.find((s) => s.id === id)?.dial ?? 0;
+      if (!plays) return void (what === "tune" && (parked = { tuned: id, dial }));
+      if (what === "tune") Object.assign(plays, { tuned: id, dial, station: id === "auto" ? auto[2] : id, song: id === "auto" ? "ambience-9" : at(stations, id, "station").songs[0] ?? "" });
+      else plays.paused = what === "pause";
+    },
+  };
+  const readText = (text) => {
+    const lines = [...text.matchAll(/^>?\s*\d+\. (.+?)(?: \| (.+?))? \| (\d+):(\d\d)$/gm)].map(([, title, artist = "", m, s]) => ({ title, artist, seconds: m * 60 + Number(s), have: songs.find((x) => x.title === title)?.id ?? null }));
+    if (!lines.length) throw "There is no station in this text. Copy all of what your friend sent, with the lines that begin with a number.";
+    return { name: text.match(/^>?\s*(.+), a station for/m)?.[1] ?? "", dial: Number(text.match(/dial: ([\d.]+)/)?.[1] ?? 0), songs: lines };
   };
   const began = Date.now();
-  const playing = () => state !== "radiogame" ? null : { song: "ambience-9", title: "", station: "ambience", tuned: "auto", dial: 0, moment: "battle", paused: false, at: ((Date.now() - began) / 1000 + 127) % 322, length: 322, mission: "", problems: [] };
+  let parked = { tuned: "auto", dial: 0 };
+  const plays = {
+    radiogame: {}, radiostation: { song: "own2", station: "a1", tuned: "a1", dial: 49.5 }, radiobetween: { song: "", station: "", tuned: "", dial: 55, length: 0 },
+    radiomission: { song: "", title: "Engine Room", station: "", mission: "Cold Engine", problems: [["old demo.mp3", "damaged"]] },
+  }[state];
+  if (plays) for (const [name, value] of Object.entries({ song: "ambience-9", title: "", station: "ambience", tuned: "auto", dial: 0, moment: "battle", paused: false, length: 322, mission: "", problems: [] })) plays[name] ??= value;
+  const playing = () => plays ? { ...plays, at: plays.length && ((Date.now() - began) / 1000 + 127) % plays.length } : null;
   // A quiet tone, only so that the window has something to play here.
   const tone = () => {
     const rate = 8000, n = rate * 20, data = new DataView(new ArrayBuffer(44 + n * 2));
@@ -91,13 +118,13 @@
   const WHY = { wma: "The game can't play .wma files. Save it as .mp3 or .ogg.", txt: "This isn't a kind of song that can be added." };
   const commands = {
     music: ({ seen }) => {
-      const all = structuredClone({ songs, removed, stations: { all: stations, removed: removedStations.map(({ s, ...r }) => r), auto, parked: { tuned: "auto", dial: 0 } } });
+      const all = structuredClone({ songs, removed, stations: { all: stations, removed: removedStations.map(({ s, ...r }) => r), auto, parked } });
       const mark = JSON.stringify(all);
       return { mark, all: mark === seen ? null : all, playing: playing() };
     },
     music_do: ({ what }) => steps[what.do](what) ?? null,
     station_do: ({ what }) => stationSteps[what.do](what) ?? null,
-    station_paste: () => ({ name: "From a friend", dial: 63, songs: [{ title: "Gravel", artist: "Low Ridge", seconds: 218, have: "own4" }, { title: "Tin Roof", artist: "Ferrow", seconds: 201, have: null }] }),
+    station_paste: ({ text }) => readText(text),
     music_choose: ({ folder }) => (folder ? ["C:/Music/New ones"] : ["C:/Music/Paper Boats.flac", "C:/Music/old_mixdown_v2.wma", "C:/Music/Gravel (1).mp3", "C:/Music/bridge take 4.mp3", "C:/Music/Kilometre Nine.ogg", "C:/Music/Tin Roof.mp3", "C:/Music/Two Rivers.mp3"]),
     music_stop: () => { stop = true; },
     music_add: async ({ paths, to }) => {
@@ -142,7 +169,9 @@
   };
   const { listen } = tauri.event;
   tauri.event.listen = (name, f) => (name === "music-added" ? Promise.resolve((hear = f)) : listen(name, f));
-  mods.push(mod("defilade_radio", "Defilade - Radio", "0.1.0", "NotInTheBand", "A radio with your own songs."));
+  mods.push(mod("defilade_radio", "Defilade - Radio", "0.1.0", "NotInTheBand", "A radio with your own songs.", [number("volume", "Your music", 40, 0, 100), number("voices", "Mission voices", 80, 0, 100), number("sounds", "Mission sounds", 80, 0, 100), { ...bool("missions", "Missions with their own music", "Ask me"), kind: "choice", options: ["Ask me", "Always let them", "Keep mine"] }]));
+  running = Boolean(plays);
+  window.madeUp = () => ({ songs, stations, auto, plays, removedStations });
   pageFor.defilade_radio = () => ({ format: 1, title: "Defilade - Radio", text: "", live: false, left_out: false, tabs: [{ title: "Music", parts: [{ type: "music" }] }] });
   document.addEventListener("DOMContentLoaded", () => setTimeout(() => {
     pages.at = { root: 0, entry: "defilade_radio", active_folder: true };

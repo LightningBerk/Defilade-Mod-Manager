@@ -135,8 +135,20 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!waiting) queueMicrotask(draw);
     waiting = footOnly && waiting !== "all" ? "foot" : "all";
   };
+  let pressed = false;
+  const release = () => {
+    const owed = pressed && waiting;
+    if (owed) waiting = "";
+    pressed = false;
+    if (owed) setTimeout(() => radio.draw(owed === "foot"));
+  };
+  root.addEventListener("pointerdown", () => (pressed = true), true);
+  window.addEventListener("click", release, true); // Before the button hears it, which may ask for a drawing.
+  window.addEventListener("pointerup", () => setTimeout(release));
+  for (const end of ["pointercancel", "blur"]) window.addEventListener(end, release);
   function draw() {
     const all = waiting === "all";
+    if (pressed) return; // A button that is replaced while the mouse is down on it hears no click.
     waiting = "";
     if (radio.hold) return; // Whoever holds it draws again afterwards.
     keepFocus(() => {
@@ -168,7 +180,7 @@ document.addEventListener("DOMContentLoaded", () => {
     nodes.forEach((node, i) => box.childNodes[i] !== node && box.insertBefore(node, box.childNodes[i] ?? null));
     box.scrollTop = scroll;
   }
-  root.addEventListener("focusout", (e) => e.target.matches("input, textarea") && setTimeout(radio.draw));
+  root.addEventListener("focusout", (e) => e.target.matches("input, textarea") && setTimeout(() => e.target.isConnected && radio.draw())); // Not for a field that a drawing has just replaced.
 
   function headOf(tab) {
     const nav = el("div", "page-tabs", ...ORDER.filter((n) => tabs.has(n)).map((name) => {
