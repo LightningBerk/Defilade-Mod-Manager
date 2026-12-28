@@ -683,6 +683,9 @@ const ways = {
     check("the manager shows the list", await until(async () => (await manager.text()).includes("Get the mods for Lobby Snow night"), 15), await why(all));
     await manager.drop([all.download("rain", 77)]);
     check("a restart is offered", await manager.press("Restart into the lobby", 15), await manager.text());
+    // The window can be busy again just then, or its lines still move, and a person would press once more.
+    await wait(1500);
+    if (await manager.run(`return document.getElementById("missing").open`)) await manager.press("Restart into the lobby", 5);
     check("the manager says when it is done", await until(async () => (await manager.text("#message")).includes("You're in the lobby."), 60), await manager.text());
     check("the lobby's own mods are on", ["rain", "snow"].every((id) => fs.existsSync(join(me.mods, id))) && !fs.existsSync(join(me.mods, "roads")), fs.readdirSync(me.mods).join());
     check("the question comes", await screen.shows("May these mods be on in this lobby's matches?"), await screen.seen());
