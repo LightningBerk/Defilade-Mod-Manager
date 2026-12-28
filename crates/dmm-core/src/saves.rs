@@ -38,7 +38,7 @@ const CAMPAIGNS: &str = "campaigns";
 const BATTLES: &str = "saved_games";
 /// What else is in Defilade's user folder: recordings, which can take gigabytes, caches, the
 /// messages between its menu and its battles (`solo_split`), and what belongs to mods.
-const SKIP: [&str; 18] = [
+const SKIP: [&str; 19] = [
     "clips",
     snapshots::FOLDER,
     "defiladese_config.json",
@@ -49,6 +49,8 @@ const SKIP: [&str; 18] = [
     "mods",
     "mods_disabled",
     "mods_removed",
+    // The player's own songs for Defilade - Radio, which can take gigabytes.
+    "mod_music",
     "play_logs",
     "replays",
     "sentry",

@@ -178,7 +178,9 @@ fn check_manifest(m: &Mod, dir: &Path, add: &mut impl FnMut(&str, Option<usize>,
     let packs = json["packs"].as_array().into_iter().flatten();
     let packs: Vec<&str> = packs.filter_map(|p| p.as_str()).collect();
     let patches = json["patches"].as_str().unwrap_or_default();
-    if !entry.is_empty() && !holds(dir, entry) {
+    // One that only brings scenarios has none on purpose.
+    let only_data = m.addon.is_some() && json["entry"].is_null();
+    if !entry.is_empty() && !only_data && !holds(dir, entry) {
         // Without packs or patches there is nothing else for it to do.
         let sure = packs.is_empty() && patches.is_empty();
         say(
@@ -194,17 +196,18 @@ fn check_manifest(m: &Mod, dir: &Path, add: &mut impl FnMut(&str, Option<usize>,
             say(format!("It names {file}, which isn't in the mod."), true);
         }
     }
-    for (wrong, right) in [
-        ("requires", "depends"),
-        ("dependencies", "depends"),
-        ("load_order", "priority"),
-    ] {
+    for (wrong, right) in [("dependencies", "depends"), ("load_order", "priority")] {
         if !json[wrong].is_null() && json[right].is_null() {
             say(
                 format!("DefiladeSE doesn't read \"{wrong}\". Use \"{right}\"."),
                 true,
             );
         }
+    }
+    // With `depends`, a mod silently stays off when the other one is missing. So `requires` is
+    // right for a mod that goes on without it, or says itself what it needs.
+    if !json["requires"].is_null() && json["depends"].is_null() {
+        say("Only this app reads \"requires\", to tell players which mods go with yours. DefiladeSE loads yours without them. If it can't run at all then, use \"depends\".".into(), false);
     }
     if !json["priority"].is_null() && !json["priority"].is_number() {
         say(
@@ -736,6 +739,11 @@ mod tests {
         let c = check_mod(&[("mod.json", "{\n\"id\": \"mine\",\n}")], None);
         // It has no id we can read, so it goes by its folder.
         assert_eq!(lines(&c), [("mod.json", Some(3), true)]);
+        let addon = [
+            ("mod.json", r#"{"id":"mine"}"#),
+            ("pack.json", r#"{"scenarios":["a"]}"#),
+        ];
+        assert!(check_mod(&addon, None).mistakes.is_empty());
         let good = [
             ("mod.json", r#"{"id":"mine"}"#),
             ("main.gd", "extends Node\n"),
