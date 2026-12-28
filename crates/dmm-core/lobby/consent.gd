@@ -1130,7 +1130,8 @@ static func plain(text: Variant, most: int) -> String:
 		var u := c.unicode_at(0)
 		if (u >= 0x2000 and u <= 0x200a) or u == 0x3000:
 			out += " "               # wide and narrow spaces, or a name could look like nothing
-		elif u in [0x115f, 0x1160, 0x17b4, 0x17b5, 0x180e, 0x2800, 0xffa0]:
+		elif u in [0x34f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2800, 0xffa0] or (u >= 0x180b and u <= 0x180f) or (u >= 0xfe00 and u <= 0xfe0f) or (u >= 0xfff0 and u <= 0xfffb) \
+				or (u >= 0x1bca0 and u <= 0x1bca3) or (u >= 0x1d173 and u <= 0x1d17a):
 			continue                 # letters that nobody can see
 		elif u < 32 or (u >= 0x7f and u <= 0xa0) or u == 0xad or u == 0x61c or u == 0x3164 or (u >= 0x200b and u <= 0x200f) or (u >= 0x2028 and u <= 0x202e) \
 				or (u >= 0x2060 and u <= 0x206f) or u == 0xfeff or (u >= 0xe0000 and u <= 0xe0fff):

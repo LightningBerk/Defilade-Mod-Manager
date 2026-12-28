@@ -43,7 +43,7 @@ func setup(to_api, to_main = null) -> void:
 	consent_rules = api.load_script("consent.gd")
 	look = part("look").new(consent_rules)
 	line = part("line").new()
-	line.setup(api.get_game)
+	line.setup(api.get_game, consent_rules)
 	add_child(line)
 	told = part("told").new(consent_rules)
 	teller = told.Teller.new(told)

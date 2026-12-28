@@ -14,6 +14,7 @@ const COUNT := "mm_n"
 const LOADER := "mm_se"
 const BY := "mm_by"
 const KEYS := [FORMAT, MODS, COUNT, LOADER, BY]
+const SEATS := "seats"               # the game's own text: who sits where, "seat:Steam number,..."
 
 const MOST_BYTES := 7000             # Steam takes 8,192 for one value
 const MOST_READ := 8192
@@ -97,8 +98,10 @@ static func _size(entries: Array) -> int:
 ##   count   how many mods in all
 ##   loader  the version of DefiladeSE there
 ##   by      the Steam number of the player whose mods these are, 0 if it isn't said
+##   left    others sit in the lobby and that player doesn't. Nobody outside can see who owns it, so this is the only sign
+##           there that the list is an old one
 func read(get_text: Callable) -> Dictionary:
-	var found := {"ok": false, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0}
+	var found := {"ok": false, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0, "left": false}
 	var texts := {}
 	for key in KEYS:
 		texts[key] = str(get_text.call(key))
@@ -108,6 +111,7 @@ func read(get_text: Callable) -> Dictionary:
 	found.count = clampi(_number(texts[COUNT], 5), 0, MOST_COUNT)
 	found.loader = rules.plain(texts[LOADER], 16)
 	found.by = maxi(_number(texts[BY], 19), 0)
+	found.left = found.by != 0 and _sits_not(str(get_text.call(SEATS)), found.by)
 	if int(version) > int(VERSION):
 		found.newer = true
 		return found
@@ -136,6 +140,16 @@ func read(get_text: Callable) -> Dictionary:
 	# Nothing to compare, or a lobby with nothing but nonsense would be one of which the player has everything.
 	found.ok = found.count == 0 or not found.mods.is_empty()
 	return found
+
+
+static func _sits_not(seats: String, who: int) -> bool:
+	var others := false
+	for part in seats.left(MOST_READ).split(",", false, 64):
+		var id := part.get_slice(":", 1)
+		if id == str(who):
+			return false
+		others = others or (id != "0" and id.length() == 17 and id.is_valid_int())
+	return others
 
 
 static func _number(text: String, most: int) -> int:
@@ -172,7 +186,7 @@ func _name(text: String, id: String) -> String:
 
 ## What somebody else put together, with everything in it that `read` gives.
 func whole(found: Dictionary) -> Dictionary:
-	var out: Dictionary = {"ok": true, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0}.merged(found, true)
+	var out: Dictionary = {"ok": true, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0, "left": false}.merged(found, true)
 	if not out.mods is Array:
 		out.mods = []
 	out.count = maxi(out.count, out.mods.size() + maxi(out.more, out.bad))
@@ -219,6 +233,12 @@ func gaps(found: Dictionary) -> String:
 		return "This lobby doesn't say which mods it has."
 	var missing: int = found.count - found.mods.size()
 	return "" if missing <= 0 else "1 more mod isn't named here." if missing == 1 else "%d more mods aren't named here." % missing
+
+
+## The same for the list and the page before joining, where nobody can see who owns a lobby. "" if there is nothing to say.
+func gone(found: Dictionary) -> String:
+	return "The player who listed these mods isn't on a seat there any more, so they may be off by now." \
+		if found.get("left") == true and found.get("count", 0) > 0 else ""
 
 
 ## For the room, where the owner is known: Steam can make somebody the owner who doesn't have the manager. Nobody
