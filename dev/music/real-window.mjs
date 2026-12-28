@@ -31,7 +31,7 @@ const port = 4566;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const started = [];
 const start = (what, args = [], more = {}) => started.push(spawn(what, args, { stdio: "ignore", ...more }));
-if (windows) start(join(process.env.EDGEWEBDRIVER, "msedgedriver.exe"), [`--port=${port}`, "--verbose", `--log-path=${join(work, "driver.log")}`], { env });
+if (windows) start(join(process.env.EDGEWEBDRIVER, "msedgedriver.exe"), [`--port=${port}`, "--disable-build-check", `--log-path=${join(work, "driver.log")}`], { env });
 else {
   start("Xvfb", [":78", "-screen", "0", "1200x800x24"]);
   await wait(600);
@@ -83,8 +83,8 @@ const pictures = process.env.PICTURES || work;
 fs.mkdirSync(pictures, { recursive: true });
 const picture = async (name) => fs.writeFileSync(join(pictures, `${name}.png`), Buffer.from(await ask("/screenshot"), "base64"));
 
-// The driver of Windows waits for a file that the window's browser never writes (seen on GitHub, December 2026). So the window is
-// started here, with a door of its own, and the driver goes in there.
+// The driver can start the window itself, but then nobody hears why it didn't open. So it is started here, with a door of its own, which
+// a debug build opens (main.rs), and the driver goes in there.
 async function openOnWindows() {
   const told = [];
   const own = spawn(program, [], { env: { ...env, WEBVIEW2_USER_DATA_FOLDER: join(work, "webview"), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" } });
@@ -107,7 +107,7 @@ async function openWindow() {
 /** Closes everything and says how it went. */
 async function finish() {
   if (session) await ask("", undefined, "DELETE").catch(() => {});
-  else if (windows) console.log(fs.readFileSync(join(work, "driver.log"), "utf8").slice(-6000));
+  else if (windows) console.log(fs.readFileSync(join(work, "driver.log"), "utf8").slice(-3000));
   started.reverse().forEach((s) => s.kill());
   console.log(`${passed} passed, ${failed} failed. Pictures: ${pictures}`);
   process.exit(failed ? 1 : 0);

@@ -2138,13 +2138,19 @@ fn main() {
     // this stops that. The first part is Tauri's default.
     #[cfg(windows)]
     for window in &mut context.config_mut().app.windows {
-        window.additional_browser_args = Some(
+        let mut args = String::from(
             "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
              --disable-background-networking --disable-component-update --disable-sync \
              --disable-domain-reliability --no-pings \
-             --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE *.localhost\""
-                .into(),
+             --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE *.localhost\"",
         );
+        // These take the place of what the system sets, so the tries in dev/music couldn't reach the
+        // window. Never in a download, which is always a release build.
+        let more = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+        if let (true, Ok(more)) = (cfg!(debug_assertions), more) {
+            args = format!("{args} {more}");
+        }
+        window.additional_browser_args = Some(args);
     }
     let builder = tauri::Builder::default();
     #[cfg(feature = "github")]
