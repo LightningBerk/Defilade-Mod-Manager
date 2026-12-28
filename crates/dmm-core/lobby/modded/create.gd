@@ -19,6 +19,7 @@ var _mods: VBoxContainer
 var _mods_shown := ""
 var _chosen := ""
 var _opened_at := 0
+var _why := ""                         # why the button is off, as it was drawn last
 var _all := []                       # [{"id", "name", "says", "words", "group", "saved"}]
 
 
@@ -159,13 +160,23 @@ func _paste() -> void:
 		_rows[_chosen].grab_focus()
 
 
+# Steam's connection can go or come back while somebody types here.
+func _process(_seconds: float) -> void:
+	if is_visible_in_tree() and _why_off() != _why:
+		_hub.window.redraw_foot()
+
+
 func title() -> String:
 	return "Host a lobby"
 
 
 func foot() -> Array:
-	var why: String = "Opening the lobby." if _hub.line.busy() else _hub.line.why_not()
-	return [{"text": "Create", "main": true, "off": why, "press": _create}]
+	_why = _why_off()
+	return [{"text": "Create", "main": true, "off": _why, "press": _create}]
+
+
+func _why_off() -> String:
+	return "Opening the lobby." if _hub.line.busy() else _hub.line.why_not()
 
 
 func back() -> bool:
@@ -241,8 +252,8 @@ func _choose(id: String) -> void:
 
 
 func _create() -> void:
-	if _hub.line.busy() or _hub.line.why_not() != "":
-		_hub.window.tell("Opening the lobby." if _hub.line.busy() else _hub.line.why_not())
+	if _why_off() != "":
+		_hub.window.tell(_why_off())
 		return
 	var words := {}
 	for one in _all:

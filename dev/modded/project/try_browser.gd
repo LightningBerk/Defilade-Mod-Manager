@@ -68,6 +68,7 @@ class Lobby extends Node:
 
 
 class Line extends RefCounted:
+	const CUT_OFF := "Steam isn't connected."
 	var lobby := Lobby.new()
 	var scripts := {}
 
@@ -75,6 +76,8 @@ class Line extends RefCounted:
 		return raw() != null and raw().link.on
 	func why_not() -> String:
 		return "" if find() else "Steam isn't there. Start Steam, then start Defilade again."
+	func is_cut_off() -> bool:
+		return not lobby.link.api.loggedOn()
 	func raw():
 		return lobby
 

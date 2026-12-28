@@ -46,6 +46,21 @@ func run(main: Node) -> void:
 		await t.wait(0.1)
 		t.ok("Steam says no (%d): we stay in the list and it says why" % answer, t.hub.window.page == "browser" and t.me.lobby.status != "" and t.me.lobby.status in t.words(), t.words().right(200))
 	steam.faults = {}
+	# Without a connection the button says so by itself, also when it goes while the page is open.
+	t.hub.window.go("create")
+	await t.wait(0.3)
+	var button: Button = t.button("Create")
+	t.ok("with a connection a lobby can be opened", button != null and not button.disabled)
+	steam.faults = {"offline": true}
+	await t.wait(0.3)
+	button = t.button("Create")
+	t.ok("Steam loses its connection: no lobby can be opened, and it says why", button != null and button.disabled and "Steam isn't connected" in button.tooltip_text + t.words(), button.tooltip_text)
+	t.hub.line.open({"title": "x", "public": true, "password": "", "words": {}})
+	t.ok("and nothing is on its way", not t.hub.line.busy())
+	steam.faults = {}
+	await t.wait(0.3)
+	button = t.button("Create")
+	t.ok("the connection is back: a lobby can be opened again", button != null and not button.disabled)
 	# Opening fails.
 	steam.faults = {"create": 3}
 	t.hub.window.go("create")
