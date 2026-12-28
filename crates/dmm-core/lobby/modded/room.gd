@@ -752,7 +752,8 @@ func _draw_strip() -> void:
 			_strip = {}
 			mine = false
 		var buttons: Array = _strip_buttons() if mine else []
-		var drawn := str(buttons.map(func(b): return [b[0], b.size() > 2]))
+		# With whom they are for: two people can change places in the moment of the press, and the words stay the same.
+		var drawn := str([_strip.get("id", 0) if mine else 0, buttons.map(func(b): return [b[0], b.size() > 2])])
 		row.strip.visible = not buttons.is_empty()
 		if drawn == row.strip_drawn:
 			continue
