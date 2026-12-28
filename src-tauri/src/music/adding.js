@@ -50,7 +50,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (sort && fresh.length) radio.sortDesk(fresh);
       else if (mine.station && now.stations.has(mine.station) && now.tab === "stations") radio.go("stations", mine.station);
       // Nothing to look at when everything went well.
-      if (!needLook().length && !mine.problem && now.panel === "adding") radio.closePanel();
+      if (!needLook().length && !mine.came.some(isFull) && !mine.problem && now.panel === "adding") radio.closePanel();
     } catch (e) {
       mine.busy = false;
       if (now.panel === "adding") now.panel = "";
@@ -113,7 +113,8 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---- What came of it ----
 
   const knew = (a) => a?.id && a.why;
-  const needLook = () => (work?.came ?? []).filter((a) => a && !a.id && a.why !== "Stopped.");
+  const isFull = (a) => a && !a.id && a.why?.startsWith("The radio is full.");
+  const needLook = () => (work?.came ?? []).filter((a) => a && !a.id && a.why !== "Stopped." && !isFull(a));
   const MOST = 200; // Rows of a kind, so that a huge folder doesn't slow the window down.
 
   radio.panel("adding", () => {
@@ -122,6 +123,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const good = came.filter((a) => a?.id && !a.why).length;
     const failed = needLook();
     const known = came.filter(knew);
+    const left = came.filter(isFull);
     const part = (title, all, make) => all.length ? [el("h4", "", title), ...all.slice(0, MOST).map(make), all.length > MOST && el("p", "muted radio-more", `and ${all.length - MOST} more`)] : [];
     const line = (sign, name, text, kind = "") => el("div", `radio-file ${kind}`, el("span", "radio-file-sign", icon(sign)), el("span", "radio-names", el("b", "", name), el("small", "", text)));
     const next = [];
@@ -133,6 +135,7 @@ document.addEventListener("DOMContentLoaded", () => {
       el("div", "radio-panel-head", el("div", "radio-names", el("h3", "", !busy ? (good ? `${count(good, "new song is", "new songs are")} in` : "No new songs") : of ? `${done} of ${count(of, "file is", "files are")} in` : "Looking for songs…"), el("small", "", "Songs are copied. Your own files stay where they are.")),
         busy ? button("radio stop", "link", (e) => ((e.currentTarget.disabled = true), invoke("music_stop")), "Stop") : iconButton("radio work close", "close", "Close", radio.closePanel)),
       busy && bar,
+      left.length > 0 && el("div", "alert", icon("warn"), el("span", "", `${left[0].why} ${count(left.length, "file")} stayed out. Remove songs that you don't need, then add ${left.length === 1 ? "it" : "them"} again.`)),
       problem && el("div", "alert", icon("warn"), el("span", "", `They are among all songs, but on no station: ${problem}`)),
       el("div", "radio-files",
         ...part(`${failed.length} ${failed.length === 1 ? "needs" : "need"} a look`, failed, (a) => line("warn", a.name, a.why, "warn")),

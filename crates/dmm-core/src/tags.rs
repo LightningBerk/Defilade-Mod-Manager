@@ -128,7 +128,10 @@ fn online(manifest: &Value, record: &Record) -> Tag {
             let text = "Its author keeps it out of online matches.";
             return tag("Not for online", text, true, true);
         }
-        Some("visual") => Some(("Visual", "Only changes the picture on the PC that has it.")),
+        Some("visual") => Some((
+            "Visual",
+            "Only changes the picture or sound on the PC that has it.",
+        )),
         Some("host") => Some((
             "Host only",
             "Online, only the PC that hosts the match needs it.",

@@ -21,6 +21,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MOST_SONGS: usize = 2000;
+const FULL: &str = "The radio is full. It holds up to 2,000 songs.";
 pub const MOST_LISTS: usize = 100;
 const MOST_JSON: u64 = 4 * 1024 * 1024;
 const MOST_NAME: usize = 60;
@@ -227,19 +228,25 @@ impl Store {
         self.library()?; // Not one song is copied if it couldn't be noted.
         fs::create_dir_all(self.dir.join("songs")).map_err(said)?;
         let next = AtomicU32::new(0);
+        let full = AtomicBool::new(false);
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         let (send, receive) = std::sync::mpsc::sync_channel::<(usize, Result<Taken>)>(1);
         let mut out = Vec::new();
         std::thread::scope(|s| {
             // Half of the cores, because the player may be in a battle.
             for _ in 0..(cores / 2).clamp(1, 4) {
-                let (send, next) = (send.clone(), &next);
+                let (send, next, full) = (send.clone(), &next, &full);
                 s.spawn(move || loop {
                     let i = next.fetch_add(1, Ordering::Relaxed) as usize;
                     let Some(file) = files.get(i).filter(|_| !stop.load(Ordering::Relaxed)) else {
                         break;
                     };
-                    if send.send((i, take_in::from_file(file, stop))).is_err() {
+                    // Reading a thousand more would only take minutes.
+                    let taken = match full.load(Ordering::Relaxed) {
+                        true => Err(FULL.into()),
+                        false => take_in::from_file(file, stop),
+                    };
+                    if send.send((i, taken)).is_err() {
                         break;
                     }
                 });
@@ -250,6 +257,7 @@ impl Store {
                 let stem = files[i].file_stem().unwrap_or_default().to_string_lossy();
                 let name = one_line(&name, 120);
                 let done = taken.and_then(|t| self.keep(t, &stem));
+                full.fetch_or(done.as_ref().is_err_and(|e| e == FULL), Ordering::Relaxed);
                 let added = match done {
                     Ok((id, new)) => Added {
                         name,
@@ -298,7 +306,7 @@ impl Store {
             return Ok((taken.id, true));
         }
         if entries(&known, "songs").len() >= MOST_SONGS {
-            return Err(format!("There can be up to {MOST_SONGS} songs."));
+            return Err(FULL.into());
         }
         let songs = self.dir.join("songs");
         let file = free(&songs, &format!("{}.{}", fit_name(stem), taken.kind));

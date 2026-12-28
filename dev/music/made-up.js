@@ -142,6 +142,7 @@
         const file = { name, id: null, why: null };
         if (stop) file.why = "Stopped.";
         else if (WHY[ending] || title.includes("take 4")) file.why = WHY[ending] ?? "This file is damaged or isn't a song. Get it again from where you have it.";
+        else if (songs.filter((s) => !s.of_the_mod).length >= 2000) file.why = "The radio is full. It holds up to 2,000 songs.";
         else if (same) Object.assign(file, { id: same.id, why: "You have this song already." });
         else {
           file.id = nextId();

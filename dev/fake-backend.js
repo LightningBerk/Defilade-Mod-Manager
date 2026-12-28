@@ -274,7 +274,7 @@ const commands = {
     const unsaid = battle("One process", "While this mod is on, all your solo battles run in one process, because its author hasn't said whether it works with two. Big battles can run less smoothly.", f9, false);
     const two = battle("Two processes", "Its author says it also works when Defilade runs a solo battle in a process of its own, which makes big battles smoother.", null, true, false);
     const by = {
-      sight: [limited(agreed), unsaid], drone: [online("Needed by everyone", "Online, it works only if every player has the same version."), two], names: [online("Visual", "Only changes the picture on the PC that has it."), two],
+      sight: [limited(agreed), unsaid], drone: [online("Needed by everyone", "Online, it works only if every player has the same version."), two], names: [online("Visual", "Only changes the picture or sound on the PC that has it."), two],
       radio: [quiet, unsaid], tunnel: [limited(stays), one], night: [online("Host only", "Online, only the PC that hosts the match needs it."), unsaid],
       winter: [online("Online: not known", "The manager can't tell whether this mod holds back in online matches, because it can't look inside all of its files: winter.pck is packed.", null, false), two],
       maps: [online("Not for online", "Its author keeps it out of online matches.", { ...stays, text: "Its author or its licence doesn't want that." }), one],

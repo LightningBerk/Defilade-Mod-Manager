@@ -30,7 +30,7 @@ Nothing else changes. The game's own online checks stay as they are, and no file
 
 | `"lobby_mods"` | Choose it if | Who needs the mod | Players without the manager |
 | --- | --- | --- | --- |
-| `"visual"` | it only changes the picture on the PC that has it, and gives no advantage | Only who wants it | Can agree in chat |
+| `"visual"` | it only changes the picture or sound on the PC that has it, and gives no advantage | Only who wants it | Can agree in chat |
 | `"host"` | it changes the battle, and the PC that runs the match can do all of it alone | Only the PC that runs the match | Can agree in chat |
 | `"everyone"` | it works only if every player has it, such as new units, models or menus | Everybody, with the same files | The mod stays off while they are in the lobby |
 | `"never"` | it has to stay out of online matches | | The mod always hears the truth |
