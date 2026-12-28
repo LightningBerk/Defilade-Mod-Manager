@@ -104,6 +104,18 @@ class Window {
     if (await this.ask(`/element/${Object.values(found)[0]}/click`, {}).catch(redrawn) === false) return this.press(text, seconds);
     return true;
   }
+  // As a person does it, with a moment between down and up, in which the window draws everything anew.
+  async pressSlowly(text) {
+    const found = await until(() => this.run(`return document.body.inert ? null : [...document.querySelectorAll("#missing button")].find((b) => b.checkVisibility() && b.innerText.trim() === arguments[0]) ?? null`, text), 15);
+    if (!found) return false;
+    const mouse = (...actions) => this.ask("/actions", { actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }] });
+    await this.run(`window.presses = 0; addEventListener("click", () => window.presses++, true)`);
+    await mouse({ type: "pointerMove", duration: 0, x: 0, y: 0, origin: found }, { type: "pointerDown", button: 0 });
+    await this.run("redrawMissing()");
+    await mouse({ type: "pointerUp", button: 0 });
+    await wait(200);
+    return await this.run("return window.presses") === 1;
+  }
   async keys(...downs) {
     const actions = [...downs.map((value) => ({ type: "keyDown", value })), ...downs.reverse().map((value) => ({ type: "keyUp", value }))];
     await this.ask("/actions", { actions: [{ type: "key", id: "keys", actions }] });
@@ -682,7 +694,8 @@ const ways = {
     await manager.run(`dispatchEvent(new Event("focus"))`);
     check("the manager shows the list", await until(async () => (await manager.text()).includes("Get the mods for Lobby Snow night"), 15), await why(all));
     await manager.drop([all.download("rain", 77)]);
-    check("a restart is offered", await manager.press("Restart into the lobby", 15), await manager.text());
+    check("the mod is added", await until(async () => (await manager.text()).includes("Added Heavy Rain."), 30), await manager.text());
+    check("a press counts once, also if the window redraws meanwhile", await manager.pressSlowly("Restart into the lobby"), await manager.text());
     check("the manager says when it is done", await until(async () => (await manager.text("#message")).includes("You're in the lobby."), 60), await manager.text());
     check("the lobby's own mods are on", ["rain", "snow"].every((id) => fs.existsSync(join(me.mods, id))) && !fs.existsSync(join(me.mods, "roads")), fs.readdirSync(me.mods).join());
     check("the question comes", await screen.shows("May these mods be on in this lobby's matches?"), await screen.seen());
