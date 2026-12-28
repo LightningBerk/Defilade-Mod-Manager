@@ -55,8 +55,9 @@ try {
 
   await run("radio.go('settings', '')");
   await wait(300);
-  const settings = await run("return [...document.querySelectorAll('.station-settings .setting')].map((n) => n.innerText.replace(/\\s+/g, ' '))");
-  check("the settings can be read without the game", settings.length > 5, settings.join(" | "));
+  const settings = await run("return [...document.querySelectorAll('.set-loud, .set-option, .set-line, .set-auto')].map((n) => n.innerText.replace(/\\s+/g, ' '))");
+  check("the settings can be read without the game", settings.length > 8, settings.join(" | "));
+  check("each setting is one that the page knows", !(await run("return document.querySelectorAll('.set-box .page-settings').length")));
   await picture("settings");
   await run("radio.go('stations', '')");
 

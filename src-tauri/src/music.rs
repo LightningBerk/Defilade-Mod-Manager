@@ -50,7 +50,8 @@ pub fn page<R: Runtime>() -> TauriPlugin<R> {
 fn script() -> String {
     let style = concat!(
         include_str!("music/style.css"),
-        include_str!("music/stations.css")
+        include_str!("music/stations.css"),
+        include_str!("music/settings.css")
     );
     let style = serde_json::to_string(style).expect("a text");
     format!(
@@ -60,6 +61,7 @@ fn script() -> String {
             include_str!("music/page.js"),
             include_str!("music/listen.js"),
             include_str!("music/stations.js"),
+            include_str!("music/settings.js"),
             include_str!("music/songs.js"),
             include_str!("music/adding.js"),
         )
@@ -433,6 +435,23 @@ pub fn music_cover(app: AppHandle, key: Key, song: String) -> Result<Response> {
     bytes
         .map(Response::new)
         .ok_or_else(|| "It has no cover.".into())
+}
+
+/// The radio as it looks in the game, for the page with its settings. dev/music/looks.gd makes them.
+#[tauri::command]
+pub fn music_look(name: String) -> Result<Response> {
+    let bytes: &[u8] = match name.as_str() {
+        "auto" => include_bytes!("music/looks/auto.webp"),
+        "auto-plain" => include_bytes!("music/looks/auto-plain.webp"),
+        "off" => include_bytes!("music/looks/off.webp"),
+        "off-plain" => include_bytes!("music/looks/off-plain.webp"),
+        "hidden" => include_bytes!("music/looks/hidden.webp"),
+        "hidden-plain" => include_bytes!("music/looks/hidden-plain.webp"),
+        "slip" => include_bytes!("music/looks/slip.webp"),
+        "slip-plain" => include_bytes!("music/looks/slip-plain.webp"),
+        _ => return Err("There is no such picture.".into()),
+    };
+    Ok(Response::new(bytes.to_vec()))
 }
 
 /// Shows the file of a song in its folder.

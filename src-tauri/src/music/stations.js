@@ -1,5 +1,5 @@
 // The stations of Defilade - Radio: the dial, Auto's four lines, making and ordering stations,
-// sharing them as text, the settings, and what plays in the running game.
+// sharing them as text, and what plays in the running game. The settings are in settings.js.
 //
 // A playlist is a station. Only Auto follows the match. The blue needle shows what plays and
 // nothing else, so looking at a station never moves it.
@@ -132,7 +132,7 @@ document.addEventListener("DOMContentLoaded", () => {
     autoButton.title = "What Auto plays in each part of a match";
     const scale = el("div", "dial-scale");
     Object.assign(scale.dataset, { low, high });
-    const box = el("div", "station-dial", autoButton, scale);
+    const box = el("div", "station-dial", !radio.autoIsOff() && autoButton, scale);
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", "The dial with your stations");
 
@@ -322,7 +322,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return box;
   }
   const lengthOf = (station) => (station.songs.length ? `${count(station.songs.length, "song")}, ${radio.length(songsOf(station))}` : "No songs yet");
-  const linesWith = (id) => LINES.filter((_, i) => known().auto[i] === id);
+  const linesWith = (id) => (radio.autoIsOff() ? [] : LINES.filter((_, i) => known().auto[i] === id));
   const alert = (kind, ...inside) => el("div", `alert ${kind}`, icon(kind === "info" ? "info" : "warn"), el("span", "", ...inside));
 
   // A field whose text is kept in `here`, because it is drawn anew while somebody types.
@@ -382,6 +382,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function autoPart(playing) {
+    if (radio.autoIsOff()) {
+      return el("p", "station-mission", icon("music-radio"), el("span", "", el("b", "", "Auto is off."), " The radio stays on the station you choose."), button("radio auto settings", "link", () => radio.go("settings"), "Change it in Settings"));
+    }
     const onAir = heard(playing) && playing.tuned === "auto";
     const tune = tuneButton("auto", press("tune auto", "", () => tuneTo("auto"), icon("music-radio"), "Tune in"));
     return el("section", "", el("div", "station-title", el("div", "", el("h3", "", "Auto follows the match"), el("p", "muted", "Pick a station for each part. Every other station just keeps playing until you turn the dial.")), tune),
@@ -909,14 +912,6 @@ document.addEventListener("DOMContentLoaded", () => {
       ...(playing.length ? [el("span", "number", radio.clock(playing.at)), el("span", "station-place", place), el("span", "number", radio.clock(playing.length))] : []));
   }
 
-  // ---- Settings ----
-
-  function settingsPage() {
-    const entry = currentEntry();
-    if (!entry?.settings.length) return [el("p", "muted", "Start Defilade once with Radio on, and its settings show up here.")];
-    return [settingsPart(entry, entry.settings), pageFoot(entry, pageOf(entry))];
-  }
-
   // ---- The tabs ----
 
   function stationsPage() {
@@ -939,8 +934,17 @@ document.addEventListener("DOMContentLoaded", () => {
     about: () => count(known().all.length, "station"),
     tools: () => (here.page ? [] : [press("new station", "", startNew, icon("music-radio"), "New station")]),
   });
-  // After "All songs", which is made by a file that comes later.
-  setTimeout(() => radio.tab("settings", { title: "Settings", draw: () => [el("div", "station-settings", ...settingsPage())], about: () => "" }));
+  /** Auto's four lines, each with its station. */
+  radio.autoLines = () => LINES.map((line, i) => ({ ...line, station: known().all.find((s) => s.id === known().auto[i]) }));
+  /** Where they are chosen. */
+  radio.showAuto = () => {
+    openStation("");
+    later(() => {
+      const first = document.querySelector(".station-pick select");
+      first?.closest("section").scrollIntoView({ block: "nearest" });
+      first?.focus();
+    });
+  };
   radio.playing = playingBar;
 
   // Every second only the foot is drawn. What plays shows on the dial and in the lists as well.
@@ -987,6 +991,7 @@ document.addEventListener("DOMContentLoaded", () => {
     left: '<path d="M15 6l-6 6 6 6"/>',
     right: '<path d="M9 6l6 6-6 6"/>',
     quiet: '<path d="M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4"/>',
+    back: '<path d="M4 9h10a5 5 0 010 10H8M8 5L4 9l4 4"/>',
     none: "",
     menu: '<path d="M4 5h16v14H4zM8 10h8M8 14h5"/>',
     moon: '<path d="M19 14.500A8 8 0 019.500 5a7.500 7.500 0 109.500 9.500z"/>',
