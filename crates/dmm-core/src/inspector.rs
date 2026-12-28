@@ -165,7 +165,7 @@ fn facts(game: &Game, trusted: &Trusted, asked: Option<Asked>, now: u64) -> Valu
         }
         let findings = check::folder(&dir);
         let clashes = report.clashes.iter();
-        let clashes = clashes.filter_map(|c| clash(c, &key, &all));
+        let clashes = once_each(clashes.filter_map(|c| clash(c, &key, &all)));
         let tags = tagged.iter().find(|t| t.key == key);
         let packed = conflicts::has_packs(&dir);
         out.push(json!({
@@ -185,7 +185,7 @@ fn facts(game: &Game, trusted: &Trusted, asked: Option<Asked>, now: u64) -> Valu
             "packed": packed,
             "scripts": files.len(),
             "tags": tags.map(|t| &t.tags),
-            "clashes": clashes.take(MAX_LINES).collect::<Vec<_>>(),
+            "clashes": clashes.iter().take(MAX_LINES).collect::<Vec<_>>(),
             "check": {
                 "found": findings,
                 "accepted": trusted.covers(&m.id, &findings),
@@ -283,6 +283,27 @@ fn clash(c: &Clash, key: &Key, all: &[Mod]) -> Option<Value> {
     }))
 }
 
+/// Different values can have the same plain name, such as the health of two kinds of vehicles. For a
+/// player that is one clash, and nothing in it may say the opposite of the rest.
+fn once_each(all: impl Iterator<Item = Value>) -> Vec<Value> {
+    let mut out: Vec<Value> = vec![];
+    for c in all {
+        let same = |o: &&mut Value| {
+            ["with", "name", "loud", "what"]
+                .iter()
+                .all(|k| o[k] == c[k])
+        };
+        match out.iter_mut().find(same) {
+            None => out.push(c),
+            Some(o) if o["text"] == c["text"] => {}
+            Some(o) => {
+                o["text"] = json!("Both set several values of this kind. Which mod has the last word differs from one to the next.");
+            }
+        }
+    }
+    out
+}
+
 fn what_of(targets: &[String]) -> String {
     if let Some(key) = targets.iter().find_map(|t| t.strip_prefix("key ")) {
         return format!("The {} key", one_line(key, 20));
@@ -378,7 +399,12 @@ fn describe(target: &str) -> (&'static str, Option<String>) {
     let what = match known {
         Some((_, says)) => Some(says.to_string()),
         // Such names are for programmers and would tell a player nothing.
-        None if last.len() < 4 || last.starts_with('_') || last.contains(char::is_numeric) => None,
+        None if last.len() < 4
+            || last.contains(char::is_numeric)
+            || last.split('_').any(|word| word.len() < 3) =>
+        {
+            None
+        }
         None => Some(one_line(&last.replace('_', " "), 40)),
     };
     (part, what)
@@ -413,6 +439,14 @@ fn changes(touches: &[Touch]) -> Vec<Value> {
             }
         }
     }
+    // A mod that goes through a list of scripts seems to set each of its values in all of them. We
+    // can't tell which belongs where, so those are only counted.
+    let known = |what: &str| VALUES.iter().any(|(_, says)| *says == what);
+    let everywhere: BTreeSet<String> = {
+        let named = |what: &String| parts.values().filter(|p| p.0.contains(what)).count();
+        let all = parts.values().flat_map(|p| &p.0);
+        all.filter(|w| !known(w) && named(w) > 2).cloned().collect()
+    };
     let mut out: Vec<_> = parts.into_iter().collect();
     // What says the most comes first, keys and the rest last.
     let place = |part: &str| {
@@ -428,10 +462,15 @@ fn changes(touches: &[Touch]) -> Vec<Value> {
     out.sort_by_key(|(part, _)| place(part));
     let out = out.into_iter().map(|(part, (named, unnamed))| {
         let most = if part == KEYS { MAX_LINES } else { MAX_WHAT };
-        let more = named.len().saturating_sub(most) + unnamed.len();
+        let count = named.len() + unnamed.len();
+        let mut named: Vec<_> = named.difference(&everywhere).collect();
+        // The ones we have proper words for come first.
+        named.sort_by_key(|what| !known(what));
+        named.truncate(most);
+        let more = count - named.len();
         json!({
             "part": part,
-            "what": named.into_iter().take(most).collect::<Vec<_>>(),
+            "what": named,
             "more": more,
             // Puts a script of its own in place of the game's.
             "script": swaps.contains(part),
@@ -521,6 +560,56 @@ mod tests {
     }
 
     #[test]
+    fn names_only_what_belongs_there() {
+        let touch = |target: &str| Touch {
+            target: target.into(),
+            act: Act::Set(None),
+            when: script::When::Once,
+            relative: false,
+            needs: script::Needs::new(),
+            dead: None,
+            file: String::new(),
+            line: 1,
+        };
+        let all = ["soldier", "vehicle", "drone"].map(|owner| touch(&format!("{owner}.recoil")));
+        let mut all = Vec::from(all);
+        all.extend(
+            [
+                "soldier.accent",
+                "soldier.move_speed",
+                "soldier.hp",
+                "vehicle.hp",
+            ]
+            .map(touch),
+        );
+        let told = changes(&all);
+        assert_eq!(told[0]["what"], json!(["health", "speed", "accent"]));
+        assert_eq!(
+            (&told[0]["more"], &told[1]["what"]),
+            (&json!(1), &json!(["health"]))
+        );
+        assert_eq!(
+            (&told[2]["more"], &told[2]["what"]),
+            (&json!(1), &json!([]))
+        );
+    }
+
+    #[test]
+    fn one_line_for_the_same_clash() {
+        let c = |what: &str, text: &str| json!({"with": "a", "name": "A", "loud": false, "what": what, "text": text});
+        let all = [
+            c("x", "first"),
+            c("y", "first"),
+            c("x", "first"),
+            c("y", "second"),
+        ];
+        let told = once_each(all.into_iter());
+        assert_eq!(told.len(), 2);
+        assert_eq!(told[0]["text"], "first");
+        assert!(told[1]["text"].as_str().unwrap().contains("differs"));
+    }
+
+    #[test]
     fn says_in_plain_words_what_is_changed() {
         let is = |target: &str, part: &str, what: Option<&str>| {
             assert_eq!(describe(target), (part, what.map(String::from)), "{target}");
@@ -528,6 +617,7 @@ mod tests {
         is("soldier.hp", "Soldiers", Some("health"));
         is("soldier.drone_op.left_over", "Soldiers", Some("left over"));
         is("vehicle._t", "Vehicles", None);
+        is("game.ammo_train_t", REST, None);
         is("game.fog.visible", "Fog of war", Some("visible"));
         is("Engine.time_scale", ENGINE, Some("game speed"));
         is("res://scripts/ui/some.gd", "Screens and menus", None);

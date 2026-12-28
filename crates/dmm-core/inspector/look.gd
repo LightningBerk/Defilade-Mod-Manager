@@ -19,30 +19,37 @@ const GLASS := Color(0.027, 0.039, 0.059, 0.94)
 # Sizes are for a window 900 high.
 var big := 1.0
 var _base: Font
+var _engines: Font                  # Godot's own, which nobody chose. Mods can put another in its place later
 var _fonts := {}
 var _weight := 0
 
 func _init() -> void:
 	_weight = TextServerManager.get_primary_interface().name_to_tag("wght")
+	_engines = ThemeDB.fallback_font
 
 func px(size: float) -> int:
 	return roundi(size * big)
 
-# The game's own, if one of its labels or buttons tells it. Otherwise the system's.
+# The one in which the game writes the most at the moment, so that the page fits in, also if a mod gave the
+# game another. Otherwise the system's.
 func borrow_font(from: Node) -> void:
-	var found: Font = null
+	var votes := {}
 	var todo: Array[Node] = [from]
 	var looked := 0
-	while not todo.is_empty() and found == null and looked < 4000:
-		var node: Node = todo.pop_front()
+	while looked < todo.size() and looked < 4000:
+		var node := todo[looked]
 		looked += 1
 		if node is Label or node is Button:
-			var font: Font = node.get_theme_font("font")
-			while font is FontVariation and font.base_font != null:
-				font = font.base_font
-			if font is FontFile and font != ThemeDB.fallback_font:
-				found = font
+			var used: Font = node.get_theme_font("font")
+			while used is FontVariation and used.base_font != null:
+				used = used.base_font
+			if used is FontFile and used != _engines:
+				votes[used] = votes.get(used, 0) + 1
 		todo.append_array(node.get_children())
+	var found: Font = null
+	for used in votes:
+		if found == null or votes[used] > votes[found]:
+			found = used
 	if found != _base:
 		_base = found
 		_fonts.clear()
@@ -253,8 +260,9 @@ func scroll(inside: Control) -> ScrollContainer:
 	made.add_child(inside)
 	return made
 
-func pane() -> PanelContainer:
+func pane(fill := GLASS) -> PanelContainer:
 	var made := Pane.new()
+	made.fill = fill
 	made.cut = px(14)
 	made.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	return made
@@ -262,13 +270,14 @@ func pane() -> PanelContainer:
 # A dark sheet with one corner cut off.
 class Pane extends PanelContainer:
 	var cut := 14.0
+	var fill := GLASS
 
 	func _ready() -> void:
 		resized.connect(queue_redraw)
 
 	func _draw() -> void:
 		var shape := PackedVector2Array([Vector2.ZERO, Vector2(size.x - cut, 0), Vector2(size.x, cut), size, Vector2(0, size.y)])
-		draw_colored_polygon(shape, GLASS)
+		draw_colored_polygon(shape, fill)
 		shape.append(Vector2.ZERO)
 		draw_polyline(shape, LINE, 1.0, true)
 

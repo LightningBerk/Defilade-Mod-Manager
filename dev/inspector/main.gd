@@ -92,6 +92,7 @@ func _ready() -> void:
 	await _on_and_off()
 	await _in_a_battle(ears)
 	await _keys_of_others()
+	_fonts()
 	await _sizes()
 
 	hub.close()
@@ -201,6 +202,32 @@ func _keys_of_others() -> void:
 	_check("it has one key at a time", se.registered_hotkeys.filter(func(h): return h.get("mod_id") == "dmm_inspector").size() == 1)
 	se.set_setting("dmm_inspector", "key", "Automatic")
 	hub._choose_key()
+
+# As Glass UI does it: another font for the game's texts, for whatever has none, and for Godot itself.
+func _fonts() -> void:
+	hub.close()
+	var engines := ThemeDB.fallback_font
+	var fonts := [engines.duplicate(), engines.duplicate(), engines.duplicate()]
+	var texts := []
+	for font in [fonts[0], fonts[1], fonts[1]]:
+		var text := Label.new()
+		text.add_theme_font_override("font", font)
+		game.add_child(text)
+		texts.append(text)
+	hub.open()
+	_check("the page has the font that the game writes most in", hub.look._base == fonts[1])
+	hub.close()
+	for text in texts:
+		text.add_theme_font_override("font", fonts[2])
+	ThemeDB.fallback_font = fonts[2]
+	hub.open()
+	_check("also if a mod gave the game another", hub.look._base == fonts[2])
+	hub.close()
+	ThemeDB.fallback_font = engines
+	for text in texts:
+		text.free()
+	hub.open()
+	_check("and never the one that Godot brings", hub.look._base != engines)
 
 func _sizes() -> void:
 	for size in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080), Vector2i(1024, 768)]:

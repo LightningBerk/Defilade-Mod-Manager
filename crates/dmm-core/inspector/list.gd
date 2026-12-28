@@ -45,7 +45,7 @@ func setup(hub) -> void:
 	inside.add_child(_look.margin(_nothing, 20, 20))
 	var foot: HBoxContainer = _look.row(30)
 	add_child(foot)
-	var how := "Turning a mod on or off here counts right away where it can. Otherwise its row says that it waits for the next start."
+	var how := "Turning a mod on or off counts right away where it can, or else from the next start."
 	if hub.mods.in_battle():
 		how = "Mods can be turned on or off at the main menu and in a lobby. During a battle everyone's mods stay as they are."
 	foot.add_child(_look.paragraph(how, 14, _look.SOFT, 2))

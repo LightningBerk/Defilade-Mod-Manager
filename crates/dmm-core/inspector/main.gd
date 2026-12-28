@@ -320,7 +320,7 @@ func _draw_full(m) -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	var side := 72.0 if is_roomy() else 24.0
 	var shade := ColorRect.new()
-	shade.color = Color(0.012, 0.022, 0.036, 0.8)
+	shade.color = Color(0.012, 0.022, 0.036, 0.92)
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(shade)

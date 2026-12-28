@@ -27,7 +27,7 @@ func setup(hub, m: Dictionary, wide: bool) -> void:
 	_wide = wide
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var pane: PanelContainer = _look.pane()
+	var pane: PanelContainer = _look.pane(_look.GLASS if wide else Color(_look.GLASS, 0.98))
 	pane.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(pane)
 	var all: VBoxContainer = _look.column()
@@ -439,7 +439,9 @@ func _control(spec: Dictionary, kind: String, value) -> Control:
 			var options: Array = _hub.mods.list_of(spec, "options")
 			var chosen := options.map(func(o) -> String: return str(o)).find(str(value))
 			var choice: OptionButton = _look.choice(options, chosen)
-			choice.custom_minimum_size.x = _look.px(150)
+			var words: float = _look.font().get_string_size(_shown(value), HORIZONTAL_ALIGNMENT_LEFT, -1, _look.px(15)).x
+			choice.custom_minimum_size.x = clampf(words + _look.px(50), _look.px(150), _look.px(210))
+			choice.tooltip_text = _look.plain(_shown(value))
 			choice.item_selected.connect(func(i: int) -> void: _put(spec, str(options[i])))
 			return choice
 		"action":

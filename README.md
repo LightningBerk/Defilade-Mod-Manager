@@ -217,7 +217,7 @@ Press **F6** in a game you started with **Play**. You see all your mods, which o
 
 At the main menu and in a lobby you can also turn mods on or off there. During a battle they stay as they are, and the page of a mod only takes the left edge of the screen while the battle goes on. A mod that was off before the game started may have to be turned on in the manager's window.
 
-If another mod uses F6, the next free key is taken, and a message in the game tells you which. You can choose one yourself in the F9 menu, under **Mod inspector**, or switch the whole page off there. It hasn't been tried in the real game yet.
+If another mod uses F6, the next free key is taken, and a message in the game tells you which. You can choose one yourself in the F9 menu, under **Mod inspector**, or switch the whole page off there. It was tried in the real game at the main menu and in short solo battles, also beside 12 popular mods. It hasn't been tried in a lobby yet.
 
 ### Mod pages
 
