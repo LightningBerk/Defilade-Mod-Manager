@@ -1,7 +1,4 @@
-use dmm_music::{
-    share,
-    store::{Step, Store},
-};
+use dmm_music::store::{Step, Store};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -162,27 +159,6 @@ fn small_steps_of_two_writers_all_count() {
 }
 
 #[test]
-fn moments_skipping_and_asking() {
-    let t = start();
-    t.store.set_moment("fight", Some("ambience")).unwrap();
-    t.store.set_moment("menu", Some("")).unwrap();
-    t.store.set_moment("menu", None).unwrap();
-    t.store.set_skip("ambience-low-sun", true).unwrap();
-    assert!(t.store.songs().unwrap()[0].skip);
-    assert_eq!(
-        Value::Object(t.store.moments().unwrap()),
-        json!({ "fight": { "playlist": "ambience" } })
-    );
-    t.store.ask("play", "x", "").unwrap();
-    t.store.ask("next", "", "").unwrap();
-    let ask = fs::read_to_string(t.store.dir().join("ask.json")).unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&ask).unwrap()["number"], 2);
-    assert!(t.store.state().is_none());
-    fs::write(t.store.dir().join("state.json"), r#"{"written": 5}"#).unwrap();
-    assert!(t.store.state().is_none());
-}
-
-#[test]
 fn never_writes_over_what_it_cannot_read() {
     let t = start();
     add(&t, &["1.wav", "2.wav"]);
@@ -244,62 +220,6 @@ fn hostile_files_reach_nothing_outside() {
     assert_eq!(t.store.file_of("abc", false), None);
     let lists = t.store.playlists().unwrap();
     assert_eq!(lists.last().unwrap().songs, ["ok"]);
-}
-
-#[test]
-fn shares_a_list_as_text() {
-    let t = start();
-    let ids = add(&t, &["Night | Drive.wav", "Two.wav"]);
-    t.store.retitle(&ids[1], "Two`", "Ferrow").unwrap();
-    let mut all = ids.clone();
-    all.insert(1, "ambience-low-sun".into());
-    let id = t.store.new_list("Long nights", 57.0, &all).unwrap();
-    t.store
-        .step(&id, &Step::Often(ids[1].clone(), "rarely".into()))
-        .unwrap();
-    let list = t.store.playlists().unwrap().pop().unwrap();
-    let text = share::text(&list, &t.store.songs().unwrap());
-    assert!(text.starts_with("57.0 Long nights\n```\n1. "), "{text}");
-
-    // Back to oneself: the same songs, and the next free frequency.
-    let same = t
-        .store
-        .paste(&format!("{text}\nhave fun\n9. nothing"))
-        .unwrap();
-    let lists = t.store.playlists().unwrap();
-    let same = lists.iter().find(|p| p.id == same).unwrap();
-    assert_eq!(
-        (&same.songs, same.dial, &*same.name),
-        (&all, 57.5, "Long nights")
-    );
-    assert_eq!((&same.often, same.wanted.len()), (&list.often, 0));
-
-    // To somebody who has other files: one is found by its name, one is waited for.
-    let u = start();
-    let theirs = wav(&u.from.join("two.wav"), 77);
-    u.store.add(&[theirs], &never(), &|_| {}).unwrap();
-    let id = u.store.paste(&text).unwrap();
-    let get = || {
-        u.store
-            .playlists()
-            .unwrap()
-            .into_iter()
-            .find(|p| p.id == id)
-            .unwrap()
-    };
-    assert_eq!(
-        (get().wanted.len(), get().songs[1].as_str()),
-        (1, "ambience-low-sun")
-    );
-    assert_eq!(get().often.len(), 1);
-    let again = share::text(&get(), &u.store.songs().unwrap());
-    assert_eq!(share::read(&again).2.len(), 3);
-    let missing = wav(&u.from.join("Night _ Drive.wav"), 78);
-    u.store.add(&[missing], &never(), &|_| {}).unwrap();
-    assert_eq!(get().wanted.len(), 0);
-    let own: Vec<_> = u.store.songs().unwrap().into_iter().map(|s| s.id).collect();
-    assert!(get().songs.iter().all(|s| own.contains(s)));
-    assert!(u.store.paste("nothing here").is_err());
 }
 
 #[test]

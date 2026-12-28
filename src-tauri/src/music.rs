@@ -1,14 +1,15 @@
-//! Prototype of the page for Defilade - Radio: what the window asks of `dmm_music`.
+//! Prototype of the page for Defilade - Radio: what the window asks of `dmm_music` about songs.
+//! Stations are in `stations.rs`.
+
+pub mod stations;
 
 use crate::game;
 use dmm_core::{game::Game, mods, order::Key, pages, Result};
 use dmm_music::{
-    share,
-    store::{Added, Playlist, Song, Step, Store},
+    store::{Added, Song, Store},
     take_in,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, atomic::Ordering, Arc, Mutex};
 use tauri::{ipc::Response, plugin::TauriPlugin, AppHandle, Emitter, Runtime, State};
@@ -32,7 +33,7 @@ pub fn page<R: Runtime>() -> TauriPlugin<R> {
 }
 
 /// The folder for the mod whose page this is. Only for one that asks for songs on its page.
-fn store(game: &Game, key: &Key) -> Result<Store> {
+pub fn store(game: &Game, key: &Key) -> Result<Store> {
     let page = pages::read(game, key, false)?;
     let asks = |p: &pages::Part| matches!(p, pages::Part::Music {});
     if !page.tabs.iter().flat_map(|t| &t.parts).any(asks) {
@@ -59,10 +60,8 @@ fn store(game: &Game, key: &Key) -> Result<Store> {
 #[derive(Serialize)]
 pub struct All {
     songs: Vec<Song>,
-    playlists: Vec<Playlist>,
     removed: Vec<Song>,
-    moments: Map<String, Value>,
-    state: Option<Map<String, Value>>,
+    stations: stations::Stations,
 }
 
 #[tauri::command(async)]
@@ -75,10 +74,8 @@ pub fn music(app: AppHandle, adding: State<Adding>, key: Key, first: bool) -> Re
     }
     Ok(All {
         songs: store.songs()?,
-        playlists: store.playlists()?,
         removed: store.removed()?,
-        moments: store.moments()?,
-        state: store.state(),
+        stations: stations::read(&store)?,
     })
 }
 
@@ -183,60 +180,11 @@ pub enum Do {
         song: String,
         on: bool,
     },
-    NewList {
-        name: String,
-        songs: Vec<String>,
-    },
-    Paste {
-        text: String,
-    },
-    Share {
-        list: String,
-    },
-    RemoveList {
-        list: String,
-    },
-    PutBackList {
-        kept: String,
-    },
-    Rename {
-        list: String,
-        name: String,
-    },
-    Dial {
-        list: String,
-        dial: f64,
-    },
-    Often {
-        list: String,
-        song: String,
-        how: String,
-    },
-    Put {
-        list: String,
-        songs: Vec<String>,
-        before: Option<String>,
-    },
-    Take {
-        list: String,
-        songs: Vec<String>,
-    },
-    Moment {
-        moment: String,
-        list: Option<String>,
-    },
-    Ask {
-        what: String,
-        song: String,
-        list: String,
-    },
 }
 
-/// Gives back what the window may need: a new list's id, a text to share, or how to undo it.
 #[tauri::command(async)]
-pub fn music_do(app: AppHandle, key: Key, what: Do) -> Result<Option<String>> {
+pub fn music_do(app: AppHandle, key: Key, what: Do) -> Result<()> {
     let s = store(&game(&app)?, &key)?;
-    let step = |list: &str, step: Step| s.step(list, &step);
     match what {
         Do::Remove { songs } => s.remove(&songs)?,
         Do::PutBack { song } => s.put_back(&song)?,
@@ -247,28 +195,8 @@ pub fn music_do(app: AppHandle, key: Key, what: Do) -> Result<Option<String>> {
             artist,
         } => s.retitle(&song, &title, &artist)?,
         Do::Skip { song, on } => s.set_skip(&song, on)?,
-        Do::NewList { name, songs } => return s.new_list(&name, 0.0, &songs).map(Some),
-        Do::Paste { text } => return s.paste(&text).map(Some),
-        Do::Share { list } => {
-            let list = s.playlists()?.into_iter().find(|p| p.id == list);
-            let list = list.ok_or("This playlist is no longer there.")?;
-            return Ok(Some(share::text(&list, &s.songs()?)));
-        }
-        Do::RemoveList { list } => return s.remove_list(&list).map(Some),
-        Do::PutBackList { kept } => s.put_back_list(&kept)?,
-        Do::Rename { list, name } => step(&list, Step::Name(name))?,
-        Do::Dial { list, dial } => step(&list, Step::Dial(dial))?,
-        Do::Often { list, song, how } => step(&list, Step::Often(song, how))?,
-        Do::Put {
-            list,
-            songs,
-            before,
-        } => step(&list, Step::Put(songs, before))?,
-        Do::Take { list, songs } => step(&list, Step::Take(songs))?,
-        Do::Moment { moment, list } => s.set_moment(&moment, list.as_deref())?,
-        Do::Ask { what, song, list } => s.ask(&what, &song, &list)?,
     }
-    Ok(None)
+    Ok(())
 }
 
 /// A song as bytes that the window can play. `plain` is for what it can't play itself: .qoa

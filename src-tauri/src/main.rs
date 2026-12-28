@@ -2203,6 +2203,10 @@ fn main() {
             music::music_listen,
             #[cfg(feature = "music")]
             music::music_cover,
+            #[cfg(feature = "music")]
+            music::stations::station_do,
+            #[cfg(feature = "music")]
+            music::stations::station_paste,
             #[cfg(feature = "lobby-mods")]
             lobby::multiplayer_mods,
             #[cfg(feature = "lobby-mods")]
