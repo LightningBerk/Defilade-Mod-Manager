@@ -818,6 +818,8 @@ func _draw_tools() -> void:
 			tools.append(["Remove password", _open_to_all])
 		if _seats.why_no_move() == "" and _people_here().filter(func(p): return p.seat != "").size() > 1:
 			tools.append(["Shuffle players", func(): _tell(_seats.shuffle())])
+			if not _seats.opposite().is_empty():
+				tools.append(["Swap sides", func(): _tell(_seats.swap_sides(_panels.settings.rules.move_bots))])
 	var shown := str(tools.map(func(t): return t[0]))
 	if shown == _tools_shown:
 		return

@@ -16,6 +16,8 @@ var _public := true
 var _who_note: Label
 var _list: VBoxContainer
 var _rows := {}                      # id -> Button
+var _mods: VBoxContainer
+var _mods_shown := ""
 var _chosen := ""
 var _all := []                       # [{"id", "name", "says", "words", "group", "saved"}]
 
@@ -35,6 +37,13 @@ func setup(hub) -> void:
 	_list = _look.column(6)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	frame.add_child(_list)
+	var friend: HBoxContainer = _look.row(12)
+	friend.add_child(_look.paragraph("A friend sent you a set-up as text? Copy all of it, then press Paste.", 2, 14, _look.FAINT))
+	var paste: Button = _look.chip("Paste")
+	paste.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	paste.pressed.connect(_paste)
+	friend.add_child(paste)
+	left.add_child(friend)
 	var right: VBoxContainer = _look.column(22)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_stretch_ratio = 0.8
@@ -49,6 +58,8 @@ func setup(hub) -> void:
 	_password = _look.field("None", MOST_PASSWORD)
 	_password.text_submitted.connect(func(_t): _create())
 	right.add_child(_block("Password", _password, "Whoever comes in has to know it. Take one that you use nowhere else."))
+	_mods = _look.column(6)
+	right.add_child(_mods)
 
 
 func _block(text: String, what: Control, note: String) -> VBoxContainer:
@@ -67,6 +78,7 @@ func opened(_arg) -> void:
 	_look.choose_of(_who, before.public)
 	_choose_who(before.public)
 	_read()
+	_draw_mods()
 	if _rows.has(_chosen):
 		_rows[_chosen].grab_focus()
 
@@ -76,7 +88,49 @@ func closed() -> void:
 
 
 func refresh() -> void:
-	pass
+	_draw_mods()
+
+
+# What the list will say about this lobby's mods, and what that means for whoever joins. Read back from what the lobby is
+# going to say, so that nothing stands here that isn't there, or the other way round.
+func _draw_mods() -> void:
+	var says: Dictionary = _hub.told.marks(_hub._mods, _hub.loader)
+	if str(says) == _mods_shown:
+		return
+	_mods_shown = str(says)
+	for child in _mods.get_children():
+		_mods.remove_child(child)
+		child.queue_free()
+	_mods.add_child(_look.label("Mods the list will name", 17, _look.INK, 560))
+	var found: Dictionary = _hub.told.read(func(key): return says.get(key, ""))
+	var compare: Script = _hub.part("compare")
+	var needed: Array = found.mods.filter(compare.is_needed)
+	var free: Array = found.mods.filter(func(m): return not compare.is_needed(m))
+	if found.count == 0:
+		_mods.add_child(_look.paragraph("None, so anybody can play along with the game alone.", 2, 14, _look.SOFT))
+	if not needed.is_empty():
+		_mods.add_child(_look.paragraph("Others need %s too." % _names(needed), 2, 14, _look.SOFT))
+		_mods.add_child(_look.paragraph("Whoever doesn't have them can join all the same, but then these mods stay off for everybody.", 3, 14, _look.FAINT))
+	if not free.is_empty():
+		_mods.add_child(_look.paragraph("Others don't need %s." % _names(free), 2, 14, _look.SOFT))
+	if found.more > 0:
+		_mods.add_child(_look.paragraph(_hub.told.gaps(found), 2, 14, _look.SOFT))
+	_mods.add_child(_look.paragraph("Mods that you marked as only for you are never named.", 2, 14, _look.FAINT))
+
+
+func _names(mods: Array) -> String:
+	return _hub.told.line({"mods": mods, "count": mods.size()}, 4)
+
+
+# A friend's set-up from the clipboard. It is kept with this player's own, and chosen.
+func _paste() -> void:
+	var from := _settings()
+	var before: int = from.setups.all().size()
+	_hub.window.tell(from.add_from_text(DisplayServer.clipboard_get()))
+	if from.setups.all().size() > before:
+		_chosen = "own " + from.setups.all()[0].name
+		_read()
+		_rows[_chosen].grab_focus()
 
 
 func title() -> String:
@@ -112,7 +166,7 @@ func _read() -> void:
 	for one in from.setups.all():
 		_all.append({"id": "own " + one.name, "name": one.name, "says": one.says, "words": one.words, "group": "Your set-ups"})
 	for one in from.rules.picks():
-		_all.append({"id": one.id, "name": one.name, "says": _without(from.rules.words_for(one.words), one.name), "words": one.words, "group": "Defilade's modes"})
+		_all.append({"id": one.id, "name": one.name, "says": " · ".join([one.about, _without(from.rules.words_for(one.words), one.name)].filter(func(t): return t != "")), "words": one.words, "group": "Defilade's modes"})
 	for child in _list.get_children():
 		_list.remove_child(child)
 		child.queue_free()

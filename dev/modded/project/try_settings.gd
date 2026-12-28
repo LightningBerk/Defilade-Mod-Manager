@@ -40,6 +40,9 @@ func run(with) -> void:
 	await t.key(KEY_ENTER)
 	await t.wait(0.1)
 	t.ok("too few aren't taken, and it says so", "Conquest 347" in panel.summary() and "from 20" in t.words(), t.hub.window._news.text + "|" + str(panel.rules.change("tickets", "3")))
+	if panel.rules.row("rules").choices.any(func(c): return c.id == "supply"):
+		panel.rules.change("rules", "supply")
+		t.ok("supply lines keep the tickets", panel.rules.row("tickets").now == "347")
 	await t.press("Legacy")
 	await t.wait(0.1)
 	t.ok("Legacy has no tickets", panel.rules.row("tickets").is_empty() and t.me.link.lobby_data(t.me.lobby.lobby, "stickets") == "")
@@ -56,17 +59,25 @@ func run(with) -> void:
 
 func _save(panel) -> void:
 	var was: String = panel.summary()
-	var name_of := _field("Name")
+	var name_of := _field("Name, if you like")
 	name_of.grab_focus()
 	name_of.text = "Our evening"
 	await t.key(KEY_ENTER)
 	await t.wait(0.1)
 	t.ok("a set-up is saved", panel.setups.has("our evening"))
 	var sent: String = panel.setups.as_text("Our evening")
-	var paste := _field("From a friend: click here and press Ctrl+V")
-	paste.text_changed.emit("look at this: " + sent + " , good?")
+	DisplayServer.clipboard_set("look at this: " + sent + " , good?")
+	t.button("Paste a friend's set-up").grab_focus()      # it scrolls there
+	await t.wait(0.1)
+	await t.press("Paste a friend's set-up")
 	await t.wait(0.1)
 	t.ok("a friend's set-up is kept beside one of the same name", panel.setups.all().size() == 2 and panel.setups.all()[0].name == "Our evening 2" and panel.setups.all()[0].words == panel.setups.all()[1].words)
+	var drop: Button = t.button("Delete")
+	drop.grab_focus()
+	drop.pressed.emit()
+	var asked: bool = drop.text == "SURE?"
+	drop.release_focus()
+	t.ok("Delete asks first, and forgets it when the player goes elsewhere", asked and drop.text == "DELETE" and panel.setups.all().size() == 2)
 	t.ok("without changing the match", panel.summary() == was)
 	panel.setups.remove("Our evening 2")
 	for bad in ["dmm-match-1:", "dmm-match-1:AAAA", "dmm-match-1:AAA", sent.left(-9), "dmm-match-1:" + Marshalls.utf8_to_base64('{"n":7,"w":{"game":"defilade","state":"playing"}}'),
@@ -87,6 +98,24 @@ func _save(panel) -> void:
 	await t.click(t.button("Use"))
 	await t.wait(0.1)
 	t.ok("and comes back whole", panel.summary() == was, "%s, not %s" % [panel.summary(), was])
+	panel.rules.change("rules", "conquest:20")
+	await t.wait(0.1)
+	var mine: Dictionary = panel.rules.take()
+	var use: Button = t.button("Use")
+	use.grab_focus()
+	await t.wait(0.1)
+	await t.press("Use")
+	await t.wait(0.1)
+	var back: Button = t.button("Back to the match before")
+	t.ok("a set-up that took the match's place can be taken back", panel.summary() == was and back != null)
+	if back != null:
+		back.grab_focus()
+		await t.wait(0.1)
+		await t.press("Back to the match before")
+		await t.wait(0.1)
+		t.ok("and everything is as before", panel.rules.take() == mine and t.button("Back to the match before") == null, "%s, not %s" % [panel.rules.take(), mine])
+	panel._use("Our evening")
+	await t.wait(0.1)
 
 
 func _others(panel) -> void:
@@ -95,6 +124,19 @@ func _others(panel) -> void:
 	await t.until(func(): return bo.lobby.lobby != 0)
 	await t.wait(0.3)
 	t.ok("no bot is put on a seat that is taken", panel.set_bot(t.me.lobby.seat_of(bo.number), "made_a") != "")
+	panel.set_bot("e2" if t.me.lobby.seat_of(bo.number) != "e2" else "e1", "made_a")
+	await t.wait(0.2)
+	var seats := [t.me.lobby.seat_of(t.me.number), t.me.lobby.seat_of(bo.number)]
+	var bots: Array = panel.rules.bots().keys()
+	t.ok("sides can be swapped", await t.press("Swap sides"), t.words().left(400))
+	await t.wait(0.3)
+	var other := func(seat: String) -> String: return ("e" if seat[0] == "w" else "w") + seat[1]
+	t.ok("everybody sits opposite of where they were", [t.me.lobby.seat_of(t.me.number), t.me.lobby.seat_of(bo.number)] == seats.map(other), str(t.me.lobby.seats))
+	t.ok("the bots, too", panel.rules.bots().keys() == bots.map(other), "%s, before %s" % [panel.rules.bots(), bots])
+	t.ok("and the other player's game says the same", bo.lobby.seat_of(bo.number) == other.call(seats[1]), str(bo.lobby.seats))
+	await t.press("Swap sides")
+	await t.wait(0.3)
+	t.ok("and back", t.me.lobby.seat_of(t.me.number) == seats[0] and panel.rules.bots().keys() == bots)
 	bo.lobby.set_ready(true)
 	await t.wait(0.2)
 	t.ok("the match starts", t.me.lobby.start() == "", t.me.lobby.can_start())
@@ -107,6 +149,16 @@ func _others(panel) -> void:
 	t.open_window("create")
 	await t.wait(0.2)
 	t.ok("and is what the next lobby begins with", "As last time" in t.words() and "Our evening" in t.words(), t.words().left(500))
+	t.ok("the short and the long Conquest say what is different", "20 tickets a side" in t.words() and "1000 tickets a side" in t.words())
+	t.ok("it says which mods the list will name", "None, so anybody can play along" in t.words())
+	t.set_mods(preload("res://world.gd").mods([0, 1, 2]))
+	await t.wait(0.2)
+	t.ok("also when they change meanwhile", "stay off for everybody" in t.words() and "Others don't need" in t.words(), t.words().left(900))
+	DisplayServer.clipboard_set("nothing of the kind")
+	await t.press("Paste")
+	await t.wait(0.1)
+	t.ok("a clipboard without a set-up adds nothing and says so", panel.setups.all().size() == 1 and "no set-up in what you copied" in t.words(), t.words().left(900))
+	t.set_mods([])
 	t.hub.window.back()
 	# As a guest
 	bo.lobby.leave()
@@ -116,6 +168,12 @@ func _others(panel) -> void:
 	await t.press("Match")
 	await t.wait(0.1)
 	t.ok("a guest reads", "Marta chooses the match" in t.words() and t.button("Legacy") == null, t.words().left(700))
+	t.ok("and is offered to keep the match, not a list that is of no use here", "Keep this match" in t.words() and t.button("Use") == null and t.button("Paste a friend's set-up") == null)
+	t.button("Save this match").grab_focus()
+	await t.wait(0.1)
+	await t.press("Save this match")
+	await t.wait(0.1)
+	t.ok("without a name it gets one that says what it is", panel.setups.all().size() == 2 and panel.setups.all()[0].name.begins_with("Skirmish"), panel.setups.all()[0].name)
 	t.ok("and can't change anything", panel.rules.change("fog", "0") != "" and panel.set_bot("e2", "made_a") != "")
 
 
