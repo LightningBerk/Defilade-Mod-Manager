@@ -19,6 +19,7 @@ addEventListener("DOMContentLoaded", async () => {
     make("p", { textContent: "Nobody in a lobby is told that these run, and nobody votes on them. They run whatever others answer, so use this only for your own mods that run on your PC alone. The change counts at once, except in a match that has begun." }),
     list,
   );
+  keep.style.marginBottom = "12px";
   keep.ontoggle = async () => {
     if (!keep.open) return;
     try {
@@ -44,7 +45,7 @@ addEventListener("DOMContentLoaded", async () => {
   };
   before.before(
     make("h2", { textContent: "Modded lobbies (experimental)" }),
-    make("p", { textContent: "New, and so far only tried outside the game and alone, never with other players. Mods can behave oddly online or end a match early. If something goes wrong, turn this off again and tell us." }),
+    make("p", { textContent: "New, and so far only tried outside the game and hardly with other players. Mods can behave oddly online or end a match early. If something goes wrong, turn this off again and tell us." }),
     make("label", { className: "switch" }, box, make("span", {}, "Allow Multiplayer Mods", note, more)),
     ...((await invoke("can_keep_mods")) ? [keep] : []),
   );
