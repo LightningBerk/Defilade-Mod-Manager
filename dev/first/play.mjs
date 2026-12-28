@@ -694,10 +694,21 @@ const ways = {
 
   "Turns modded lobbies on": [{
     pack: "modded.pck",
-    settings: { multiplayer_mods: false },
+    settings: { multiplayer_mods: undefined }, // As the versions before it left the file.
     host: (pc) => mod(pc.mods, "snow", { page: 78 }),
     me: (pc) => mod(pc.mods, "snow", { page: 78 }),
-  }, async ({ manager, screen }) => {
+  }, async ({ manager, screen, me }) => {
+    await manager.run(`document.getElementById("options-button").click()`);
+    await manager.run(`document.getElementById("lobby-mods").scrollIntoView({ block: "center" })`);
+    await manager.picture(`${current}-options`);
+    const saved = () => JSON.parse(fs.readFileSync(join(me.place, "config/settings.json"), "utf8")).multiplayer_mods;
+    const flip = async () => (await manager.run(`document.getElementById("lobby-mods").click()`), wait(500));
+    check("the switch under Options is off", saved() === undefined && !await manager.run(`return document.getElementById("lobby-mods").checked`));
+    await flip();
+    check("goes on", saved() === true);
+    await flip();
+    check("and off", saved() === false);
+    await manager.keys("\uE00C");
     check("the window has a way to modded lobbies", await manager.press("Modded lobbies"), await manager.text());
     check("which says that they are experimental", /experimental/.test(await manager.text()), await manager.text());
     await manager.picture(`${current}-asks`);
