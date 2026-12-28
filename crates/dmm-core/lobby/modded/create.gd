@@ -179,7 +179,7 @@ func _choose_who(public: bool) -> void:
 	_public = public
 	# Everything else can be changed in the room. The game has nothing for this one.
 	_who_note.text = ("It stands in the list of Modded Multiplayer." if public \
-		else "It stands in no list. Friends can join you from Steam's friends list, and you can invite others.") + " This stays as long as the lobby is open."
+		else "Strangers don't find it. Your Steam friends see it in the list and can join, and so can friends of others in it. You can invite anybody.") + " This stays as long as the lobby is open."
 
 
 # What there is to begin with. The first is chosen: the last match, if there was one.

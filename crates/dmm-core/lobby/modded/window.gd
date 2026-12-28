@@ -204,6 +204,13 @@ func tell(text: String) -> void:
 	_tell_until = Time.get_ticks_msec() + int(TELL_FOR * 1000) if text != "" else 0
 
 
+## A note that is no longer true. Another one that has come since stays.
+func take_back(text: String) -> void:
+	if _news != null and _tell_until != 0 and _news.text.ends_with(_look.plain(text, 240)):
+		tell("")
+		redraw_foot()
+
+
 ## The lobby or the list changed. The page hears of it once in the next frame.
 func refresh() -> void:
 	_refresh = true

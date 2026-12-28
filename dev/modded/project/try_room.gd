@@ -78,6 +78,13 @@ func _as_host() -> void:
 	t.ok("the room says so", await t.until(func(): return "%s left." % cy.link.my_name in _chat()))
 	# A password, set and taken away in the room.
 	await t.press("Set a password")
+	t.ok("the field stands where its button was", _room()._name_edit.has_focus() and t.button("Set a password") == null and t.button("Cancel") != null)
+	await t.type("no")
+	await t.key(KEY_ESCAPE)
+	await t.wait(0.1)
+	var on = t.get_viewport().gui_get_focus_owner()
+	t.ok("one Esc closes it, on the button it began with", not _room()._name_edit.is_visible_in_tree() and on != null and t.text_of(on) == "SET A PASSWORD" and not t.hub.line.locked(), str(on))
+	await t.press("Set a password")
 	await t.type("open sesame")
 	await t.key(KEY_ENTER)
 	t.ok("the host sets a password", await t.until(func(): return t.hub.line.locked() and t.button("Remove password") != null) and "with a password" in _room()._about.text, _room()._about.text)

@@ -26,6 +26,7 @@ var _groups := {}                    # part -> column
 var _rest: Label                     # heading of what is folded
 var _lines := {}                     # key -> what was built for this row
 var _order := []
+var _lost_note := ""                 # who has no seat, as it was told, until everybody sits
 var _open := ""                      # the row that shows its choices, of those that hide them
 var _saved: VBoxContainer
 var _saved_was := []
@@ -132,7 +133,22 @@ func _keep() -> void:
 
 # --- Drawing -------------------------------------------------------------------------------------
 
+## Closes the row whose choices are open. Whether there was one.
+func fold_up() -> bool:
+	if _open == "":
+		return false
+	var line: Dictionary = _lines.get(_open, {})
+	_open = ""
+	refresh()
+	if line.has("fold") and is_instance_valid(line.fold) and line.fold.is_visible_in_tree():
+		line.fold.grab_focus()
+	return true
+
+
 func refresh() -> void:
+	if _lost_note != "" and _hub.line.people().all(func(p): return p.seat != ""):
+		_hub.window.take_back(_lost_note)
+		_lost_note = ""
 	if not is_visible_in_tree():
 		return
 	var why: String = rules.why_not()
@@ -322,6 +338,8 @@ func _change(key: String, to: String) -> void:
 		return
 	var sat := _seated()
 	var why: String = rules.change(key, to)
+	if why == "" and key == "game":
+		_open = ""
 	if why == "":
 		_before = {}
 		why = _lost_seat(sat)
@@ -341,7 +359,8 @@ func _lost_seat(sat: Array) -> String:
 	var gone := sat.filter(func(p): return here.has(p.id) and not now.has(p.id)).map(func(p): return _look.plain(p.name, 28))
 	if gone.is_empty():
 		return ""
-	return "%s has no seat any more." % gone[0] if gone.size() == 1 else "%s have no seat any more." % " and ".join(PackedStringArray(gone.slice(0, 2)) if gone.size() == 2 else PackedStringArray([gone[0], "%d more" % (gone.size() - 1)]))
+	_lost_note = "%s has no seat any more." % gone[0] if gone.size() == 1 else "%s have no seat any more." % " and ".join(PackedStringArray(gone.slice(0, 2)) if gone.size() == 2 else PackedStringArray([gone[0], "%d more" % (gone.size() - 1)]))
+	return _lost_note
 
 
 # What had the focus in a row, so that the row built in its place can have it again.
