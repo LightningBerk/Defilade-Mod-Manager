@@ -25,6 +25,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Tells you when a newer version of the manager is out, installs it when you press **Update**, and shows what changed in each version.
 - Lists your scenarios for The Scenario Box, turns on what one needs and starts the game with it chosen, and shows the open lobbies the game saw last.
+- Adds a menu to the game for finding and hosting lobbies with mods, if you turn it on. This is [experimental](#modded-lobbies-experimental).
 - Has a developer mode for people who make mods, with a live log, a check for mistakes in scripts, and a search through what mods can use in the game.
 - Has a button beside **Play** that opens the invite to our Discord in your browser.
 
