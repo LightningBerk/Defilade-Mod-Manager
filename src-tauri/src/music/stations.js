@@ -58,6 +58,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function asked(what, more = {}) {
     wish = { what, station: "", ...more, end: Date.now() + ASKED_MS };
     setTimeout(() => radio.draw(), ASKED_MS + 50);
+    radio.draw(); // Whoever presses again right away means the opposite, so the button has to say it by then.
     return tell({ do: "ask", what, song: "", station: "", ...more });
   }
   const isPaused = (playing) => waitsFor("pause") || (playing.paused && !waitsFor("resume"));
@@ -923,7 +924,7 @@ document.addEventListener("DOMContentLoaded", () => {
       : playing.other ? `${at(playing.dial)}, ${playing.other}, only in the game`
       : station ? `${at(station.dial)}, ${station.name}` : `${at(playing.dial)}, between two stations`;
     const paused = isPaused(playing);
-    const toggle = press("pause", "radio-play", () => asked(paused ? "resume" : "pause"), icon(paused ? "play" : "music-pause"));
+    const toggle = press("pause", "radio-play", () => asked(isPaused(known().playing ?? playing) ? "resume" : "pause"), icon(paused ? "play" : "music-pause"));
     toggle.setAttribute("aria-label", paused ? "Go on in the game" : "Pause in the game");
     toggle.title = toggle.getAttribute("aria-label");
     const next = small("next", "music-next", "Next song in the game", () => asked("next"));

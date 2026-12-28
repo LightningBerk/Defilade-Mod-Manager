@@ -419,6 +419,14 @@ const tries = {
     await settle();
     assert.equal(await page.locator('.radio-chip:has-text("Metal")').count(), 0);
   },
+  "pause pressed twice at once": async () => {
+    await open("radiostation");
+    // The first drawing after the press is still to come, so both go to the same button.
+    await page.evaluate(() => { const b = document.querySelector('[data-focus="radio pause"]'); b.click(); b.click(); });
+    await page.waitForTimeout(400);
+    assert.equal((await data()).plays.paused, false);
+    assert.equal(await page.locator('[data-focus="radio pause"]').getAttribute("aria-label"), "Pause in the game");
+  },
   "2,000 songs stay quick": async () => {
     await open("radiomany");
     await click(on("Winter"));
