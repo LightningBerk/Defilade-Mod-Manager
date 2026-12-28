@@ -34,6 +34,19 @@ func run(main: Node) -> void:
 	t.ok("friends can be searched for", _titles().has("Just us") and _titles().size() == 2, str(_titles()))
 	page._show_all()
 
+	# Written as people write.
+	for pair in [["40k", "Come in"], ["40000", "Come in"], ["warhamer", "Come in"], ["wrahammer", "Come in"], ["tamks", "Tanks at dawn"], ["pasword", "Behind a password"]]:
+		page._on_typed(pair[0])
+		t.ok("\"%s\" finds it" % pair[0], pair[1] in _titles(), str(_titles()))
+	t.ok("and the list says that it guessed", "Similar" in page._count.text, page._count.text)
+	page._on_typed("tanks")
+	t.ok("what is found needs no guess", _titles() == ["Tanks at dawn"] and not "Similar" in page._count.text, page._count.text)
+	page._field.text = "qqqqq"
+	page._on_typed("qqqqq")
+	t.ok("nothing like it: the way to the list of mods", _titles().is_empty() and "Looking for a mod" in t.words(), str(_titles()))
+	await t.shot("finding-nothing")
+	t.ok("one press brings the list back", await t.press("Show all") and _titles().size() == 4)
+
 	# By a mod.
 	await t.press("Mod:")
 	await t.wait(0.2)
