@@ -14,6 +14,8 @@ const NAME_MOST := 28
 const TITLE_MOST := 40
 const SAY_MOST := 120                # the game cuts there
 const KEPT := 100                    # lines in the chat box
+const CHAT_LINES := 90.0             # high at least, and what it can go down to
+const CHAT_LEAST := 40.0
 const SURE := 3.0                    # seconds in which the second press on Remove counts
 const SETTLE := 1.2                  # changes of the host are told together once they pause for so long
 const LONGEST := 5.0                 # and at the latest after this
@@ -312,7 +314,7 @@ func _build_chat(into: Control) -> void:
 	_chat_card = card.pane
 	into.add_child(card.pane)
 	_chat_scroll = _look.scroll()
-	_chat_scroll.custom_minimum_size.y = 90
+	_chat_scroll.custom_minimum_size.y = CHAT_LINES
 	card.body.add_child(_chat_scroll)
 	_chat = _look.column(3)
 	_chat.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -327,9 +329,13 @@ func _build_chat(into: Control) -> void:
 
 ## The seats take the room they need, but never so much that the chat has none.
 func _fit() -> void:
-	var rest := _chat_card.get_combined_minimum_size().y + 10.0 + (_tools.get_combined_minimum_size().y + 10.0 if _tools.visible else 0.0) \
+	var rest := _chat_card.get_combined_minimum_size().y - _chat_scroll.custom_minimum_size.y + 10.0 \
+		+ (_tools.get_combined_minimum_size().y + 10.0 if _tools.visible else 0.0) \
 		+ (_typing.get_combined_minimum_size().y + 10.0 if _typing.visible else 0.0)
-	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y + 2 * EDGE, maxf(_left.size.y - rest, 100.0))
+	var wanted := _list.get_combined_minimum_size().y + 2 * EDGE
+	# Many seats in a small window: the chat gives up lines before a seat has to be scrolled to
+	_chat_scroll.custom_minimum_size.y = clampf(_left.size.y - rest - wanted, CHAT_LEAST, CHAT_LINES)
+	_people.custom_minimum_size.y = minf(wanted, maxf(_left.size.y - rest - _chat_scroll.custom_minimum_size.y, 100.0))
 
 
 func _show_tab(name: String) -> void:

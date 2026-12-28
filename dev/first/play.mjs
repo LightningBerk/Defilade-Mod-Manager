@@ -145,7 +145,7 @@ class Screen {
 
 // ---- An evening: a host who waits in a lobby, and somebody who has never seen any of it ----
 
-async function evening(name, { host: hosts, me: mine, settings = {}, pack = "game.pck" }, way) {
+async function evening(name, { host: hosts, me: mine, settings = {}, pack = "game.pck", role = "host", newer = "" }, way) {
   console.log(name);
   current = name.replace(/\W+/g, "-");
   const place = join(env.DMM_TRY, name.replace(/\W+/g, "-"));
@@ -160,14 +160,19 @@ async function evening(name, { host: hosts, me: mine, settings = {}, pack = "gam
   fs.writeFileSync(join(host.game, "libsentry.windows.release.x86_64.dll"), LOADER);
   hosts(host);
   mine(me);
-  fs.writeFileSync(join(place, "me/config/settings.json"), JSON.stringify({ game_dir: me.game, check_updates: false, multiplayer_mods: true, ...settings }));
+  fs.writeFileSync(join(place, "me/config/settings.json"), JSON.stringify({ game_dir: me.game, check_updates: true, multiplayer_mods: true, ...settings }));
   spawnSync(env.DMM_PUT, [host.game], { stdio: "inherit" });
   const vars = { DMM_STEAM: steam, DMM_PORT: String(port + 20000), TMPDIR: temp };
-  const hosting = spawn(join(host.game, "hostgame"), pack === "game.pck" ? ["--headless"] : ["--rendering-driver", "opengl3", "--audio-driver", "Dummy"], { env: { ...env, ...vars, DMM_ROLE: "host", XDG_DATA_HOME: host.roaming }, stdio: ["ignore", fs.openSync(join(place, "host.log"), "w"), "inherit"] });
+  const hosting = spawn(join(host.game, "hostgame"), pack === "game.pck" ? ["--headless"] : ["--rendering-driver", "opengl3", "--audio-driver", "Dummy"], { env: { ...env, ...vars, DMM_ROLE: role, XDG_DATA_HOME: host.roaming }, stdio: ["ignore", fs.openSync(join(place, "host.log"), "w"), "inherit"] });
   const manager = new Window();
   const screen = new Screen(steam);
   const home = join(place, "me");
-  const open = () => manager.open(home, bin, { ...vars, DMM_CONFIG_DIR: join(home, "config"), DMM_ROAMING: me.roaming, DMM_GAME: me.game });
+  // Which manager is the newest one, as the check hears it: "" for this one, a version, or "x" for no answer.
+  const out = (version) => fs.writeFileSync(join(place, "newest.txt"), version);
+  out(newer);
+  // Every other check fails at once, because nothing listens there.
+  const offline = Object.fromEntries(["https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"].map((k) => [k, "http://127.0.0.1:9"]));
+  const open = () => manager.open(home, bin, { ...vars, ...offline, no_proxy: "127.0.0.1", NO_PROXY: "127.0.0.1", DMM_TEST_NEWER: `@${join(place, "newest.txt")}`, DMM_CONFIG_DIR: join(home, "config"), DMM_ROAMING: me.roaming, DMM_GAME: me.game });
   let turn = 0;
   const tell = (what) => fs.writeFileSync(join(steam, "host.txt"), `${++turn} ${what}`);
   // As a browser saves it, with the name that Nexus Mods gives.
@@ -181,10 +186,13 @@ async function evening(name, { host: hosts, me: mine, settings = {}, pack = "gam
   const opened = () => (fs.existsSync(join(steam, "opened.txt")) ? fs.readFileSync(join(steam, "opened.txt"), "utf8").trim().split("\n") : []);
   try {
     await open();
+    // Both are added to the page by the program (src-tauri/src/lobby), so only the real window shows whether they are there.
+    const added = () => manager.run(`return ["lobby-mods", "modded-lobbies", "lobby-back"].filter((id) => !document.getElementById(id)).join()`);
+    check("the switch and the way to the lobbies are in the window", await until(async () => await added() === "", 5), `missing: ${await added()}`);
     // As the green button in Steam does.
     const fromSteam = () => spawn(join(bin, "xdg-open"), ["steam://rungameid/5246700"], { env: { ...env, ...vars, DMM_ROAMING: me.roaming, DMM_GAME: me.game }, stdio: "ignore" });
     const hostRuns = () => { try { return fs.readFileSync(join(steam, "host-runs.txt"), "utf8"); } catch { return ""; } };
-    await way({ fromSteam, hostRuns, manager, screen, tell, download, opened, me, host, open });
+    await way({ out, fromSteam, hostRuns, manager, screen, tell, download, opened, me, host, open });
   } catch (e) {
     check("goes through", false, e.stack);
   } finally {
@@ -682,6 +690,84 @@ const ways = {
     const more = await follow(all);
     check("one press is enough then, and one for Ready", more >= 1 && more <= 3, `${more} presses`);
     check("and everybody has agreed", await until(() => all.hostRuns() === "yes 2", 10), all.hostRuns());
+  }],
+
+  "Turns modded lobbies on": [{
+    pack: "modded.pck",
+    settings: { multiplayer_mods: undefined }, // As the versions before it left the file.
+    host: (pc) => mod(pc.mods, "snow", { page: 78 }),
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async ({ manager, screen, me }) => {
+    await manager.run(`document.getElementById("options-button").click()`);
+    await manager.run(`document.getElementById("lobby-mods").scrollIntoView({ block: "center" })`);
+    await manager.picture(`${current}-options`);
+    const saved = () => JSON.parse(fs.readFileSync(join(me.place, "config/settings.json"), "utf8")).multiplayer_mods;
+    const flip = async () => (await manager.run(`document.getElementById("lobby-mods").click()`), wait(500));
+    check("the switch under Options is off", saved() === undefined && !await manager.run(`return document.getElementById("lobby-mods").checked`));
+    await flip();
+    check("goes on", saved() === true);
+    await flip();
+    check("and off", saved() === false);
+    await manager.keys("\uE00C");
+    check("the window has a way to modded lobbies", await manager.press("Modded lobbies"), await manager.text());
+    check("which says that they are experimental", /experimental/.test(await manager.text()), await manager.text());
+    await manager.picture(`${current}-asks`);
+    check("and turns them on", await manager.press("Turn it on"), await manager.text());
+    check("then says where they are", await until(async () => (await manager.text()).includes("choose Modded Multiplayer in Defilade's main menu"), 10), await manager.text());
+    check("and starts the game", await manager.press("Play"));
+    check("where the list opens", await screen.press("MODDED MULTIPLAYER", 60) && await screen.shows("Snow night", 20), await screen.seen());
+    check("the switch under Options is on", await manager.run(`return document.getElementById("lobby-mods").checked`));
+  }],
+
+  "An update of the manager is out": [{
+    pack: "modded.pck",
+    newer: "0.9.0",
+    host: (pc) => mod(pc.mods, "snow", { page: 78 }),
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async ({ manager, screen, out }) => {
+    check("Play", await manager.press("Play"));
+    if (!await screen.press("MODDED MULTIPLAYER", 60)) throw new Error("The game didn't open, or has no button of ours");
+    check("the page says what to do", await screen.shows("Update the mod manager first") && await screen.shows("Version 0.9.0 is out", 2), await screen.seen());
+    await wait(500);
+    await screen.picture(`${current}-page`);
+    check("and no list opens", !(await screen.seen()).includes("Snow night"), await screen.seen());
+    check("Close leads back to the menu", await screen.press("Close") && await until(async () => !(await screen.seen()).includes("Update the mod manager first"), 3), await screen.seen());
+    check("where the button says it again", await screen.press("MODDED MULTIPLAYER") && await screen.shows("Update the mod manager first", 3), await screen.seen());
+    check("the manager's window has the button for it", await until(async () => (await manager.text()).includes("Version 0.9.0 of this manager is out"), 5), await manager.run("return JSON.stringify([manager, typeof drawIssues, document.scripts.length])") + await manager.text());
+    out("");
+    // The manager looks at most every 5 seconds, however often somebody presses.
+    await wait(5500);
+    check("once it's the newest, the list opens by itself", await screen.press("Try again") && await screen.shows("Snow night", 20), await screen.seen());
+  }],
+
+  "An update comes out while the room is open": [{
+    pack: "modded.pck",
+    role: "friend",
+    host: (pc) => mod(pc.mods, "snow", { page: 78 }),
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async ({ manager, screen, out, me }) => {
+    const page = "Update the mod manager first";
+    const start = async (seconds, good) => until(async () => /^\[Start\]( \(main\))?$/mi.test(await screen.seen()) === good, seconds);
+    // As if the 20 minutes until the next check were over.
+    const look = () => fs.writeFileSync(join(me.mods, "dmm_lobby/again.json"), "{}");
+    check("Play", await manager.press("Play"));
+    if (!await screen.press("MODDED MULTIPLAYER", 60)) throw new Error("The game didn't open, or has no button of ours");
+    check("opens a lobby", await screen.press("Host a lobby") && await screen.press("Create"), await screen.seen());
+    if (await screen.shows("May these mods be on in this lobby's matches?", 20)) await screen.press("AGREE");
+    check("START is there once the friend is ready", await start(20, true), await screen.seen());
+    out("0.9.0");
+    look();
+    check("the page comes by itself", await screen.shows(page, 15), await screen.seen());
+    await screen.picture(`${current}-page`);
+    check("Close leads back to the room", await screen.press("Close") && await until(async () => !(await screen.seen()).includes(page), 3), await screen.seen());
+    check("START waits, and the room says why", await start(3, false) && await screen.shows("Update it first", 3), await screen.seen());
+    await screen.picture(`${current}-room`);
+    await wait(5000);
+    check("the page comes only once", !(await screen.seen()).includes(page), await screen.seen());
+    check("nobody is thrown out", (await screen.seen()).includes("Ana"), await screen.seen());
+    out("");
+    look();
+    check("and START is back once it's the newest again", await start(20, true), await screen.seen());
   }],
 
   "Closes the manager while a mod waits": [{

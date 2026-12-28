@@ -122,6 +122,7 @@ impl Watch {
                 "version": newer.version.to_string(),
                 "site": newer.site,
                 "button": newer.can_install,
+                "steps": answer.as_ref().is_ok_and(|a| a.by_hand.is_some()),
             }));
             self.good = None;
         } else if !self.failed
