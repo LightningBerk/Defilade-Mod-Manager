@@ -63,6 +63,9 @@ pub struct Playing {
     pub paused: bool,
     pub at: f64,
     pub length: f64,
+    /// The name of a station that isn't one of ours: another mod or a mission brought it, and it
+    /// stands on the dial only in the game.
+    pub other: String,
     /// The mission that steers the radio.
     pub mission: String,
     /// Files that it couldn't play, and why.
@@ -257,6 +260,13 @@ impl Store {
             paused,
             at: if length > 0.0 { at.min(length) } else { at },
             length,
+            other: if id("tuned").is_none() && !text(&state, "tuned", 200).is_empty() {
+                Some(text(&state, "name", 60))
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| "Another mod's station".into())
+            } else {
+                String::new()
+            },
             mission: text(&state, "mission", 80),
             problems: problems
                 .filter_map(Value::as_object)
