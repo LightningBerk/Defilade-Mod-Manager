@@ -95,9 +95,10 @@ func refresh() -> void:
 # going to say, so that nothing stands here that isn't there, or the other way round.
 func _draw_mods() -> void:
 	var says: Dictionary = _hub.told.marks(_hub._mods, _hub.loader)
-	if str(says) == _mods_shown:
+	var keeps: bool = _hub.mine().values().any(func(m): return m.private)
+	if str([says, keeps]) == _mods_shown:
 		return
-	_mods_shown = str(says)
+	_mods_shown = str([says, keeps])
 	for child in _mods.get_children():
 		_mods.remove_child(child)
 		child.queue_free()
@@ -115,7 +116,8 @@ func _draw_mods() -> void:
 		_mods.add_child(_look.paragraph("Others don't need %s." % _names(free), 2, 14, _look.SOFT))
 	if found.more > 0:
 		_mods.add_child(_look.paragraph(_hub.told.gaps(found), 2, 14, _look.SOFT))
-	_mods.add_child(_look.paragraph("Mods that you marked as only for you are never named.", 2, 14, _look.FAINT))
+	if keeps:
+		_mods.add_child(_look.paragraph("Mods that you marked as only for you are never named.", 2, 14, _look.FAINT))
 
 
 func _names(mods: Array) -> String:

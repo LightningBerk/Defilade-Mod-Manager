@@ -52,7 +52,7 @@ const MORE := {
 
 const LEAST_TICKETS := 20
 const MOST_TICKETS := 9999
-const TICKETS := [0, 20, 50, 100, 200, 400, 600, 800, 1000, 2000]
+const TICKETS := [0, 20, 100, 200, 400, 1000]   # one line of buttons. Any other number can be typed beside them
 const SHORT_WAYS := [20, 1000]        # Conquest with these is one press away
 const LEAST_CAP := 10
 const MOST_CAP := 200                # the game takes no more from a lobby
@@ -305,16 +305,16 @@ func _row_tickets(lb, out: Array) -> void:
 	for n in TICKETS:
 		choices.append(_choice(n, "Usual" if n == 0 else str(n)))
 	var row := _row("tickets", "game", "Tickets", now, "Usual" if now <= 0 else str(now), choices)
-	row.number = [LEAST_TICKETS, MOST_TICKETS, "a side"]
+	row.number = [LEAST_TICKETS, MOST_TICKETS, ""]
 	if now <= 0:
 		row.note = "150 a side, unless an update of Defilade changes it." if not _rts().infantry(lb) \
 			else "More on a larger map: Defilade decides."
 	elif now < 100:
-		row.note = "A short match: every man lost costs one of these %d." % now
+		row.note = "A short match: every man lost costs his side one of these %d." % now
 	elif now >= 1000:
 		row.note = "A long match. Losing flags empties any number in the same time, so what grows is how many men each side can lose."
 	else:
-		row.note = "Every man lost costs one, a lost base 25. Flags drain the rest."
+		row.note = "For each side. Every man lost costs one, a lost base 25. Flags drain the rest."
 	out.append(row)
 
 
@@ -331,7 +331,7 @@ func _row_teams(lb, out: Array, push: bool) -> void:
 			off = "Breakthrough has only two sides."
 		choices.append(_choice(_seats().to_text(lay), _teams(lay), off))
 	choices.sort_custom(func(a, b): return _size_of(a.id) < _size_of(b.id))
-	var row := _row("teams", "sides", "Teams", _seats().to_text(now), _teams(now), choices)
+	var row := _row("teams", "game", "Teams", _seats().to_text(now), _teams(now), choices)
 	if now.x > 3:
 		row.note = "%d players, everybody for themselves." % now.x
 	elif now.x == 3:
@@ -408,7 +408,7 @@ func _rows_front(lb, out: Array) -> void:
 			[_choice(0, "Frontlines"), _choice(1, "Conquest")], "The towns are flags, and tickets decide." if cq else ""))
 	if _with("frontlines teams") and lb.front_three_on:
 		var n := int(lb.front_seats())
-		out.append(_row("seats", "sides", "Defenders" if defend else "Teams", n, str(n) if defend else "%dv%d" % [n, n],
+		out.append(_row("seats", "game", "Defenders" if defend else "Teams", n, str(n) if defend else "%dv%d" % [n, n],
 			[_choice(2, "2" if defend else "2v2"), _choice(3, "3" if defend else "3v3")]))
 	if defend:
 		_rows_waves(lb, out)
