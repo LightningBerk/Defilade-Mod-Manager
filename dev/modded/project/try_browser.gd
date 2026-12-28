@@ -284,7 +284,7 @@ func _middle(c: Control) -> Vector2:
 
 
 func _titles() -> Array:
-	return page._list.get_children().map(func(l): return l.get_node("Cells/title/Upper").text)
+	return page._list.get_children().map(func(l): return l.get_node("Cells/title/First/Upper").text)
 
 
 func _again() -> void:

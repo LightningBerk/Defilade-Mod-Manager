@@ -29,6 +29,7 @@ const CUT_OFF := "Steam isn't connected. Check your internet connection, or go o
 const FRIENDS := ["getFriendCount", "getFriendByIndex", "getFriendGamePlayed", "requestLobbyData"]
 const REAL_FRIENDS := 4              # Steam's flag for them, without people who were only asked
 const MOST_FRIENDS := 1000
+const ASK_AGAIN := 60000            # milliseconds until a friend's lobby is asked for its texts once more
 const BUDGET_US := 2000              # reading takes at most so long in a frame
 const FIRST_US := 8000               # and so long while there is no list to look at yet
 
@@ -45,6 +46,7 @@ var _to_read: Array = []
 var _first := true
 var _rows: Array = []
 var _friends := {}                   # lobby -> names of friends in it
+var _asked := {}                     # lobby of a friend -> when its texts were asked for, in milliseconds
 var _number := 0                     # of the search, so that an answer to an older one is thrown away
 var _mine := {}
 var _gone = null                     # what an update of the game took away, looked up at the first search
@@ -80,7 +82,8 @@ func is_cut_off() -> bool:
 
 
 ## Asks once. Without effect while an earlier search is under way. `mine` are our own mods, as compare.gd takes them.
-func look(mine: Dictionary) -> void:
+## `anew`: the player pressed Refresh, so friends' lobbies are asked for their texts, too, however fresh these are.
+func look(mine: Dictionary, anew := false) -> void:
 	if searching:
 		return
 	var link = _link()
@@ -103,6 +106,8 @@ func look(mine: Dictionary) -> void:
 	_number += 1
 	_prepare(link)
 	is_cut = false
+	if anew:
+		_asked = {}
 	_friends = _find_friends(link)
 	_ask(link, [], [])
 
@@ -199,6 +204,7 @@ func _row(link, id: int) -> Dictionary:
 	seen.friends = _friends.get(id, [])
 	var mods := _mods(id, get)
 	seen.found = mods
+	seen.note = _told.gone(mods) if mods.get("ok", false) and _told.has_method("gone") else ""
 	if mods.get("ok", false):
 		# Entries that make no sense are left out there. They count as mods that aren't named, or a lobby would seem to need less than it does.
 		seen.merge({"mods": mods.mods, "more": maxi(mods.get("more", 0), mods.get("count", 0) - mods.mods.size()), "count": mods.get("count", 0), "loader": mods.get("loader", "")})
@@ -217,7 +223,7 @@ func text_of(id: int) -> Callable:
 func _mods(id: int, get: Callable) -> Dictionary:
 	if _told == null:
 		return {}
-	var raw: String = get.call("mm_mods") + "|" + get.call("mm_n") + "|" + get.call("mm_se") + "|" + get.call("mm")
+	var raw: String = get.call("mm_mods") + "|" + get.call("mm_n") + "|" + get.call("mm_se") + "|" + get.call("mm") + "|" + get.call("mm_by") + "|" + get.call("seats")
 	var before: Array = _known.get(id, ["", {}])
 	if before[0] == raw:
 		return before[1]
@@ -251,6 +257,7 @@ func _find_friends(link) -> Dictionary:
 	var steam = link.get("api")
 	if not is_instance_valid(steam) or not FRIENDS.all(func(n): return steam.has_method(n)):
 		return out
+	var now := Time.get_ticks_msec()
 	var here: int = int(link.app_id()) if link.has_method("app_id") else 0
 	for at in mini(int(steam.getFriendCount(REAL_FRIENDS)), MOST_FRIENDS):
 		var who := int(steam.getFriendByIndex(at, REAL_FRIENDS))
@@ -260,8 +267,13 @@ func _find_friends(link) -> Dictionary:
 			continue
 		if not out.has(plays.lobby):
 			out[plays.lobby] = []
-			steam.requestLobbyData(plays.lobby)
+			if not _asked.has(plays.lobby) or now - _asked[plays.lobby] >= ASK_AGAIN:
+				_asked[plays.lobby] = now
+				steam.requestLobbyData(plays.lobby)
 		out[plays.lobby].append(str(steam.getFriendPersonaName(who)))
+	for id in _asked.keys():
+		if not out.has(id):
+			_asked.erase(id)
 	return out
 
 

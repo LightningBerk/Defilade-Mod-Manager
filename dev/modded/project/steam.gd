@@ -51,6 +51,7 @@ var folder := ""
 var me := 0
 var friends := []                            # numbers of players who are this one's friends
 var invites := []                            # lobbies for which the window with friends was opened
+var asked_for := []                          # lobbies whose texts were asked for on their own
 var asked := 0                               # searches, to see whether somebody asks too often
 
 var _name := ""
@@ -309,6 +310,7 @@ func sendLobbyChatMsg(id: int, text: String) -> bool:
 
 
 func requestLobbyData(id: int) -> bool:
+	asked_for.append(id)
 	_later(_fault("delay_ms", 60), func() -> void:
 		var now := state_of(id)
 		if not now.is_empty() and not _in.has(id):

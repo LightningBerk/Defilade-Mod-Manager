@@ -114,7 +114,7 @@ func foot() -> Array:
 		out.append({"text": "Get them first" if _sent == "" else "Send the new list" if _has_changed() else "Send the list again", "press": _hand_over, "main": _sent == "" or _has_changed(), "off": ""})
 	if _hub.line.joining() != 0:
 		return [{"text": "Joining ...", "press": _join, "main": true, "off": "On the way into the lobby. Back stops it."}]
-	out.append({"text": "Join" if short == 0 else "Join anyway", "press": _join, "main": short == 0 or not (_can_hand_over() or _is_taken), "off": ""})
+	out.append({"text": "Join" if short == 0 else "Join anyway", "press": _join, "main": short == 0 or not (_can_hand_over() or _is_taken), "off": _barred()})
 	return out
 
 
@@ -239,6 +239,31 @@ func _is_older(mine: String, theirs: Variant) -> bool:
 
 # What happens if they join as things are now. The two kinds of mods come to different ends.
 func _what_it_means() -> String:
+	var now := _state_of_lobby()
+	# The choice that the buttons at the foot give, before what comes of it.
+	if now == "" and not _is_gone and _sent == "" and _short() > 0 and _can_hand_over():
+		now = "Get the mods first, or join without them."
+	return now + " " + _about_mods() if now != "" and not _is_gone else _about_mods()
+
+
+# What has happened to the lobby itself. Getting mods takes a while, and it goes on meanwhile.
+func _state_of_lobby() -> String:
+	var barred := _barred()
+	if barred != "":
+		return barred
+	if _lobby.get("state", "open") in ["starting", "ready", "playing"]:
+		return "The battle has begun. You can still go into the lobby."
+	if int(_lobby.get("places", 0)) > 0 and int(_lobby.get("people", 0)) >= int(_lobby.places):
+		return "All places are taken at the moment. You can still try."
+	return ""
+
+
+# Why nobody gets in, by the same rules as in the list.
+func _barred() -> String:
+	return _hub.part("browser_rules").barred({"removed": _lobby.get("removed") == true, "same_game": _lobby.get("same_game") != false})
+
+
+func _about_mods() -> String:
 	if _is_gone:
 		return "The list no longer has this lobby. It may be full, playing or closed. You can still try."
 	if _fit.state == "unknown" and _lobby.get("newer") == true:
@@ -246,6 +271,8 @@ func _what_it_means() -> String:
 	if _fit.state == "unknown":
 		return "What this lobby says about its mods can't be read, so nobody knows whether you have them. You can join all the same, and see inside."
 	var out := PackedStringArray()
+	if str(_lobby.get("note", "")) != "":
+		out.append(_lobby.note)
 	var lacking: Array = _fit.missing + _fit.other + _fit.off
 	var waiting := lacking.filter(func(m): return m.asks == 1)
 	# 2: nobody can tell from its files whether it holds back.
@@ -254,15 +281,17 @@ func _what_it_means() -> String:
 	if not waiting.is_empty():
 		out.append("%s only %s once every player has the same files. If you join without, %s off for everyone." % [_some(waiting), "runs" if waiting.size() == 1 else "run", "it stays" if waiting.size() == 1 else "they stay"])
 	if not anyway.is_empty():
-		out.append("%s %s for the others whatever you have. Without the same files the match can turn out differently for you, or you may drop out of it." % [_some(anyway), runs])
+		# Whoever has another version isn't without it.
+		var without := "the same files" if anyway.any(func(m): return m in _fit.other) else "it" if anyway.size() == 1 else "them"
+		out.append("%s %s for the others all the same. Without %s, the match can go differently for you, or drop you." % [_some(anyway), runs, without])
 	if not _fit.extra.is_empty():
 		out.append("%s %s only on your PC and %s online too. To be sure that the match is the same for all, turn %s off with %s first." % [_some(_fit.extra), "is" if _fit.extra.size() == 1 else "are", "runs" if _fit.extra.size() == 1 else "run", "it" if _fit.extra.size() == 1 else "them", _menu_key()])
 	if _fit.more > 0:
 		out.append("The lobby has %d more %s on that it doesn't name." % [_fit.more, "mod" if _fit.more == 1 else "mods"])
-	if out.is_empty():
-		out.append("You have everything that this lobby needs." if _was_short or not _fit.have.is_empty() else "Nothing to get for this lobby.")
+	if _short() == 0 and _fit.extra.is_empty() and _fit.more == 0:
+		out.append("You have everything that this lobby needs." if _was_short or not _fit.have.is_empty() else "You need nothing for this lobby.")
 		if _fit.have.any(func(m): return m.asks in [1, 2]):
-			out.append("Inside, everyone is asked whether these mods may be on.")
+			out.append("Inside, everyone is asked about the mods.")
 	if _fit.rows.any(func(r): return r.state in ["missing", "other", "off", "same"]) and _is_older(_hub.loader, _lobby.get("loader", "")):
 		out.append("Your DefiladeSE is version %s, and the host has %s. Some mods may do less in your game then. Defilade Mod Management shows where to get the new one." % [_hub.loader, _lobby.loader])
 	return " ".join(out)
