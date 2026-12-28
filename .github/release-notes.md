@@ -29,8 +29,6 @@ If you use the `.zip` version from Nexus Mods on Windows, delete that program af
 
 Both experimental parts are off until you turn on **Allow Multiplayer Mods** under **Options**. **The new menu has only been tried by one person alone, never with other players**, so expect faults and [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) about them. With the switch on, everybody in a lobby with you can see which mods you have on. Modded lobbies need the newest manager on every PC, so they pause while an update is out. Defilade's own multiplayer isn't affected.
 
-In a test in the real game, Defilade crashed twice in a modded lobby before the match began. The cause isn't known yet. It may come from mods being loaded or taken out there, so do that before you open or join a lobby.
-
 **Updating:** in 0.6.1 from here, close Defilade and press **Update** at the bottom of the window. The `.deb` and older versions have to be installed by hand.
 
 The [changelog](https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/v{{version}}/CHANGELOG.md) lists everything that is new.
