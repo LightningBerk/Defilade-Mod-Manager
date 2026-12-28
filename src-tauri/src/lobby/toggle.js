@@ -11,7 +11,7 @@ addEventListener("DOMContentLoaded", async () => {
   };
   const box = make("input", { type: "checkbox", id: "lobby-mods" });
   const note = make("small", { textContent: "Adds Modded Multiplayer to Defilade's main menu, where you find and host lobbies with mods. In every lobby, everyone is asked whether mods may be on. If all agree, mods that hold back online run in full. Everybody in a lobby with you can see which mods you have on and their versions. Counts from the next Play." });
-  const more = make("small", { textContent: "It only works while the manager is open and knows that it's the newest version, so keep \"Look for updates by itself\" on." });
+  const more = make("small", { textContent: "Leave the manager open while you play. Modded lobbies only open if it's the newest version, so \"Look for updates by itself\" has to be on, too." });
   // Which of the player's own unfinished mods nobody else hears of. Read when it is opened, because mods come and go.
   const list = make("div", {});
   const keep = make("details", {},

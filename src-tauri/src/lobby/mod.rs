@@ -10,12 +10,17 @@ use crate::{change_settings, find_game, read_settings};
 use dmm_core::Result;
 use tauri::{plugin::TauriPlugin, AppHandle, Runtime};
 
-/// Puts the switch, the way to the lobbies and the way back to one into the page.
+/// Puts the switch, the way to the lobbies and the way back to one into the page. All of it in one
+/// script, because a plugin has only one: another call of `js_init_script` takes the place of the first.
 pub fn toggle<R: Runtime>() -> TauriPlugin<R> {
+    let parts = [
+        include_str!("toggle.js"),
+        include_str!("way.js"),
+        include_str!("back.js"),
+    ];
+    let all: String = parts.map(|p| format!("(() => {{\n{p}\n}})();\n")).concat();
     tauri::plugin::Builder::new("lobby-mods")
-        .js_init_script(include_str!("toggle.js").to_string())
-        .js_init_script(include_str!("way.js").to_string())
-        .js_init_script(include_str!("back.js").to_string())
+        .js_init_script(all)
         .build()
 }
 
