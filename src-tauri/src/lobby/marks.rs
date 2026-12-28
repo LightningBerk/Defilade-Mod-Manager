@@ -1,7 +1,5 @@
-//! dmm-lobby-mods-not-for-release
-//!
 //! Adds to the tags in the list of mods what an agreed lobby can do about a limit. The texts are
-//! here and not in `tags.rs`, because they promise something that only development builds do.
+//! here and not in `tags.rs`, because they promise something that only the feature `lobby-mods` does.
 
 use dmm_core::{
     game::Game,
@@ -32,11 +30,11 @@ fn more(outlook: Outlook) -> More {
     let (title, text) = match outlook {
         Outlook::Runs => (
             "Can be lifted if everyone agrees",
-            "In a lobby where every player says yes, the manager lets this mod run in full.",
+            "With Allow Multiplayer Mods on, and in a lobby where every player says yes, the manager lets this mod run in full.",
         ),
         Outlook::Partly => (
             "Can partly be lifted if everyone agrees",
-            "In a lobby where every player says yes, the manager lets this mod run, but parts of it may still hold back.",
+            "With Allow Multiplayer Mods on, and in a lobby where every player says yes, the manager lets this mod run, but parts of it may still hold back.",
         ),
         Outlook::OutOfReach => (
             "Stays, even if everyone agrees",

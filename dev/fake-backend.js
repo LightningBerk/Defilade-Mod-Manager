@@ -1,16 +1,16 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, unreadable (two mods the manager can't read, one of which may load), noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
-// badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
+// badupdate, justupdated, wentback (after an update of the manager), githubonly, bynexus (the download from Nexus Mods), apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
 // lobbychosen (chosen from the list of modded lobbies, and not in it yet),
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
-// tags (how mods are limited), agreed (the same in a development build with mods in agreed lobbies), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// tags (how mods are limited), agreed (the same with what an agreed lobby can lift), scenarios, scenariosgame (running), addon (scenarios without The Scenario Box), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, updating (by Steam), failed, never or nomods.
-const state = new URLSearchParams(location.search).get("state");
+const state = new URLSearchParams(location.search).get("state") ?? "";
 let waits = { battle: "Go to Defilade's main menu first. In a battle, only some units would get the change.", starting: "Defilade is still starting. Wait until you see its main menu." }[state] ?? null;
 window.endBattle = () => { waits = null; };
 window.startBattle = () => { waits = "Go to Defilade's main menu first. In a battle, only some units would get the change."; };
@@ -40,7 +40,9 @@ if (state === "unreadable") {
 if (state === "twice") mods.push(mod("Winter camo", "Winter Camouflage", "1.1.0", "Kestrel", "", [], { id: "winter", root: 1 }));
 // The Scenario Box, with made-up scenarios and lobbies.
 const boxed = state?.startsWith("scenarios");
-if (boxed) mods.push(mod("scenario_box", "The Scenario Box", "0.1.0", "NotInTheBand", "Scenarios and campaigns."), mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: state === "scenariosgame" }));
+if (boxed) mods.push(mod("scenario_box", "The Scenario Box", "0.1.0", "NotInTheBand", "Scenarios and campaigns."), mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: state === "scenariosgame", needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.2.0", box_is_older: true } }));
+// The same mod just added, without The Scenario Box.
+if (state === "addon") mods.push(mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: false, needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.1.0", box_is_older: false } }));
 const needOf = (id, page = null) => {
   const m = mods.find((x) => x.id === id);
   return { id, name: m?.name ?? id, key: m ? { root: 0, entry: m.entry, active_folder: m.active_folder } : null, on: Boolean(m?.active_folder), page };
@@ -256,11 +258,12 @@ const commands = {
   start_over: () => { damaged = false; return ["presets.damaged.json"]; },
   check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
   mod_tags: () => {
-    // As in tags.rs. The state agreed adds what src-tauri/src/lobby/marks.rs says in development builds.
-    if (!["tags", "agreed"].includes(state)) return [];
+    // As in tags.rs. The state agreed adds what src-tauri/src/lobby/marks.rs says.
+    const adds = mods.filter((m) => m.addon).map((m) => ({ ...keyFrom(m), tags: [{ about: "addon", label: "Scenario Box addon", text: `Adds ${m.addon.scenarios} scenarios to The Scenario Box, which it needs. In the game, they are under Scenarios.`, more: null, sure: true, listed: true }] }));
+    if (!["tags", "agreed"].includes(state)) return adds;
     const online = (label, text, more = null, sure = true, listed = true) => ({ about: "online", label, text, more: state === "agreed" ? more : null, sure, listed });
     const battle = (label, text, more = null, sure = true, listed = true) => ({ about: "battle", label, text, more, sure, listed });
-    const agreed = { title: "Can be lifted if everyone agrees", text: "In a lobby where every player says yes, the manager lets this mod run in full.", open: true };
+    const agreed = { title: "Can be lifted if everyone agrees", text: "With Allow Multiplayer Mods on, and in a lobby where every player says yes, the manager lets this mod run in full.", open: true };
     const stays = { title: "Stays, even if everyone agrees", text: "The mod looks at the connection itself, so the manager can't change what it does.", open: false };
     const f9 = { title: "You can override this", text: "In DefiladeSE's F9 menu, under Mods & Settings, set the mod's Battle Process to Two Processes. Parts of the mod may then not work.", open: true };
     const limited = (more) => online("Limited online", "This mod checks whether a match is online. Mods do that to switch off all or part of themselves there, so it may do less than in single player.", more);
@@ -306,6 +309,7 @@ const commands = {
     if (state === "offline") return { newer: [], failed: ["nexus", "github"] };
     if (state === "many") return { newer: [], failed: [] };
     const nexus = { site: "nexus", version: "0.6.0" };
+    if (state === "bynexus") return { newer: [nexus], failed: [], by_hand: "windows" };
     if (state === "apart") return { newer: [{ site: "github", version: "0.10.0", can_install: true }, nexus], failed: [] };
     if (state === "githubonly") return { newer: [{ site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: ["nexus"] };
     return { newer: [nexus, { site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: [] };
@@ -336,7 +340,7 @@ const commands = {
   },
   keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
   open_mod_page: () => {}, find_on_nexus: () => {},
-  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: ({ copy }) => {
+  choose_game: () => true, open_mods: () => {}, open_discord: () => {}, open_mod: () => {}, open_page: () => {}, play: ({ copy }) => {
     if (state === "nocopy" && copy) throw "Your saves weren't copied. Could not copy your saves, because the disk is full. Make some room on it, then try again.";
     return { battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] };
   },
@@ -504,7 +508,7 @@ const commands = {
   developer_open: () => {},
   scenario_list: () => !boxed ? [] : [
     scene("own", "ridge", "The ridge at noon", "Made by you", 0, 1, "", []),
-    scene("river", "crossing", "Night crossing", "River Nights", 20, 2, "Take the crossing before dawn and hold it until the column is over. The other side knows that you're coming.", ["river", "winter"]),
+    scene("river", "crossing", "Night crossing", "River Nights", 20, 2, "Take the crossing before dawn and hold it until the column is over. The other side knows that you're coming.", ["river", "winter"], { made_with: "0.2.0" }),
     scene("river", "home", "<b>The long way</b> home", "River Nights", 15, 1, "What is left of the platoon has to get back.", ["river", "better_roads"]),
     scene("small", "stand", "Last stand", "The Scenario Box", 10, 1, "Twelve men and a trench.", [], { unfinished: true }),
   ],
@@ -624,6 +628,11 @@ const commands = {
     const mark = JSON.stringify([files, window.noMod, wanted, mods.map((m) => m.version)]);
     return { mark, files: mark === seen ? null : files, unfinished: window.unfinished, no_mod: window.noMod ?? null };
   },
+  multiplayer_mods: () => window.allowed ?? false,
+  set_multiplayer_mods: ({ on }) => { window.allowed = on; },
+  can_keep_mods: () => true,
+  private_mods: () => mods.filter((m) => m.enabled).map((m) => [m.id, m.name, false]),
+  set_private_mod: () => {},
   lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, chosen: running && inLobby && state === "lobbychosen", alone: state === "lobbyalone", away: "", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
     why: "", was: "Everyday", open: state !== "lobbyalone", first: state === "lobbychosen", own: state === "lobbyhost", updated: false, ...wayBack,
     mods: presets.find((p) => p.name === wayBack.preset)?.on.map((id) => ({ id, name: mods.find((m) => m.id === id)?.name ?? listed[id]?.name ?? id, version: listed[id]?.version ?? "", mod_id: listed[id]?.mod_id ?? null })) ?? null } }),

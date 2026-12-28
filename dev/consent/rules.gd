@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 140
+const ALL := 157
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -58,6 +58,7 @@ func _init() -> void:
 	a_mode_of_a_mod()
 	a_mod_goes_and_comes_back()
 	somebody_restarts()
+	managers()
 	# A mistake in here ends a test early without a word.
 	if done != ALL:
 		failed += 1
@@ -263,7 +264,7 @@ func strangers() -> void:
 	ok("nor a name that looks like nothing", Consent.plain("\u2800\u3000\uffa0\u2003", 60) == "" and Consent.plain("a\u3000b", 60) == "a b")
 	ok("no piles of other signs either", Consent.plain("ab" + "\u20dd".repeat(30) + "\u0e47".repeat(30), 60).length() == 4)
 	ok("Thai, Arabic and Hebrew stay as they are", ["\u0e17\u0e35\u0e48\u0e19\u0e31\u0e48\u0e19", "\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f", "\u05e9\u05c1\u05b8\u05dc\u05d5\u05b9\u05dd"].all(func(t): return Consent.plain(t, 60) == t))
-	ok("a number that's too large", Consent.unpack("[%s]" % good.replace("1,0,", "1e300,1e300,"))[0].page == 10000000)
+	ok("a number that's too large", Consent.unpack("[%s]" % good.replace("1,0,", "999999999999999,999999999999999,"))[0].page == 10000000)
 
 # The label isn't part of the files, so two players can have the same files and different labels.
 # What runs has to be the same for both, and what the pop-up said.
@@ -854,3 +855,45 @@ func somebody_restarts() -> void:
 	steam.lobby = 78
 	run(1)
 	ok("another lobby knows nothing of it", pcs[5].away().is_empty())
+
+# Everybody's manager has to be the newest one, and the same.
+func managers() -> void:
+	var good := "0.6.2 0123456789abcdef ok"
+	start([5, 3], {5: [mod("tanks")], 3: []})
+	pcs[5].app = good
+	pcs[3].app = good
+	run(2)
+	says(5, true)
+	says(3, true)
+	ok("two good managers: everybody can agree", all_say("yes") and steam.data[3].dmm_app == good)
+	for bad in [["0.6.2 0123456789abcdef old", "old"], ["0.6.2 0123456789abcdef unsure", "unsure"], ["0.6.2 0123456789abcdef changed", "changed"],
+			["0.6.1 0123456789abcdef ok", "older"], ["0.6.3 0123456789abcdef ok", "newer"], ["0.6.2-test.1 0123456789abcdef ok", "older"], ["0.6.2 0123456789abcdee ok", "other"],
+			["0.6.2", "silent"], ["x".repeat(5000), "silent"], ["0.6.2 0123456789abcdef fine", "silent"]]:
+		pcs[3].app = bad[0]
+		run(20)
+		var about: Dictionary = pcs[5].people()[1]
+		ok("not with a manager that is %s" % bad[1], pcs[5].state() == "wait" and not pcs[5].asks_me() and about.why == "app " + bad[1])
+	pcs[3].app = good
+	run(1)
+	ok("once that is mended, the old answers count again", all_say("yes"))
+	steam.phase = "playing"
+	run(1)
+	pcs[3].app = "0.6.2 0123456789abcdef old"
+	run(5)
+	ok("an update that comes out in a match changes nothing there", all_say("yes"))
+	steam.phase = "open"
+	run(1)
+	ok("but after it", pcs[5].state() == "wait" and pcs[3].state() == "wait" and pcs[3].mine() == null and pcs[3].my_app() == "old")
+	start([5, 3], {5: [mod("tanks")], 3: null})
+	pcs[5].app = good
+	run(8)
+	ok("somebody without the manager has none that could be old", pcs[5].people()[1].way == "chat" and pcs[5].can_agree())
+	come(4, [])
+	run(1)
+	var early: String = pcs[5].people().filter(func(p): return p.id == 4)[0].way
+	run(20)
+	var late: String = pcs[5].people().filter(func(p): return p.id == 4)[0].why
+	pcs[4].app = "0.0.0 0000000000000000 checking"
+	run(1)
+	ok("while a manager is looking, it tells the others nothing wrong", steam.data[4].get("dmm_app", "") == "" and pcs[4].my_app() == "unsure")
+	ok("one that says nothing gets a moment first", early == "unknown" and late == "app silent")

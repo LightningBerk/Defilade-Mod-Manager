@@ -93,7 +93,7 @@ function ask(text, yes, other = "") {
 
 const keyOf = (mod) => ({ root: mod.root, entry: mod.entry, active_folder: mod.active_folder });
 const sameKey = (a, b) => a.root === b.root && a.entry === b.entry && a.active_folder === b.active_folder;
-const nameOf = (id) => view.mods.find((m) => m.id === id)?.name ?? id;
+const nameOf = (id) => view.mods.find((m) => m.id === id)?.name ?? (id === BOX ? "The Scenario Box" : id);
 const loadable = () => view.mods.filter((m) => !m.problem);
 
 const placeOf = (mod) => `${mod.root}/${mod.entry}`;
@@ -815,6 +815,9 @@ async function install(picks, expected = () => false) {
   const added = view.mods.filter((m) => !m.problem && !m.enabled && !before.has(placeOf(m)));
   if (picks.some((p) => p.id === "DefiladeSE") && !$("message").classList.contains("error"))
     say(`${$("message-text").textContent}. It loads your mods, so it isn't in the list with them. Its version and switches are under Options.`);
+  const brings = added.filter((m) => m.addon);
+  if (brings.length && brings.length === added.length && !$("message").classList.contains("error"))
+    say(`${$("message-text").textContent}. ${addsScenarios(brings)}`);
   if (!added.length) return done;
   if (view.running) {
     if (!$("message").classList.contains("error"))
@@ -1489,7 +1492,7 @@ function drawDetails() {
   const unpublished = !mod.source && view.developer?.mods.includes(mod.id);
   if (!mod.problem && !unpublished) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
-  body.append(tagSection(mod), checkSection(mod));
+  body.append(addonSection(mod), tagSection(mod), checkSection(mod));
 
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");
@@ -1546,6 +1549,7 @@ function checkSection(mod) {
   if (unasked(found).length) {
     const kinds = kindsOf(mod);
     const accept = button("trust", "", () => run(() => trust(mod, kinds)), icon("tick"), "I trust this mod");
+    accept.dataset.press = JSON.stringify(found.findings); // Only for what could be read when the press began.
     accept.disabled = !view.adding;
     section.append(accept);
   }
@@ -1684,7 +1688,7 @@ function need(id, start) {
     return { text: `${start} ${other.name}, which is off.`, action: on };
   }
   const wanted = gone().find((g) => g.id === id);
-  const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : findOnNexus(id)), "Find it");
+  const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : findOnNexus(nameOf(id))), "Find it");
   return { text: `${start} ${wanted?.name ?? nameOf(id)}, which ${!other ? "isn't installed" : other.may_load ? "can't be read" : "won't load"}.`, action: page };
 }
 
@@ -1906,7 +1910,9 @@ function drawIssues() {
     add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Download the .zip of its Mac version, then add it here." : "Download its .zip, then add it here."}`,
       button("update", "link", getExtender, "Get update"));
   }
-  if (canUpdate())
+  if (byHand())
+    add(false, `Version ${manager.newer[0].version} of this manager is out.`, button("manager steps", "link", updateByHand, "How to update"));
+  else if (canUpdate())
     add(false, `Version ${manager.newer[0].version} of this manager is out. Press Update below to get it.`,
       button("manager-news", "link", () => openPage("github"), "What's new"));
   else if (manager.newer?.length)
@@ -1933,8 +1939,24 @@ async function checkManager() {
 // Not if Nexus Mods has a newer one than GitHub, because only GitHub's can be installed here.
 const canUpdate = () => Boolean(manager.newer?.some((n) => n.can_install && n.version === manager.newer[0].version));
 
+// The download from Nexus Mods installs nothing itself, because of the rules there.
+const byHand = () => Boolean(manager.by_hand && manager.newer?.length);
+
+function updateByHand() {
+  closeMenus();
+  const steps = {
+    windows: ["Press Manual download for the Windows file.", "Close Defilade and this manager.", "Unpack the .zip, and put the new program where the old one is now."],
+    macos: ["Press Manual download for the Mac file.", "Close Defilade and this manager.", "Open the .dmg from the .zip, drag the app to Applications and choose Replace."],
+  };
+  const linux = ["Press Manual download for the Linux file.", "Close Defilade and this manager.", "Unpack the .zip, put the new .AppImage where the old one is now, and allow it to run as a program."];
+  $("by-hand-title").textContent = `Update to version ${manager.newer[0].version}`;
+  $("by-hand-steps").replaceChildren(...["Open the Nexus Mods page with the button below.", ...(steps[manager.by_hand] ?? linux)].map((step) => el("li", "", step)));
+  $("by-hand").showModal();
+}
+
 // Ends with this window closing and the new version opening, unless something goes wrong.
 const updateManager = () => {
+  if (byHand()) return updateByHand();
   closeMenus();
   return run(async () => {
     say("Downloading the update…");
@@ -2365,8 +2387,8 @@ function soloText({ choice, unsaid }) {
 function drawOptions() {
   const { game, extender, extender_version: version } = view;
   $("manager-text").textContent = `Version ${versionText()}. ${managerState()}`;
-  $("manager-update").hidden = !canUpdate();
-  $("manager-update").textContent = canUpdate() ? `Update to ${manager.newer[0].version}` : "";
+  $("manager-update").hidden = !canUpdate() && !byHand();
+  $("manager-update").textContent = canUpdate() || byHand() ? `Update to ${manager.newer[0].version}` : "";
   $("check-updates").checked = view.check_updates;
   $("splash").checked = view.splash;
   $("path").textContent = game?.dir ?? "Defilade wasn't found.";
@@ -2418,6 +2440,32 @@ for (const opener of document.querySelectorAll("[data-menu]"))
 document.addEventListener("pointerdown", (e) => {
   if (!e.target.closest(".menu, [data-menu], dialog")) closeMenus();
 });
+
+// The window redraws by itself, also while somebody holds a mouse button. No click comes then: on Mac and
+// Linux not even if only the text of the button was set anew. So a press that ends on what it began on counts.
+// Not for touch, whose click comes later by itself, and not with Ctrl or Shift, which such a click would lose.
+// `data-press` is for a button that can come to mean something else under the same name, such as in a row that moved up.
+const pressable = (e) => e.target.closest?.("button, input[type=checkbox]");
+const pressName = (node) => node && (node.dataset.focus ?? node.id)
+  && JSON.stringify([node.dataset.focus ?? node.id, node.innerText, node.checked, node.dataset.press, node.closest("[data-mod]")?.dataset.mod]);
+const withKeys = (e) => e.ctrlKey || e.shiftKey || e.metaKey || e.altKey;
+let pressed = "";
+let clicked = false;
+window.addEventListener("pointerdown", (e) => {
+  clicked = false;
+  pressed = e.pointerType === "mouse" && e.button === 0 && !withKeys(e) ? pressName(pressable(e)) : "";
+}, true);
+window.addEventListener("pointercancel", () => (pressed = ""), true);
+window.addEventListener("click", () => (clicked = true), true);
+window.addEventListener("pointerup", (e) => {
+  const [node, was] = [pressable(e), pressed];
+  pressed = "";
+  if (!was || withKeys(e) || pressName(node) !== was) return;
+  // The browser's own click comes first, if there is one.
+  setTimeout(() => {
+    if (!clicked && node.isConnected && !node.closest("[inert]")) node.click();
+  });
+}, true);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
   if (unsaved(e.target)) {
@@ -2560,9 +2608,13 @@ $("check-all").onclick = () => {
   if (canCheckExtender()) checkExtender();
 };
 $("manager-update").onclick = updateManager;
+$("by-hand-close").onclick = () => $("by-hand").close();
+$("by-hand-nexus").onclick = () => openPage("nexus");
+$("by-hand-github").onclick = () => openPage("github");
 $("check-updates").onchange = (e) => run(() => invoke("set_check_updates", { on: e.target.checked }));
 $("splash").onchange = (e) => run(() => invoke("set_splash", { on: e.target.checked }));
 $("open").onclick = () => run(() => invoke("open_mods"));
+$("discord").onclick = () => run(() => invoke("open_discord"));
 $("filter").oninput = drawTable;
 $("all-on").onchange = async () => {
   const mods = listedMods();

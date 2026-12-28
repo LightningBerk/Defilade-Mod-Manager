@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # Who sits where in our lobby: the sides with their armies and places, the players' colours, and moving
 # somebody. All of it is the game's own data, so people without the manager see the same. The room asks
 # here and never the game itself. AI players are in settings.gd, because each kind of game has its own.
@@ -116,6 +114,20 @@ func is_without_manager(id: int) -> bool:
 	return str(lb.link.member_data(lb.lobby, _line.me(), mark)) != "" and str(lb.link.member_data(lb.lobby, id, mark)) == ""
 
 
+## What is wrong with somebody's manager, as `app_problem` in consent.gd says it. "" if it's as new as ours and the same,
+## and null while that can't be told: they have none, or ours has said nothing yet.
+func manager_problem(id: int) -> Variant:
+	var lb = _line.raw()
+	if _line.number() == 0 or not is_instance_valid(lb) or not is_instance_valid(lb.link):
+		return null
+	var rules: Script = _hub.consent_rules
+	var says := func(who: int, key: String) -> String: return str(lb.link.member_data(lb.lobby, who, key))
+	var ours: String = says.call(_line.me(), rules.APP)
+	if ours == "" or says.call(id, rules.HAS) == "":
+		return null
+	return rules.app_problem(ours, says.call(id, rules.APP))
+
+
 # --- Whether the host is there -------------------------------------------------------------------
 
 ## The game notes in its list when a host hasn't touched the lobby for long. It only sees that on its own page, so while
@@ -146,7 +158,8 @@ func take(seat: String) -> void:
 		_line.take_seat(seat)
 		return
 	var lb = _lb()
-	if lb == null:
+	# The seat can have gone in the moment in which it was pressed.
+	if lb == null or not lb.seats_now().has(seat):
 		return
 	_wish = ""
 	# The owner's game follows a wish once. Whoever was moved away from the seat they had asked for has to
@@ -176,7 +189,7 @@ func tick(delta: float) -> void:
 	var seat := _wish
 	_wish = ""
 	var lb = _lb()
-	if lb != null:
+	if lb != null and lb.seats_now().has(seat):
 		lb.take_seat(seat)
 
 
@@ -236,6 +249,9 @@ func move(id: int, seat: String) -> String:
 	if from != "":
 		lb.seats[from] = there
 	lb.seats[seat] = id
+	# In Search and Destroy the game never seats anybody where a bot is, so it wouldn't take that one out.
+	if lb.hunt() and _has(lb, ["ai_seats"]) and lb.ai_seats().has(seat):
+		lb._put("ai", ",".join(Array(lb.ai_seats()).filter(func(s): return s != seat)))
 	for one in [id, there]:
 		if one != 0 and lb.members.has(one):
 			lb._honoured[one] = str(lb.members[one].get("want", ""))
@@ -273,6 +289,40 @@ func shuffle(order := []) -> String:
 		if lb.members.has(people[i]):
 			lb._honoured[people[i]] = str(lb.members[people[i]].get("want", ""))
 	lb._put("seats", lb._seats_text())
+	lb._arbitrate()
+	lb.changed.emit()
+	return ""
+
+
+## Which seat faces which, both ways, or {} where the sides aren't two of the same size.
+func opposite() -> Dictionary:
+	var all := sides()
+	var out := {}
+	if all.size() == 2 and not all[0].seats.is_empty() and all[0].seats.size() == all[1].seats.size():
+		for i in all[0].seats.size():
+			out[all[0].seats[i].seat] = all[1].seats[i].seat
+			out[all[1].seats[i].seat] = all[0].seats[i].seat
+	return out
+
+
+## Everybody to the other side, for a rematch. `bots` moves those along: move_bots in rules.gd.
+func swap_sides(bots: Callable) -> String:
+	var why := why_no_move()
+	if why != "":
+		return why
+	var lb = _lb()
+	var to := opposite()
+	if to.is_empty() or to.keys().any(func(seat): return not lb.seats.has(seat)):
+		return "These sides can't be swapped."
+	var put_bots: Callable = bots.call(to)
+	var was: Dictionary = lb.seats.duplicate()
+	for seat in to:
+		var id := int(was[seat])
+		lb.seats[to[seat]] = id
+		if lb.members.has(id):
+			lb._honoured[id] = str(lb.members[id].get("want", ""))
+	lb._put("seats", lb._seats_text())
+	put_bots.call()
 	lb._arbitrate()
 	lb.changed.emit()
 	return ""

@@ -266,6 +266,9 @@ dialog p { white-space: pre-line; }
 #paste-mods span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #paste-found label { display: block; margin: 12px 0 4px; font-size: 13px; }
 #paste-found input { width: 100%; }
+#by-hand-steps { margin: 10px 0 12px; padding-left: 22px; list-style: decimal; }
+#by-hand-steps li { margin: 5px 0; }
+#by-hand-auto { margin-top: 12px; padding: 10px 12px; background: var(--picked); border-radius: 4px; }
 #changelog-list { max-height: calc(100vh - 200px); overflow-y: auto; margin-top: 10px; padding: 2px 14px 14px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 13px; user-select: text; -webkit-user-select: text; }
 #changelog h3 { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 4px; font-size: 14px; color: var(--text); }
 #changelog h3 span { font-size: 12px; font-weight: 400; color: var(--muted); }
@@ -429,7 +432,9 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #tabs button { height: 36px; padding: 0 16px; font-size: 14px; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 5px 5px 0 0; }
 #tabs button:hover { color: var(--text); }
 #tabs button[aria-selected=true] { color: var(--text); background: var(--bg); box-shadow: inset 0 2px var(--accent); }
-#top #play, #top #stop { height: 32px; margin-bottom: 5px; }
+#top #play, #top #stop, #discord { height: 32px; margin-bottom: 5px; }
+#discord { color: #fff; background: #5865f2; border-color: #5865f2; }
+#discord:hover { background: #4752c4; }
 .menu { top: 88px; }
 #options { max-height: calc(100vh - 100px); }
 #pages-side { width: 220px; flex: none; display: flex; flex-direction: column; padding: 10px 8px; background: var(--panel); border-right: 1px solid var(--line); }
@@ -495,6 +500,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .c-name .name { flex: 1; width: auto; min-width: 0; }
 .tags { flex: none; display: flex; gap: 5px; }
 .online { --tag: #c6d9f2; --tag-bg: #26354a; --tag-edge: #4a668c; --tag-icon: #6fb0ff; }
+.addon { --tag: #c3e8df; --tag-bg: #1f3d38; --tag-edge: #3f7a6e; --tag-icon: #5cc9b1; }
 .battle { --tag: #ddd0f5; --tag-bg: #352b4b; --tag-edge: #6d5a95; --tag-icon: #b99cf0; }
 .tag { height: 20px; gap: 4px; padding: 0 7px 0 5px; font-size: 12px; font-weight: 400; color: var(--tag); background: var(--tag-bg); border-color: var(--tag-edge); border-radius: 10px; }
 .tag:hover:enabled { background: var(--tag-bg); border-color: var(--tag-icon); }
@@ -513,6 +519,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 }
 #tip { position: fixed; z-index: 2; width: max-content; max-width: 300px; padding: 8px 11px 9px; background: var(--raised); border: 1px solid #4d545f; border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / .45); user-select: text; -webkit-user-select: text; }
 #tip > b, #tip > span:not(.more-about) { display: block; }
+.addon-about > * + *:not(h3) { margin-top: 6px; }
 .runs { display: flex; gap: 8px; }
 .runs + .runs { margin-top: 10px; }
 .runs > svg { width: 14px; height: 14px; margin-top: 2px; color: var(--tag-icon); }

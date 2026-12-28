@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # What a lobby's mods mean for this player: which ones are here, which are turned off, which have
 # to be fetched first. Plain data in and out, for the list of lobbies, the page before joining and the
 # room. It only ever advises: whoever wants to join without a mod can. What the lobby says comes from a

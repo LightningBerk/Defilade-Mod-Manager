@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # The player's saved set-ups, the one of their last match, and what they last wrote when opening a lobby. They are in one
 # file of our own on this PC. A set-up is a few of a lobby's texts (rules.gd says which) and never holds a password or
 # anything about people. Nothing in the file is trusted: a mod can write there, and it can be damaged.
@@ -20,6 +18,7 @@ var _file := FILE
 var _list := []                      # [{"name", "words"}], the newest first
 var _last := {}
 var _begin := {"title": "", "public": true}
+var _text_size := 0                  # one of SIZES in window.gd
 
 
 func setup(rules, file := FILE) -> void:
@@ -48,6 +47,15 @@ func set_begin(title: String, public: bool) -> void:
 	if now != _begin:
 		_begin = now
 		_write()
+
+
+func text_size() -> int:
+	return _text_size
+
+
+func set_text_size(n: int) -> void:
+	_text_size = n
+	_write()
 
 
 func set_last(words: Dictionary) -> void:
@@ -171,6 +179,8 @@ func _read() -> void:
 			if name != "" and not words.is_empty() and _at(name) < 0:
 				_list.append({"name": name, "words": words})
 	_last = _rules.clean(got.get("last"))
+	if got.get("text") is float:
+		_text_size = clampi(int(got.text), 0, 9)
 	var begin_with = got.get("begin")
 	if begin_with is Dictionary:
 		if begin_with.get("title") is String:
@@ -188,7 +198,7 @@ func _write() -> String:
 	var out := FileAccess.open(_file + ".tmp", FileAccess.WRITE)
 	if out == null:
 		return "This couldn't be saved: %s." % error_string(FileAccess.get_open_error())
-	out.store_string(JSON.stringify({"v": VERSION, "list": _list, "last": _last, "begin": _begin}, "\t"))
+	out.store_string(JSON.stringify({"v": VERSION, "list": _list, "last": _last, "begin": _begin, "text": _text_size}, "\t"))
 	var well := out.get_error() == OK
 	out.close()
 	if not well or DirAccess.rename_absolute(_file + ".tmp", _file) != OK:

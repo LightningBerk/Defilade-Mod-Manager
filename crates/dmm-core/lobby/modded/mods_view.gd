@@ -1,12 +1,11 @@
 extends VBoxContainer
-# dmm-lobby-mods-not-for-release
-#
 # The mods of a modded lobby as one piece, for the browser, the page before joining and the room.
 # It only shows what it is given and changes nothing. It has no scrolling of its own: whoever puts it in decides that.
 # Names come from strangers and are only ever put into plain labels.
 #
 #   view.setup(hub)
 #   view.show_mods(found, compared)    found: what told.gd read, {mods, more, ok} is enough. compared: what compare.gd found, or {}
+#   view.show_mods(found, {"own": true})    the player's own lobby
 #   view.show_mods({})                 while the lobby hasn't been read yet
 
 const PAGE := "https://www.nexusmods.com/defilade/mods/%d"
@@ -15,10 +14,11 @@ const NARROW := 420.0                 # below this a row has two lines, or no na
 const TODO := ["missing", "other", "off"]
 # What stands above the mods of each state, in this order.
 const TITLES := {
-	"missing": "To get", "other": "Other version", "off": "To turn on", "same": "You have these", "free": "Nothing to get",
+	"missing": "To get", "other": "Other version", "off": "To turn on", "same": "You have these", "free": "You don't need these",
 	"extra": "Only on your PC",
 }
 const NEEDED := "You would need these too"
+const NEEDED_OWN := "Others need these too"
 const NOT_NEEDED := "Others don't need these"
 const STATES := {
 	"missing": "You don't have it", "other": "Yours is different", "off": "Turned off here", "same": "You have it",
@@ -72,14 +72,14 @@ func start_over() -> void:
 ## as in compare.gd's `word`. Without a comparison, what everybody needs. Mods stay in their load order.
 static func groups(found: Dictionary, compared: Dictionary) -> Array:
 	var sorted := {}
-	for title in TITLES.values() + [NEEDED, NOT_NEEDED]:
+	for title in TITLES.values() + [NEEDED, NEEDED_OWN, NOT_NEEDED]:
 		sorted[title] = []
 	if compared.get("rows") is Array:
 		for row in compared.rows:
 			sorted[TITLES.get(row.state, TITLES.free)].append(row)
 	else:
 		for m in found.get("mods", []):
-			sorted[NEEDED if m.kind in ["everyone", ""] else NOT_NEEDED].append({"mod": m, "state": "", "have": {}})
+			sorted[NOT_NEEDED if not m.kind in ["everyone", ""] else NEEDED_OWN if compared.get("own") == true else NEEDED].append({"mod": m, "state": "", "have": {}})
 	var out := []
 	for title in sorted:
 		if not sorted[title].is_empty():
@@ -192,7 +192,8 @@ static func facts(row: Dictionary, kind: String) -> Array:
 	var out := [kind + "."] if STATES.has(row.state) else []   # the row itself says it otherwise
 	match row.state:
 		"missing":
-			out.append("You don't have this mod. You can join all the same, but it may stay off then.")
+			out.append(["You don't have this mod. You can join all the same, and the others run it whatever you have.", "You don't have this mod. You can join all the same, but it stays off for everyone then.",
+				"You don't have this mod. You can join all the same. It may stay off then, or run only for the others."][clampi(int(m.asks), 0, 2)])
 		"off":
 			out.append("It's on your PC with the same files, only turned off %s." % ("in the F9 menu" if have.get("in_menu") == true else "in Defilade Mod Management"))
 		"other":

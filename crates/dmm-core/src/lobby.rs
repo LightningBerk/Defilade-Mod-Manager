@@ -1,8 +1,5 @@
-//! dmm-lobby-mods-not-for-release
-//!
-//! Lets mods that hold themselves back online run in a match where everybody agreed. Only in
-//! development builds: the feature `lobby-mods` is off by default, and the build stops if a
-//! program for players contains it.
+//! Lets mods that hold themselves back online run in a match where everybody agreed. Experimental, and
+//! off until the player turns it on.
 //!
 //! Play puts a small helper mod in place. It answers each mod's own question whether the match
 //! is online (see `lobby/main.gd`). No file of a mod changes, and the guard takes the helper out
@@ -37,7 +34,7 @@ macro_rules! modded {
     };
 }
 /// Its scripts. `main.gd` loads the others.
-const PARTS: [(&str, &str); 29] = [
+const PARTS: [(&str, &str); 32] = [
     ("main.gd", include_str!("../lobby/main.gd")),
     ("asking.gd", include_str!("../lobby/asking.gd")),
     ("consent.gd", include_str!("../lobby/consent.gd")),
@@ -47,9 +44,12 @@ const PARTS: [(&str, &str); 29] = [
     ("part_sign.gd", include_str!("../lobby/part_sign.gd")),
     ("chat_consent.gd", include_str!("../lobby/chat_consent.gd")),
     ("catchup.gd", include_str!("../lobby/catchup.gd")),
+    ("fresh.gd", include_str!("../lobby/fresh.gd")),
+    ("rest_page.gd", include_str!("../lobby/rest_page.gd")),
     // Modded Multiplayer. In the game's folder its files lie beside the others.
     modded!("hub"),
     modded!("browser"),
+    modded!("browser_pick"),
     modded!("browser_rules"),
     modded!("browser_search"),
     modded!("compare"),
@@ -75,7 +75,7 @@ const LIST: &str = "lobby.json";
 /// while they run, and only somebody who saw them before that knows which ones they came with.
 const EARLIER: &str = "dmm-lobby-earlier.json";
 /// Other files that change during a game.
-const DATA: [&str; 7] = [
+const DATA: [&str; 9] = [
     "here.json",
     "leave.json",
     "left.json",
@@ -83,6 +83,8 @@ const DATA: [&str; 7] = [
     "came.json",
     "wanted.json",
     "opened.json",
+    crate::fresh::FILE,
+    crate::fresh::AGAIN,
 ];
 /// What it decided, one file for each copy of the game.
 const STATE: &str = "state-";
@@ -114,7 +116,7 @@ pub(crate) fn folder(game: &Game) -> Option<PathBuf> {
 fn manifest() -> Value {
     json!({
         "id": FOLDER,
-        "name": "Mods in agreed lobbies (development)",
+        "name": "Mods in agreed lobbies",
         "version": "1",
         "author": "Defilade Mod Management",
         "description": "Lets mods run in a match where every player agreed. Only here while you play.",
@@ -137,6 +139,13 @@ pub(crate) fn helper() -> Helper {
     }
 }
 
+/// Whether all of our scripts are there as we wrote them. Other files don't matter: nothing loads them.
+pub(crate) fn has_our_scripts(dir: &Path) -> bool {
+    PARTS
+        .iter()
+        .all(|(name, text)| fs::read_to_string(dir.join(name)).is_ok_and(|s| s == *text))
+}
+
 /// True only for exactly what we wrote. Anything else with this name has to stay visible.
 pub(crate) fn is_ours(dir: &Path) -> bool {
     let known = |e: fs::DirEntry| {
@@ -146,15 +155,13 @@ pub(crate) fn is_ours(dir: &Path) -> bool {
     };
     dir.file_name().is_some_and(|n| n == FOLDER)
         && fs::read_dir(dir).is_ok_and(|mut d| d.all(|e| e.is_ok_and(known)))
-        && PARTS
-            .iter()
-            .all(|(name, text)| fs::read_to_string(dir.join(name)).is_ok_and(|s| s == *text))
+        && has_our_scripts(dir)
         && read_json(&dir.join("mod.json"))
             .is_ok_and(|m| crate::leftovers::same_manifest(&m, &manifest()))
 }
 
 /// The window asks for many things at a time, and none may write over what another one just wrote.
-fn alone() -> MutexGuard<'static, ()> {
+pub(crate) fn alone() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }

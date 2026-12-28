@@ -2,6 +2,16 @@
 
 Only versions that players could download are listed, newest first. The manager shows this file under **Options**, **What's new**. A version starts with `## 1.2.3`, with `(2026-12-31)` after it once it is out, and each change is one line.
 
+## 0.6.2
+
+- Scenarios for The Scenario Box install like any mod, and are marked as an addon for it. Open one to see how many scenarios it adds. The manager says when The Scenario Box is missing or older than the version they were made with.
+- **Modded Multiplayer**, experimental: a new entry in Defilade's main menu with a list of lobbies that are played with mods. See which mods each lobby has and which you still need, and host your own with the game's modes, maps and settings. Turn it on under **Options**. The menu hasn't been tried with other players yet, so expect faults and tell us about them.
+- Mods that hold back online can run in full if everyone in the lobby agrees, also in normal lobbies. Part of the same switch, and experimental too.
+- Modded lobbies pause while an update of the manager is out, or if it couldn't check for one. A message in the game says why and what to do. Defilade's own multiplayer goes on as always.
+- In the download from Nexus Mods, an **Update** button shows how to get a new version and takes you to its page.
+- Join our Discord with the button beside **Play**.
+- Fixed: now and then the manager missed a press on a button, because it redrew its window at that moment.
+
 ## 0.6.1 (2026-12-27)
 
 - Ready for Defilade v0.1.275, which can get a solo battle ready while you are still choosing it. Mods and settings you change in that moment count too.

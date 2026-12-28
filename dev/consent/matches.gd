@@ -53,6 +53,14 @@ class Asking extends Node:           # what asking.gd is for main.gd
 	func set_mods(list: Array) -> void: consent.set_mods(list)
 	func nobody_came(_catchup: Node) -> void: pass
 
+class Fresh:                         # what fresh.gd is for main.gd
+	var pc: PC
+	var state: String:
+		get: return pc.manager
+	func look() -> void: pass
+	func is_ok() -> bool: return state == "ok"
+	func mark() -> String: return "0.6.2 0123456789abcdef " + state
+
 class Sign extends CanvasLayer:      # what part_sign.gd is for main.gd
 	func show_use(_id: String) -> void: pass
 
@@ -118,6 +126,7 @@ class LobbyNumber:
 	var lobby := 0
 
 class PC:
+	var manager := "ok"              # what fresh.gd says about it
 	var id := 0
 	var window: Game
 	var battle: Game                 # the process of its own
@@ -263,6 +272,9 @@ func _helper(pc: PC, game: Game, asks := true) -> Node:
 	var main = Main.new()
 	main.game = game
 	main.clock = self
+	main.fresh = Fresh.new()
+	main.fresh.pc = pc
+	main._agrees = true
 	main._api = game.api
 	main._se = game.loader
 	for m in pc.mods:
@@ -442,6 +454,53 @@ func test_on_another_pc() -> void:
 		return                       # The game only does that for the lobby's owner.
 	match_of(3)
 	ok("the match runs on another player's PC", on("maps", 5) and on("maps", 3) and on_in_battle("rules"))
+
+func test_an_update_comes_out() -> void:
+	for late in [0.0, 1.5]:
+		for who in [5, 3]:
+			var name := "player %d's manager is old%s" % [who, ", heard late" if late > 0.0 else ""]
+			start({5: [mod("maps"), mod("rules", "host")], 3: [mod("maps")], 2: [mod("maps")]})
+			slowest = late
+			run(5)
+			all_agree()
+			run(5)
+			match_of()
+			ok(name + ", but wasn't at the start", all_on())
+			pcs[who].manager = "old"
+			var always := true
+			for n in 100:
+				tick()
+				always = always and all_on()
+			ok(name + ": nothing goes off in the match", always)
+			over()
+			run(5)
+			match_of()
+			run(5)
+			ok(name + ": nothing is on in the next one", none_on())
+			over()
+			pcs[who].manager = "ok"
+			run(5)
+			match_of()
+			run(5)
+			ok(name + " no more: on again without another question", all_on())
+			over()
+			# At START nobody's word is complete yet, so on or off are both fine. But only the same for all.
+			for wait in [0.0, 0.1, 0.5, 1.0, 2.0]:
+				pcs[who].manager = "ok"
+				run(5)
+				begin(0, func(): pcs[who].manager = "old")
+				run(wait)
+				everybody_joins()
+				run(10)
+				ok(name + " just after START: the same for all", all_on() or none_on())
+				over()
+			slowest = 0.0
+
+func all_on() -> bool:
+	return pcs.keys().all(func(id): return on("maps", id)) and on_in_battle("maps") and on_in_battle("rules")
+
+func none_on() -> bool:
+	return not pcs.keys().any(func(id): return on("maps", id)) and not on_in_battle("maps") and not on_in_battle("rules")
 
 func test_from_the_start() -> void:
 	start({5: [mod("maps"), mod("rules", "host")], 3: [mod("maps")]})

@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # What a modded lobby tells players about its mods before they join: written by its owner, read by the
 # server browser. Knows neither Steam nor the game nor a window. docs/modded-lobby-data.md has the format.
 #
@@ -14,6 +12,7 @@ const COUNT := "mm_n"
 const LOADER := "mm_se"
 const BY := "mm_by"
 const KEYS := [FORMAT, MODS, COUNT, LOADER, BY]
+const SEATS := "seats"               # the game's own text: who sits where, "seat:Steam number,..."
 
 const MOST_BYTES := 7000             # Steam takes 8,192 for one value
 const MOST_READ := 8192
@@ -22,15 +21,11 @@ const MOST_COUNT := 9999
 const NAME := 60
 const SHORT_NAME := 24
 const FIELDS := 7
-const LARGE := "[\\[,:]\\s*+-?[0-9.]*(?:[0-9]{16}|[0-9.][eE])"
-const QUOTED := "\"(?:[^\"\\\\]++|\\\\.)*+\""
 const ADDRESS := "(?i)://|www\\.|discord\\.|\\bdot\\s?com\\b|[a-z0-9-]\\.(com|net|org|gg|io|ru|cn|me|tv|xyz|info|shop|store|top|site|online|link|app|dev|co|cc|to|ly|gl|be)(?![a-z0-9])"
 
 var rules                            # consent.gd: what a good mod and plain text are
 
 var _address := RegEx.create_from_string(ADDRESS)
-var _large := RegEx.create_from_string(LARGE)
-var _quoted := RegEx.create_from_string(QUOTED)
 
 
 func _init(consent: GDScript) -> void:
@@ -97,8 +92,10 @@ static func _size(entries: Array) -> int:
 ##   count   how many mods in all
 ##   loader  the version of DefiladeSE there
 ##   by      the Steam number of the player whose mods these are, 0 if it isn't said
+##   left    others sit in the lobby and that player doesn't. Nobody outside can see who owns it, so this is the only sign
+##           there that the list is an old one
 func read(get_text: Callable) -> Dictionary:
-	var found := {"ok": false, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0}
+	var found := {"ok": false, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0, "left": false}
 	var texts := {}
 	for key in KEYS:
 		texts[key] = str(get_text.call(key))
@@ -108,14 +105,15 @@ func read(get_text: Callable) -> Dictionary:
 	found.count = clampi(_number(texts[COUNT], 5), 0, MOST_COUNT)
 	found.loader = rules.plain(texts[LOADER], 16)
 	found.by = maxi(_number(texts[BY], 19), 0)
+	found.left = found.by != 0 and _sits_not(str(get_text.call(SEATS)), found.by)
 	if int(version) > int(VERSION):
 		found.newer = true
 		return found
-	var json := JSON.new()
-	if not _is_quiet(texts[MODS]) or json.parse(texts[MODS]) != OK or not json.data is Array:
+	var said = rules.read_list(texts[MODS])
+	if said == null:
 		return found
 	found.ok = true
-	var list: Array = json.data
+	var list: Array = said
 	if not list.is_empty() and list.back() is float:
 		found.more = int(clampf(list.pop_back(), 0, MOST_COUNT))
 	if list.size() > MOST_MODS:
@@ -138,16 +136,18 @@ func read(get_text: Callable) -> Dictionary:
 	return found
 
 
+static func _sits_not(seats: String, who: int) -> bool:
+	var others := false
+	for part in seats.left(MOST_READ).split(",", false, 64):
+		var id := part.get_slice(":", 1)
+		if id == str(who):
+			return false
+		others = others or (id != "0" and id.length() == 17 and id.is_valid_int())
+	return others
+
+
 static func _number(text: String, most: int) -> int:
 	return int(text) if text.length() <= most and text.is_valid_int() else 0
-
-
-# Godot writes a line into the log for each letter 0 and for each number that is far too large, and a lobby could hold a
-# thousand of them. Our own lists have neither.
-func _is_quiet(text: String) -> bool:
-	if text.length() > MOST_READ or not text.begins_with("[") or "\\u0000" in text:
-		return false
-	return _large.search(text) == null or _large.search(_quoted.sub(text, "0", true)) == null
 
 
 ## One mod of a list, or {} if it makes no sense. A newer version may put more behind it.
@@ -172,7 +172,7 @@ func _name(text: String, id: String) -> String:
 
 ## What somebody else put together, with everything in it that `read` gives.
 func whole(found: Dictionary) -> Dictionary:
-	var out: Dictionary = {"ok": true, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0}.merged(found, true)
+	var out: Dictionary = {"ok": true, "newer": false, "mods": [], "more": 0, "bad": 0, "count": 0, "loader": "", "by": 0, "left": false}.merged(found, true)
 	if not out.mods is Array:
 		out.mods = []
 	out.count = maxi(out.count, out.mods.size() + maxi(out.more, out.bad))
@@ -219,6 +219,12 @@ func gaps(found: Dictionary) -> String:
 		return "This lobby doesn't say which mods it has."
 	var missing: int = found.count - found.mods.size()
 	return "" if missing <= 0 else "1 more mod isn't named here." if missing == 1 else "%d more mods aren't named here." % missing
+
+
+## The same for the list and the page before joining, where nobody can see who owns a lobby. "" if there is nothing to say.
+func gone(found: Dictionary) -> String:
+	return "The player who listed these mods isn't on a seat there any more, so they may be off by now." \
+		if found.get("left") == true and found.get("count", 0) > 0 else ""
 
 
 ## For the room, where the owner is known: Steam can make somebody the owner who doesn't have the manager. Nobody

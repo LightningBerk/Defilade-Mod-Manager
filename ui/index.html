@@ -38,6 +38,8 @@
     <symbol id="i-get" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/></symbol>
     <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5.500 5 12.500 0 18M12 3c-5 5.500-5 12.500 0 18"/></symbol>
+    <symbol id="i-discord" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
     <symbol id="i-process" viewBox="0 0 24 24"><path d="M6 6h12v12H6zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
     <symbol id="i-locked" viewBox="0 0 24 24"><path d="M5 11h14v10H5zM8 11V7a4 4 0 018 0v4"/></symbol>
     <symbol id="i-unlocked" viewBox="0 0 24 24"><path d="M5 11h14v10H5zM8 11V7a4 4 0 017.500-2"/></symbol>
@@ -52,6 +54,7 @@
       <button id="tab-pages" role="tab" aria-selected="false" aria-controls="pages" tabindex="-1">Mod pages</button>
       <button id="tab-scenarios" role="tab" aria-selected="false" aria-controls="scenarios" tabindex="-1" hidden>Scenarios</button>
     </div>
+    <button id="discord" title="Opens the invite in your browser"><svg><use href="#i-discord"/></svg>Join our Discord</button>
     <button id="play" class="primary"><svg><use href="#i-play"/></svg><span id="play-text">Play</span></button>
     <button id="stop" class="primary" hidden><svg><use href="#i-stop"/></svg>Stop game</button>
   </div>
@@ -345,6 +348,17 @@
     <h2 id="changelog-title">What's new</h2>
     <div id="changelog-list" tabindex="0" role="region" aria-labelledby="changelog-title"></div>
     <div class="actions"><button id="changelog-close" class="primary">Close</button></div>
+  </dialog>
+
+  <dialog id="by-hand" class="wide" aria-labelledby="by-hand-title">
+    <h2 id="by-hand-title"></h2>
+    <ol id="by-hand-steps"></ol>
+    <p>Your mods, presets and settings stay.</p>
+    <p id="by-hand-auto"><b>Want automatic updates?</b> Get the version from GitHub instead. Its Update button does all of this for you. <button id="by-hand-github" class="link">Open the GitHub page</button></p>
+    <div class="actions">
+      <button id="by-hand-close">Close</button>
+      <button id="by-hand-nexus" class="primary">Open Nexus Mods page</button>
+    </div>
   </dialog>
 
   <dialog id="slow">

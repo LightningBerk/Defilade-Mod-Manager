@@ -74,6 +74,8 @@ const MAX_INPUT: u64 = 4 * 1024 * 1024;
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3?tab=files";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
 const SEARCH_PAGE: &str = "https://www.nexusmods.com/games/defilade/mods";
+/// The invite must never expire, because copies of the app keep it for good.
+const DISCORD: &str = "https://discord.gg/24GhreBjgg";
 /// As in `tauri.conf.json`. A test compares the two.
 const IDENTIFIER: &str = "io.github.notintheband.defilade-mod-manager";
 const SETTINGS: &str = "settings.json";
@@ -246,10 +248,10 @@ struct Settings {
     add_from: Option<PathBuf>,
     /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
     kept: Vec<String>,
-    /// "Allow Multiplayer Mods", only in development builds.
+    /// "Allow Multiplayer Mods". Experimental.
     #[cfg(feature = "lobby-mods")]
     multiplayer_mods: bool,
-    /// Ids of mods that others in a lobby don't hear of, only in development builds.
+    /// Ids of mods that others in a lobby don't hear of. Can only be chosen in test versions.
     #[cfg(feature = "lobby-mods")]
     private_mods: Vec<String>,
 }
@@ -1736,6 +1738,11 @@ fn open_in_browser(app: &AppHandle, url: &str) -> Result<()> {
 }
 
 #[tauri::command(async)]
+fn open_discord(app: AppHandle) -> Result<()> {
+    open_in_browser(&app, DISCORD)
+}
+
+#[tauri::command(async)]
 fn find_on_nexus(app: AppHandle, name: String) -> Result<()> {
     let url = search_page(&name)?;
     open_in_browser(&app, &url)
@@ -2209,6 +2216,8 @@ fn main() {
             if let Some(only) = only {
                 only.listen(app.handle().clone());
             }
+            #[cfg(feature = "lobby-mods")]
+            lobby::fresh::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -2237,6 +2246,8 @@ fn main() {
             #[cfg(feature = "lobby-mods")]
             lobby::set_multiplayer_mods,
             #[cfg(feature = "lobby-mods")]
+            lobby::can_keep_mods,
+            #[cfg(feature = "lobby-mods")]
             lobby::private_mods,
             #[cfg(feature = "lobby-mods")]
             lobby::set_private_mod,
@@ -2258,6 +2269,7 @@ fn main() {
             changelog,
             open_mod_page,
             find_on_nexus,
+            open_discord,
             choose_game,
             choose_mods,
             scan_mods,

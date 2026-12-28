@@ -1,6 +1,4 @@
 extends MarginContainer
-# dmm-lobby-mods-not-for-release
-#
 # The room's panel for the map: which one, how large, what the map generator puts on it, its code, several to compare,
 # and those a player keeps. For everybody but the lobby's owner it only shows.
 #
@@ -109,7 +107,7 @@ var _tabs: HFlowContainer
 var _body: VBoxContainer
 var _tip: Label
 var _sides: BoxContainer
-var _left: Control
+var _left: BoxContainer              # the picture and what is said about it
 var _wide := 300.0                   # of the picture on the left
 var _tile := 166.0                   # of a map to compare, three in a row
 
@@ -687,29 +685,33 @@ func _build() -> void:
 	_sides.add_theme_constant_override("separation", 22)
 	scroll.add_child(_sides)
 
-	_left = VBoxContainer.new()
+	_left = BoxContainer.new()
 	_left.add_theme_constant_override("separation", 6)
 	_sides.add_child(_left)
 	_shot = Shot.new()
 	_shot.arrived.connect(func(_got): refresh.call_deferred())
 	_left.add_child(_shot)
+	var says_of := VBoxContainer.new()
+	says_of.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	says_of.add_theme_constant_override("separation", 6)
+	_left.add_child(says_of)
 	# Right below the picture and with the one whose word changes last, so that no button moves away from under the
 	# pointer while the words about the map get longer or shorter
 	var acts := HFlowContainer.new()
 	acts.add_theme_constant_override("h_separation", 8)
 	acts.add_theme_constant_override("v_separation", 6)
-	_left.add_child(acts)
+	says_of.add_child(acts)
 	_roll = _button("New map", _new_map, "Another map with the same settings")
 	_big = _button("Enlarge", _show_big, "The picture as large as the window")
 	_star = _button("Save map", _toggle_kept, "Keeps this map on your PC, for later matches")
 	for b in [_roll, _big, _star]:
 		acts.add_child(b)
 	_name = look.label("", 20, look.INK)
-	_left.add_child(_name)
+	says_of.add_child(_name)
 	_line = look.paragraph("", 3, 14, look.SOFT)
-	_left.add_child(_line)
+	says_of.add_child(_line)
 	_code_row = VBoxContainer.new()
-	_left.add_child(_code_row)
+	says_of.add_child(_code_row)
 	var line := HBoxContainer.new()
 	_code_row.add_child(line)
 	var says = look.label("Map code", 13, look.FAINT)
@@ -734,7 +736,7 @@ func _build() -> void:
 	_use = _button("Copy", _copy_or_use, "")
 	line.add_child(_use)
 	_note_label = look.paragraph("", 4, 14, look.SOFT)
-	_left.add_child(_note_label)
+	says_of.add_child(_note_label)
 
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -759,10 +761,13 @@ func _build() -> void:
 func _fit() -> void:
 	if _sides == null:
 		return
-	_sides.vertical = size.x < 620
+	_sides.vertical = size.x < 560
 	var wide := size.x - 20.0 if _sides.vertical else clampf(size.x * 0.36, 230.0, 400.0)
 	_left.custom_minimum_size.x = wide
-	_wide = minf(wide, 400.0)
+	# Above the settings the picture is small and its words stand beside it, so that some settings show without scrolling
+	_left.vertical = not _sides.vertical
+	_left.add_theme_constant_override("separation", 6 if _left.vertical else 16)
+	_wide = wide if _left.vertical else clampf(wide * 0.42, 150.0, 220.0)
 	var beside := size.x - 20.0 - (0.0 if _sides.vertical else wide + 22.0)
 	_tile = clampf(floorf((beside - 18.0) / 3.0), 118.0, 230.0)
 	_shot.fit(_wide)
@@ -947,6 +952,19 @@ func _show_land() -> void:
 	_empty(_body)
 	if kind == "front" or kind == "skirmish":
 		_add_grounds(kind)
+	if kind != "other" and _shut() == "":
+		var values := []
+		for one in AFTER:
+			var why := ""
+			if one[0] == "new" and s == null:
+				why = "Only with the map generator."
+			elif one[0] == "saved" and _fitting(book.kept).is_empty():
+				why = "None of your saved maps fits this game mode."
+			values.append({"text": one[1], "on": book.after == one[0], "why": why, "press": func():
+				book.set_after(one[0])
+				refresh()})
+		_add_row({"key": "after", "label": "Next match", "values": values,
+			"tip": "The map after this match, in the same lobby. New one: made with the same settings. Next saved: your saved maps, one after the other."})
 	if kind == "skirmish":
 		var names: Array = game.sandbox_ground.sizes(game.rts_lobby.ground(_lb))
 		if not names.is_empty():
@@ -970,20 +988,6 @@ func _show_land() -> void:
 			_add_row(row)
 	for row in extra:
 		_add_step(row)
-	if kind != "other" and _shut() == "":
-		var values := []
-		for one in AFTER:
-			var why := ""
-			if one[0] == "new" and s == null:
-				why = "Only with the map generator."
-			elif one[0] == "saved" and _fitting(book.kept).is_empty():
-				why = "None of your saved maps fits this game mode."
-			values.append({"text": one[1], "on": book.after == one[0], "why": why, "press": func():
-				book.set_after(one[0])
-				refresh()})
-		_body.add_child(hub.look.gap(4))
-		_add_row({"key": "after", "label": "Next match", "values": values,
-			"tip": "The map after this match, in the same lobby. New one: made with the same settings. Next saved: your saved maps, one after the other."})
 	_focus(_body, had)
 
 
@@ -1189,7 +1193,7 @@ func _show_big() -> void:
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	back.add_child(shade)
-	var view := get_viewport_rect().size
+	var view := get_viewport_rect().size / get_canvas_transform().get_scale()      # the window can be drawn larger
 	back.size = view
 	var shot := Shot.new()
 	var wide := minf(view.x, view.y) - 90.0

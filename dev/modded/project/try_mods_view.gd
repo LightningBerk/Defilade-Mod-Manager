@@ -45,7 +45,7 @@ func run(t: Node) -> void:
 	await t.wait(0.05)
 	var words: String = t.words()
 	t.ok("what is missing comes first", words.find("Bigger Squads") < words.find("Glass UI") and words.find("Glass UI") < words.find("Foot Soldier") and words.find("Foot Soldier") < words.find("Warhammer"))
-	t.ok("each state is counted under words of its own", ["To get (1)", "Other version (1)", "To turn on (1)", "You have these (1)", "Nothing to get (1)", "Only on your PC (1)"].all(func(title): return title.to_lower() in words.to_lower()))
+	t.ok("each state is counted under words of its own", ["To get (1)", "Other version (1)", "To turn on (1)", "You have these (1)", "You don't need these (1)", "Only on your PC (1)"].all(func(title): return title.to_lower() in words.to_lower()))
 	t.ok("equal versions with other files", "Yours has other files" in words)
 	await t.press("Foot Soldier")
 	t.ok("where it was turned off", "in the F9 menu" in t.words())

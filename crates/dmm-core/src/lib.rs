@@ -17,6 +17,8 @@ pub mod developer;
 mod exits;
 pub mod extender;
 mod files;
+#[cfg(feature = "lobby-mods")]
+pub mod fresh;
 pub mod game;
 pub mod inspector;
 pub mod install;

@@ -37,6 +37,35 @@ setInterval(readLobbies, 2000);
 
 const fits = (...texts) => texts.join(" ").toLowerCase().includes($("scenes-find").value.trim().toLowerCase());
 
+// ---- Mods that bring scenarios ----
+
+// After adding only such mods: what they add, and what is still in the way.
+function addsScenarios(mods) {
+  const n = mods.reduce((sum, m) => sum + m.addon.scenarios, 0);
+  const adds = `${mods.length === 1 ? "It adds" : "They add"} ${count(n, "scenario")} to The Scenario Box`;
+  return boxMod() ? adds : `${adds}, which you don't have yet. Get that mod too, or nothing of this shows up in the game`;
+}
+
+const madeWith = (version) => `Made with version ${version} of The Scenario Box, and you have ${boxMod()?.version || "an older one"}. Update The Scenario Box if something in it doesn't work.`;
+
+// In a mod's details.
+function addonSection(mod) {
+  if (!mod.addon) return "";
+  const box = boxMod();
+  const n = mod.addon.scenarios;
+  // One that is on says above that it is missing something.
+  const lacks = !box && !mod.enabled && need(BOX, "This mod needs");
+  const show = box && button("show-scenes", "", () => {
+    $("scenes-find").value = mod.name;
+    showTab("scenarios");
+  }, n === 1 ? "Show it" : `Show all ${n}`);
+  return el("section", "addon-about", el("h3", "", "Scenarios"),
+    el("p", "", `Adds ${count(n, "scenario")} to The Scenario Box. You find ${n === 1 ? "it" : "them"} in the game under Scenarios${mod.enabled ? "" : ", once this is on"}.`),
+    lacks && el("div", "alert", icon("warn"), el("span", "", lacks.text), lacks.action),
+    mod.addon.box_is_older && el("p", "warn", madeWith(mod.addon.made_with)),
+    show);
+}
+
 // ---- What a scenario needs ----
 
 const modOf = (need) => need.key && view.mods.find((m) => sameKey(m, need.key));
@@ -111,6 +140,7 @@ function sceneCard(scene) {
       el("p", "muted", dotted([scene.group, minutes(scene.minutes), scene.seats > 1 && `1 to ${scene.seats} players`]))), play),
     scene.about && el("p", "scene-about", scene.about),
     needList(others, id),
+    scene.made_with && el("p", "warn", madeWith(scene.made_with)),
     why && el("p", "warn", why), get);
 }
 

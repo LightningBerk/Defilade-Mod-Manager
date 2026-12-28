@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # "May these mods be on in this lobby's matches?" Who has to answer, what they answered, and whether it still
 # counts. It knows neither Steam nor the game nor a window: `line` (lobby_line.gd) reads and writes
 # the short texts that each player has in the lobby. Strangers write those, so all of them are
@@ -19,6 +17,7 @@ const CHAT := "dmm_chat"
 const HOST := "dmm_host"
 const BACK := "dmm_back"              # "1" from whoever restarts the game and means to come back
 const LOADER := "dmm_se"
+const APP := "dmm_app"                # version, fingerprint and state of the mod manager. See `app_problem`
 const SET := "dmm_set"                # fingerprints of settings, never the settings
 const ACCENTS := [[0x300, 0x36f], [0x483, 0x489], [0x591, 0x5bd], [0x610, 0x61a], [0x64b, 0x65f], [0xe34, 0xe3a], [0xe47, 0xe4e],
 		[0x1ab0, 0x1aff], [0x1dc0, 0x1dff], [0x20d0, 0x20ff], [0xfe20, 0xfe2f]]
@@ -43,12 +42,17 @@ const KEPT_FOR := 3.0                 # it takes a moment until a lobby is known
 const ONE_BY_ONE := 4.0               # the same after somebody turned on a mod: they may turn on another
 const AWAY := 300.0                   # so long the others are told that somebody is restarting
 
+static var _large: RegEx              # see `read_list`
+static var _quoted: RegEx
+
 var line                             # lobby_line.gd
 var outside := Callable()             # whether somebody is only in the lobby while the others play. See `_is_outside` in main.gd
 var coming_late := Callable()         # whether this player could go into a running match without turning anything off. See `_could_fit` there
 var only_here := []                   # names of the mods that this player keeps to themselves. The others never hear of them
 var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
 var loader := ""                     # version of DefiladeSE on this PC, "" if unknown
+var app := ""                        # this PC's own APP. While it is "", managers aren't compared (only in tries)
+var passed_in := 0                   # the lobby in which this PC's manager was good last. `main.gd` keeps it through a reload
 var settings := {}                   # id -> 6 letters that change with a mod's settings on this PC. See `asking.gd`
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
 
@@ -450,7 +454,8 @@ static func _version(text: String) -> Array:
 
 
 ## For the pop-up: [{id, name, me, way, said}]. `way`: "popup", "chat", "unknown" (just came in),
-## "unreadable", and then `why`: "many" mods, an "older" or "newer" version of these rules, or "broken".
+## "unreadable", and then `why`: "many" mods, an "older" or "newer" version of these rules, "broken", or "app " and what
+## `app_problem` says about their manager.
 func people() -> Array:
 	var out := []
 	for id in _owner_first():
@@ -620,6 +625,9 @@ func look() -> void:
 	if lobby == 0:
 		_tell()
 		return
+	# While the manager is still looking, the others hear nothing instead of something wrong.
+	if app != "":
+		line.set_mark(APP, app if not app.ends_with(" checking") else "")
 	line.set_mark(HAS, RULES)
 	line.set_mark(MODS, _packed)
 	line.set_mark(BACK, "1" if _leaving else "")
@@ -641,6 +649,48 @@ func look() -> void:
 	_look_at_chat()
 	_write()
 	_tell()
+
+
+# What is wrong with somebody's manager. Not anew once a match has begun: nobody's mods go off in a battle because an
+# update came out meanwhile.
+func _look_at_app(one: Dictionary, theirs: String) -> void:
+	if line.phase() == "open" or one.get("app") != "":
+		one.app = app_problem(app, theirs)
+
+
+## What keeps two managers from deciding together, or "". The texts are "<version> <fingerprint> <state>", and `state`
+## is "ok" only if that manager lately asked whether it is the newest one, and is. "old", "unsure" and "changed" are what
+## it said about itself. By comparing: "older", "newer", "other" files under the same version, and "silent" if it said
+## nothing one can read. Somebody who changes their copy can write what they like, so this only helps honest people.
+static func app_problem(mine: String, theirs: String) -> String:
+	if mine == "":
+		return ""
+	var parts := theirs.left(65).split(" ")
+	var own := mine.split(" ")
+	if own.size() != 3 or theirs.length() > 64 or parts.size() != 3 or parts[1].length() != 16 or not parts[1].is_valid_hex_number() or not parts[2] in ["ok", "old", "unsure", "changed", "checking"]:
+		return "silent"
+	var number := _app_number(parts[0])
+	if number.is_empty():
+		return "silent"
+	if parts[2] != "ok":
+		return parts[2] if parts[2] != "checking" else "unsure"
+	if parts[0] == own[0]:
+		return "" if parts[1] == own[1] else "other"
+	return "newer" if number > _app_number(own[0]) else "older"
+
+
+# "0.6.2" and "0.6.2-test.1" as numbers that can be compared. A test version comes before the final one.
+static func _app_number(text: String) -> Array:
+	var of := text.split("-")
+	var number := _version(of[0])
+	if number.is_empty() or of.size() > 2 or (of.size() == 2 and not (of[1].begins_with("test.") and of[1].trim_prefix("test.").is_valid_int())):
+		return []
+	return number + [1 if of.size() == 1 else 0, 0 if of.size() == 1 else number_of(of[1].trim_prefix("test."))]
+
+
+## What is wrong with this player's own manager, as far as it counts in this lobby.
+func my_app() -> String:
+	return _people[line.me()].get("app", "") if _people.has(line.me()) else ""
 
 
 func _forget(lobby: int) -> void:
@@ -693,6 +743,10 @@ func _look_at_people() -> void:
 			one.mods = _mods if _packed != "!" else null
 			one.loader = _version(loader)
 			one.set = _pack_settings()
+			if passed_in == _lobby and line.phase() != "open":
+				one.app = ""         # their mods were loaded anew in the middle of a match
+			_look_at_app(one, app)
+			passed_in = _lobby if one.app == "" else 0
 			continue
 		var mark: String = line.mark_of(id, HAS)
 		if mark == "" and one.has:
@@ -703,6 +757,8 @@ func _look_at_people() -> void:
 		var raw: String = line.mark_of(id, MODS) if one.has else ""
 		one.loader = _version(line.mark_of(id, LOADER)) if one.has else []
 		one.set = line.mark_of(id, SET).left(12 * MOST_SET) if one.has else ""
+		if one.has:
+			_look_at_app(one, line.mark_of(id, APP))
 		if raw != one.raw:
 			one.raw = raw
 			one.mods = unpack(raw)
@@ -731,7 +787,7 @@ func _look_at_people() -> void:
 # With 20 people and their mods, working all of it out takes some milliseconds. That would be felt
 # in a match if it was done in every look.
 func _notice_changes() -> void:
-	var now := [line.owner(), _host, _away.keys(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw, _people[id].loader, _people[id].set])]
+	var now := [line.owner(), _host, _away.keys(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw, _people[id].loader, _people[id].set, _people[id].get("app", "")])]
 	if now != _last_look:
 		_last_look = now
 		_worked_out = {}
@@ -873,7 +929,7 @@ func answer_of(id: int) -> Variant:
 	if not _people.has(id) or question == "":
 		return null
 	if id == line.me():
-		return _said(_mine)
+		return _said(_mine) if my_app() == "" else null
 	match _way(id):
 		"popup":
 			# Whoever leaves can be without any text a moment before they are gone from the lobby. Until the next look
@@ -910,9 +966,9 @@ func _look_at_chat() -> void:
 	if text.length() > 2000 or not ";" in text:
 		return
 	for part in text.get_slice(";", 1).split(","):
-		var id := part.get_slice("=", 0)
-		if id.is_valid_int() and part.get_slice("=", 1) in ["y", "n"]:
-			_from_chat[int(id)] = {"said": part.ends_with("=y"), "code": text.get_slice(";", 0)}
+		var id := number_of(part.get_slice("=", 0))
+		if id != 0 and part.get_slice("=", 1) in ["y", "n"]:
+			_from_chat[id] = {"said": part.ends_with("=y"), "code": text.get_slice(";", 0)}
 
 
 func _read_answer(id: int, text: String) -> Variant:
@@ -964,7 +1020,7 @@ func _next_host() -> int:
 		line.set_mark(HOST, str(here))
 		return here
 	var said: String = line.mark_of(line.owner(), HOST)
-	return int(said) if said.length() < 20 and said.is_valid_int() and _people.has(int(said)) else here
+	return number_of(said) if _people.has(number_of(said)) else here
 
 
 func _tell() -> void:
@@ -988,6 +1044,9 @@ func _way(id: int) -> String:
 
 func _find_way(id: int) -> String:
 	var one: Dictionary = _people[id]
+	if one.has and one.get("app", "") != "":
+		# They may only just have come in, or loaded their mods anew, and Steam passes texts on one by one.
+		return "unknown" if one.app == "silent" and _now - one.since < LATE_AGAIN else "unreadable"
 	if one.has:
 		if one.mods != null:
 			return "popup"
@@ -1012,7 +1071,9 @@ func _why_unreadable(id: int) -> String:
 	if _way(id) != "unreadable":
 		return ""
 	if _people[id].get("other", false):
-		return "newer" if int(line.mark_of(id, HAS)) > int(RULES) else "older"
+		return "newer" if number_of(line.mark_of(id, HAS)) > int(RULES) else "older"
+	if _people[id].get("app", "") != "":
+		return "app " + _people[id].app
 	return "many" if id == line.me() or _people[id].raw == "!" else "broken"
 
 
@@ -1095,14 +1156,14 @@ static func can_show(m: Dictionary) -> bool:
 
 ## A list from another player, or null if anything in it is wrong.
 static func unpack(text: String) -> Variant:
-	var json := JSON.new()
-	if text.length() > 8192 or not text.begins_with("[") or json.parse(text) != OK or not json.data is Array or json.data.size() > MOST_MODS + 1:
+	var list = read_list(text)
+	if list == null or list.size() > MOST_MODS + 1:
 		return null
-	if not json.data.is_empty() and json.data.back() is float:
-		json.data.pop_back()         # see `left_out`
+	if not list.is_empty() and list.back() is float:
+		list.pop_back()              # see `left_out`
 	var out := []
 	var ids := {}
-	for x in json.data:
+	for x in list:
 		if not x is Array or x.size() != 8 or not range(5).all(func(i): return x[i] is String) or not x[5] is float or not x[6] is float or not x[7] is String:
 			return null
 		var m := {"id": x[0], "name": plain(x[1], 60), "version": plain(x[2], 24), "print": x[3], "kind": x[4], "asks": int(clampf(x[5], 0, 3)), "page": int(clampf(x[6], 0, 1e7)), "hint": _hint(x[7])}
@@ -1113,6 +1174,27 @@ static func unpack(text: String) -> Variant:
 	return out
 
 
+## A list that somebody else wrote, or null. Godot writes a line into the log for each letter 0 and for each number that is
+## far too large. A lobby could hold a thousand of them, and it is read again and again, so that would fill the disk. Our own
+## lists have neither.
+static func read_list(text: String) -> Variant:
+	if text.length() > 8192 or not text.begins_with("[") or "\\u0000" in text:
+		return null
+	if _large == null:
+		_quoted = RegEx.create_from_string("(?s)\"(?:[^\"\\\\]++|\\\\.?)*+\"?")
+		_large = RegEx.create_from_string("[0-9]{16}|[0-9.][eE]")
+	if _large.search(_quoted.sub(text, "\"\"", true)) != null:
+		return null
+	var json := JSON.new()
+	return json.data if json.parse(text) == OK and json.data is Array else null
+
+
+# A number that somebody else wrote, 0 for anything else. The largest are Steam's, with 17 digits. Each one that is too
+# large would be a line in the log, too.
+static func number_of(text: String) -> int:
+	return int(text) if text.length() < 19 and text.is_valid_int() else 0
+
+
 static func _is_good(m: Dictionary) -> bool:
 	return m.id != "" and plain(m.id, 100) == m.id and m.print.length() == 12 and m.print.is_valid_hex_number() and m.kind in KINDS
 
@@ -1120,7 +1202,7 @@ static func _is_good(m: Dictionary) -> bool:
 ## How many mods a list doesn't name, because it was too long or because of their ids.
 static func left_out(text: String) -> int:
 	var number := text.get_slice(",", text.get_slice_count(",") - 1).trim_prefix("[").trim_suffix("]")
-	return clampi(int(number), 0, 9999) if text.ends_with("]") and number.is_valid_int() else 0
+	return clampi(number_of(number), 0, 9999) if text.ends_with("]") else 0
 
 
 ## One line without characters that are invisible or turn text around. It only ever goes into labels.
@@ -1130,7 +1212,8 @@ static func plain(text: Variant, most: int) -> String:
 		var u := c.unicode_at(0)
 		if (u >= 0x2000 and u <= 0x200a) or u == 0x3000:
 			out += " "               # wide and narrow spaces, or a name could look like nothing
-		elif u in [0x115f, 0x1160, 0x17b4, 0x17b5, 0x180e, 0x2800, 0xffa0]:
+		elif u in [0x34f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2800, 0xffa0] or (u >= 0x180b and u <= 0x180f) or (u >= 0xfe00 and u <= 0xfe0f) or (u >= 0xfff0 and u <= 0xfffb) \
+				or (u >= 0x1bca0 and u <= 0x1bca3) or (u >= 0x1d173 and u <= 0x1d17a):
 			continue                 # letters that nobody can see
 		elif u < 32 or (u >= 0x7f and u <= 0xa0) or u == 0xad or u == 0x61c or u == 0x3164 or (u >= 0x200b and u <= 0x200f) or (u >= 0x2028 and u <= 0x202e) \
 				or (u >= 0x2060 and u <= 0x206f) or u == 0xfeff or (u >= 0xe0000 and u <= 0xe0fff):

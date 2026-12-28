@@ -73,6 +73,11 @@ class Companion:
 	var _private := {}
 	var _catchup = null
 	var _asking = null
+	var fresh = null                       # fresh.gd, only in the try about it
+	var page: Node
+
+	func say_rest(then := Callable()) -> void:
+		page.open(then)
 
 
 func set_mods(list: Array) -> void:

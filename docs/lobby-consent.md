@@ -1,7 +1,12 @@
 # Asking everybody in the lobby whether mods may be on
 
-For people who work on this. **In development and in no release.** It belongs to the feature `lobby-mods`, which is off
-by default. Read in the game's scripts of v0.1.261 and tried outside the game only (December 2026).
+For people who work on this. If you make a mod and want to say how it works online, read
+[Tell players how your mod works online](lobby-mods-for-authors.md) instead.
+
+**Experimental**, from 0.6.2 on. That word stands in the pop-up and in the first line in chat, and it means: the rules below were tried
+with made-up players and in a made-up game, over and over, but hardly between real ones. So a match can end up with mods off although
+everybody agreed, or with games that differ. What was never tried is in the last section. The word goes away once enough
+matches between real players went well, and not before.
 
 ## The rules in words
 
@@ -75,6 +80,7 @@ player mods stay off.
 | --- | --- |
 | `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
 | `dmm_mods` | The mods that run there, see below. Not one that was switched off under F9 or couldn't start. At most 3,500 bytes. `!` if those that an answer changes don't fit (about 50): then nobody can agree |
+| `dmm_app` | `<version> <fingerprint> <state>` of the manager there, see `app_problem`. Only two managers that are the newest and the same can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_host` | On the lobby's owner: the number of the player whose PC the next match runs on. Only the owner's game knows for sure |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC. Behind the host's `good` can be a list of mods that stay off, also of those that aren't possible right now |
@@ -125,8 +131,8 @@ would load other files than the others have agreed to, or none.
 **Mods a player keeps to themselves** (asked for by the user in December 2026, for mods they are building): under Options, "Mods I'm
 building, only for me". `lobby.json` has their ids in `private`. They aren't in `dmm_mods`, nobody is asked about them, and they hear that the
 match is online, as always. Only that player's own pop-up names them. A mod can't say this about itself: there is no word for it in `mod.json`, or
-any mod could keep quiet. Before this ever ships, somebody has to decide whether players may do it at all, because the others then don't
-know everything that runs. The question in chat says "Mods to agree on", so it doesn't claim to name them all.
+any mod could keep quiet. The others then don't know everything that runs, so versions for players don't have this. Only whoever chose
+some in a test version still sees them there, and can take that back (`can_keep_mods`). The question in chat says "Mods to agree on", so it doesn't claim to name them all.
 
 `dmm_mods` is JSON: `[[id, name, version, print, kind, asks, page, hint], ...]`. `print`: the first 12 letters of
 the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never`, `reload` (its owner has to choose Reload Mods first) or `""` (nobody said: shown as "Not tested online", treated like
@@ -267,12 +273,15 @@ people who come late, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
 menu open or a tiny window: add whatever a player found to break. `hosting.gd` plays whole matches at
 random, with the match on one PC or another, and START pressed too early or taken back. `monkey.tscn` clicks at random, with another `SEED` each time.
+`noise.gd` counts what lands in the log, and how long a frame takes, when others write nonsense beside themselves. Every list and number from
+somebody else goes through `read_list` and `number_of` in `consent.gd` for that, and what is asked for in each frame is only read again once its text is another.
 
 ```
 godot --headless --script dev/lobby/chat_consent.gd
 godot --headless --script dev/lobby/whole_chat.gd -- 60
 PICTURES=<folder> godot --path dev/consent --script "$PWD/dev/lobby/chat_pictures.gd"
 godot --headless --path dev/consent --script rules.gd
+godot --headless --path dev/consent --script noise.gd
 godot --headless --path dev/consent --script setups.gd
 godot --headless --path dev/consent --script crowd.gd
 godot --headless --path dev/consent --script matches.gd [-- part of a test's name]
@@ -287,6 +296,19 @@ SEED=5 godot --path dev/consent monkey.tscn
 
 ## Not tried yet
 
-Tried in the real game (24 December 2026) with one player and a made-up second one: the pop-up, its answers and the small
-button, which covers nothing of the game's page at 1600x900. Not tried: a second real player, other sizes of the window,
-whether a quick match really stays without a question, and how fast Steam passes the marks on.
+Tried in the real game:
+
+- With one player and a made-up second one (v0.1.261, 24 December 2026): the pop-up, its answers and the small button, which covers
+  nothing of the game's page at 1600x900.
+- For one evening with a real player who had no manager (v0.1.277, 27 December 2026): the pop-up worked for the host, and a "y" in chat counted.
+  Whether that player saw our question in the chat isn't proven.
+
+Never tried:
+
+- Two real players who both have the manager: how fast Steam passes the marks on, and whether both decide the same.
+- A whole match in which everybody agreed and a mod that every PC needs is on.
+- Somebody who comes into a running match, a crash and coming back, or the owner leaving, over the internet.
+- More than two real people in a lobby, and answers in other languages than English.
+- Other sizes of the window than 1600x900, and whether a quick match really stays without a question.
+- One part of a mod, such as Gods Eye View, with others in the match.
+- The comparison of managers (`dmm_app`) between two real PCs.

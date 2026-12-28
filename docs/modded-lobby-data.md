@@ -1,6 +1,6 @@
 # What a modded lobby says about its mods
 
-For people who work on this. **In development and in no release** (feature `lobby-mods`). Tried outside the game only, never with
+For people who work on this. **Experimental** (feature `lobby-mods`). Tried outside the game only, never with
 the real Steam (December 2026). The code is `crates/dmm-core/lobby/modded/told.gd`, its tests `dev/modded/project/try_told.gd`, `try_told_lobby.gd`,
 `try_changes.gd` (joining while mods change on both sides) and `try_evening.gd` (one lobby over many matches).
 
@@ -14,7 +14,7 @@ answer (`docs/lobby-consent.md`), never this one: this is an advertisement, writ
 | `mm_mods` | `[[id, name, version, print, kind, asks, page], ..., more]`, at most 7,000 bytes, in load order. The fields are those of `dmm_mods`. `more`: how many had no room, only there if there are any. More fields behind the seventh are ignored |
 | `mm_n` | How many mods in all, so that there is a number even if the list can't be read |
 | `mm_se` | The version of DefiladeSE there |
-| `mm_by` | The Steam number of the owner whose mods these are. If the lobby has another owner by now, one without the manager, nobody could write the list anew, and the room says so |
+| `mm_by` | The Steam number of the owner whose mods these are. If the lobby has another owner by now, one without the manager, nobody could write the list anew, and the room says so. Somebody outside isn't told who owns a lobby, so the reader looks whether that number still has a seat in the game's own `seats`: if not, `left` is true, and `gone` has the words for it |
 
 **Room.** Steam takes 8,192 bytes for one value (its documentation names the limit, the number is from its published headers). About 65 mods fit in full. After that names are cut to 24 letters (with … at the end), then
 versions go, then the names of mods that only the host needs or that only change how things look, then all names. If it's still too long, such mods are left out before those that everybody
@@ -29,7 +29,7 @@ may say that a list shows all mods.
 - Texts lose invisible letters and those that turn text around (`plain` in `consent.gd`). They only ever go into plain labels.
 - A name that looks like an address on the web isn't shown, because a public list is a good place for advertising. The mod's id takes its place.
 - Nothing is downloaded, opened or loaded because of a list. `page` is a number for a page of Defilade on Nexus Mods and may be the wrong one.
-- Texts for which Godot would fill the log (letters 0, numbers that are far too large) are refused before it reads them.
+- Texts for which Godot would fill the log (letters 0, numbers that are far too large) are refused before it reads them (`read_list` in `consent.gd`).
 - The most work that fits into one lobby takes about 4 ms (one computer in the cloud, December 2026). So the browser reads a lobby anew only when its
   texts have changed, and few in each frame.
 

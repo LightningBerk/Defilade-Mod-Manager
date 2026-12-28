@@ -69,6 +69,21 @@ func _as_host() -> void:
 	cy.lobby.say("nobody reads this")
 	await t.wait(0.3)
 	t.ok("one player's chat can be hidden", not "nobody reads this" in _chat())
+	# Two change places just as the host presses: what is open afterwards is about whoever sits there now.
+	await t.press("Show their chat")
+	var there: String = bo.lobby.my_seat()
+	for player in [bo, cy]:
+		lobby.seats[at if player == bo else there] = player.number
+	_room()._press_seat(at)
+	var strip: Control = _room()._rows[at].strip
+	for button in strip.get_children().filter(func(b): return "remove" in b.text.to_lower()):
+		button.pressed.emit()
+	t.ok("a press while two change places is about whoever sits there now", _room()._sure == bo.number, "%d, not %d" % [_room()._sure, bo.number])
+	for player in [bo, cy]:
+		lobby.seats[there if player == bo else at] = player.number
+	_room()._let_go_of_all()
+	_room().refresh()
+	await _seat(at)
 	# Removing takes two presses.
 	await t.press("Remove")
 	await t.wait(0.1)
@@ -77,6 +92,13 @@ func _as_host() -> void:
 	t.ok("and then they are out", await t.until(func(): return cy.lobby.lobby == 0))
 	t.ok("the room says so", await t.until(func(): return "%s left." % cy.link.my_name in _chat()))
 	# A password, set and taken away in the room.
+	await t.press("Set a password")
+	t.ok("the field stands where its button was", _room()._name_edit.has_focus() and t.button("Set a password") == null and t.button("Cancel") != null)
+	await t.type("no")
+	await t.key(KEY_ESCAPE)
+	await t.wait(0.1)
+	var on = t.get_viewport().gui_get_focus_owner()
+	t.ok("one Esc closes it, on the button it began with", not _room()._name_edit.is_visible_in_tree() and on != null and t.text_of(on) == "SET A PASSWORD" and not t.hub.line.locked(), str(on))
 	await t.press("Set a password")
 	await t.type("open sesame")
 	await t.key(KEY_ENTER)
@@ -107,6 +129,7 @@ func _as_guest() -> void:
 	var lobby: Node = t.me.lobby
 	await t.wait(0.3)
 	t.ok("a password is asked for", _room()._door.visible and not _room()._inside.visible)
+	t.ok("one can type it at once", _room()._door_edit.has_focus())
 	for word in ["wrong", "secret"]:
 		_room()._door_edit.text = word
 		await t.press("Join")
@@ -114,6 +137,8 @@ func _as_guest() -> void:
 		if word == "wrong":
 			t.ok("a wrong one is told", _room()._door.visible and "wrong" in _room()._door_text.text, _room()._door_text.text)
 	t.ok("the right one lets in", _room()._inside.visible and lobby.my_seat() != "")
+	var now: Control = t.get_viewport().gui_get_focus_owner()
+	t.ok("and the focus goes on to Ready", now != null and t.text_of(now) == "READY", t.text_of(now) if now != null else "nowhere")
 	t.ok("a guest has nothing of the host's", t.button("Rename") == null and t.button("Shuffle") == null)
 	await _seat(lobby.seat_of(host.number))
 	t.ok("and can't move or remove", t.button("Move") == null and t.button("Remove") == null)
@@ -122,7 +147,7 @@ func _as_guest() -> void:
 	t.ok("a guest takes a seat", await t.until(func(): return lobby.my_seat() == "e2"))
 	await t.press("Ready")
 	t.ok("and is ready", await t.until(func(): return host.lobby.is_ready(t.me.number)))
-	await t.press("Not ready")
+	await t.press("Cancel ready")
 	t.ok("or not", await t.until(func(): return not host.lobby.is_ready(t.me.number)))
 	await t.press("Ready")
 	host.lobby.set_map_word("MADE UP SAND")

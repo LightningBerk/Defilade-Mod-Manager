@@ -2,13 +2,15 @@
 //!
 //! They inform and never stop anybody. What the author says in `mod.json` counts first. Where
 //! nobody has said anything, the tag says so, because not finding a limit proves nothing.
-//! What a development build can do about a limit is added outside of this file.
+//! A mod with scenarios for The Scenario Box has a tag that says so.
+//! What an agreed lobby can do about a limit is added outside of this file.
 
 use crate::{
     game::{Build, Game},
     mods::{self, read_json, Mod},
     online::{Answer, Record, Why},
     order::Key,
+    scenarios::Addon,
     settings::{self, BattleProcess},
 };
 use serde::Serialize;
@@ -21,6 +23,8 @@ const ONLINE: &str = "lobby_mods";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum About {
+    /// It brings scenarios for The Scenario Box.
+    Addon,
     Online,
     Battle,
 }
@@ -59,12 +63,28 @@ pub fn all(game: &Game, found: &[(Mod, Arc<Record>)]) -> Vec<Tagged> {
     let loads = found.iter().filter(|(m, _)| m.problem.is_none());
     let tagged = loads.map(|(m, record)| {
         let manifest = read_json(&mods::path_of(game, m).join("mod.json")).unwrap_or_default();
-        let mut tags = vec![online(&manifest, record)];
+        let mut tags: Vec<_> = m.addon.iter().map(addon).collect();
+        tags.push(online(&manifest, record));
         tags.extend(battles.as_ref().map(|b| b.tag(&m.id, &manifest)));
         let key = Key::of(m);
         Tagged { key, tags }
     });
     tagged.collect()
+}
+
+fn addon(addon: &Addon) -> Tag {
+    let what = match addon.scenarios {
+        1 => "a scenario".into(),
+        n => format!("{n} scenarios"),
+    };
+    Tag {
+        about: About::Addon,
+        label: "Scenario Box addon",
+        text: format!("Adds {what} to The Scenario Box, which it needs. In the game, they are under Scenarios."),
+        more: None,
+        sure: true,
+        listed: true,
+    }
 }
 
 fn online(manifest: &Value, record: &Record) -> Tag {

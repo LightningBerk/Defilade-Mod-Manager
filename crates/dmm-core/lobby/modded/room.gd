@@ -1,6 +1,4 @@
 extends VBoxContainer
-# dmm-lobby-mods-not-for-release
-#
 # The page `room`: who is in our lobby and where they sit, chat, Ready and Start, and beside them the
 # panels for match, map and mods. It decides nothing about a match. Everything goes through line.gd,
 # seats.gd and settings.gd, and what others wrote goes into plain labels, cut.
@@ -8,17 +6,22 @@ extends VBoxContainer
 const EDGE := 2
 const PASSWORD_MOST := 24
 const MARK_LATE := 6.0               # seconds
+const SILENT_LATE := 20.0            # the same for what their manager says, which it has to look up first
 const WITHOUT := "They see Defilade's own lobby page and can play along. Mods that everybody needs stay off while they are here."
+const MANAGERS := {"old": "Manager outdated", "older": "Manager outdated", "newer": "Newer manager than yours", "unsure": "Manager not checked", "changed": "Manager changed", "other": "Not the same manager", "silent": "Manager says no version"}
 const TABS := [["settings", "Match"], ["maps", "Map"], ["mods_view", "Mods"]]
 const NAME_MOST := 28
 const TITLE_MOST := 40
 const SAY_MOST := 120                # the game cuts there
 const KEPT := 100                    # lines in the chat box
+const CHAT_LINES := 90.0             # high at least, and what it can go down to
+const CHAT_LEAST := 40.0
 const SURE := 3.0                    # seconds in which the second press on Remove counts
 const SETTLE := 1.2                  # changes of the host are told together once they pause for so long
 const LONGEST := 5.0                 # and at the latest after this
 const NO_NAME := "a player"          # what the game says while it doesn't know one
 const NAME_LATE := 5000
+const SEAT_LATE := 3000
 const COMPANION := "[Mods] "         # what our companion writes for people without the manager
 const TONES := {"text": "INK", "soft": "SOFT", "faint": "FAINT", "good": "GOOD", "warn": "WARN"}
 const WORDS := {"game": "Game", "mode": "Mode", "rules": "Rules"}
@@ -35,6 +38,7 @@ var _door: Control
 var _door_edit: LineEdit
 var _door_text: Label
 var _inside: Control
+var _typing: HBoxContainer           # stands in place of the tools while a host types
 var _name_edit: LineEdit
 var _typing_for := ""                # what is typed in there: "name" or "password"
 var _about: Label
@@ -63,6 +67,7 @@ var _sure := 0                       # the player whom a second press removes
 var _sure_for := 0.0
 var _muted := {}
 var _lobby := 0
+var _begun := 0                      # when this lobby was seen first
 var _seen := {}                      # id -> name, who was here at the last look
 var _coming := {}                    # id -> when they came, until their name is there
 var _where := {}                     # id -> seat
@@ -81,6 +86,7 @@ var _mods_shown := ""
 var _mods_known := {}                # the last list of mods that could be read: raw, by, mods (id -> name and version), more
 var _was_ready := false
 var _phase := ""
+var _silent := {}                    # person -> since when their manager says nothing about itself
 var _unmarked := {}                  # person -> since when they are here without a mark of the manager
 var _look_again := 0.0
 var _ready_left := ""                # who was ready when the last match ended, until that changes
@@ -120,32 +126,49 @@ func closed() -> void:
 
 ## Escape closes what is open here first. Leaving the lobby has a button of its own.
 func back() -> bool:
-	if _moving != 0 or not _strip.is_empty() or _name_edit.visible:
+	if _typing.visible:
+		_stop_typing()
+		return true
+	if _moving != 0 or not _strip.is_empty():
 		_let_go_of_all()
 		refresh()
 		return true
-	return false
+	return _panels.settings.fold_up()
+
+
+## One begins on what comes next, not on the first seat. At the door that is the password.
+func wants_foot() -> bool:
+	return _line.at_door() == ""
 
 
 func foot() -> Array:
-	var out := []
 	if _line.number() == 0:
-		return out
+		return []
+	# The way on stands at the right end, as on every page. Leaving stands far from it.
+	var leave := {"text": "Leave", "press": _leave, "main": false, "off": ""}
 	if _line.at_door() != "":
-		out.append({"text": "Join", "press": _knock, "main": true, "off": ""})
-	elif _line.joinable():
-		out.append({"text": "Join the match", "press": _hub.matches.go_in, "main": true, "off": ""})
-	elif _line.phase() != "open":
-		out.append({"text": "Join the match", "press": func(): pass, "main": true, "off": _match_words()})
-	elif _line.i_am_owner():
-		out.append({"text": "Start", "press": _start, "main": true, "off": _why_not_start()})
-	else:
-		var ready := _am_ready()
-		out.append({"text": "Not ready" if ready else "Ready", "press": _set_ready.bind(not ready), "main": not ready, "off": ""})
-	if _line.at_door() == "":
-		out.append({"text": "Invite friends", "press": _line.invite, "main": false, "off": ""})
-	out.append({"text": "Leave", "press": _leave, "main": false, "off": ""})
-	return out
+		return [leave, {"text": "Join", "press": _knock, "main": true, "off": ""}]
+	var invite := {"text": "Invite friends", "press": _line.invite, "main": false, "off": ""}
+	if _line.joinable():
+		return [leave, invite, {"text": "Join the match", "press": _hub.matches.go_in, "main": true, "off": "", "careful": true}]
+	if _line.phase() != "open":
+		return [leave, invite, {"text": "Join the match", "press": func(): pass, "main": true, "off": _match_words()}]
+	if _line.i_am_owner():
+		var alone := _has_nobody()
+		invite.main = alone      # a match against nobody can be started, but isn't what somebody new is here for
+		var start := {"text": "Start", "press": _start, "main": not alone, "off": _why_not_start(), "careful": true}
+		return [leave, start, invite] if alone else [leave, invite, start]
+	var ready := _am_ready()
+	return [leave, invite, {"text": "Cancel ready" if ready else "Ready", "press": _set_ready.bind(not ready), "main": not ready, "off": ""}]
+
+
+## Going to the menu doesn't leave the lobby, so the button says where it leads.
+func back_words() -> String:
+	return "Main menu"
+
+
+func _has_nobody() -> bool:
+	return _people_here().size() == 1 and not _seats.sides().any(func(side): return side.seats.any(func(s): return s.id == 0 and _ai_at(s.seat) != ""))
 
 
 # --- Building ------------------------------------------------------------------------------------
@@ -161,6 +184,10 @@ func _build() -> void:
 	_door_edit = _look.field("Password", PASSWORD_MOST)
 	_door_edit.secret = true
 	_door_edit.text_submitted.connect(func(_t): _knock())
+	_door_edit.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			_door_edit.accept_event()
+			_hub.window.back())
 	door.body.add_child(_door_edit)
 
 	_inside = _look.column(12)
@@ -211,6 +238,7 @@ func _build() -> void:
 	# Outside of what scrolls, so that many seats never hide them.
 	_tools = _look.flow()
 	left.add_child(_tools)
+	_build_typing(left)
 	_build_chat(left)
 	_left.resized.connect(_fit)
 
@@ -236,6 +264,8 @@ func _build() -> void:
 			frame.add_child(both)
 		else:
 			frame.add_child(panel)
+		if entry[0] == "settings":
+			panel.wants_map.connect(_show_tab.bind("maps"))
 		_panels[entry[0]] = panel
 		_frames[entry[0]] = frame
 		var tab: Button = _look.chip(entry[1])
@@ -256,11 +286,26 @@ func _build_head() -> void:
 	_status = _look.paragraph("", 3, 15, _look.SOFT, 560)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	head.add_child(_status)
+
+
+# One field for the few things a host types, right where the button for it was.
+func _build_typing(into: Control) -> void:
+	_typing = _look.row(6)
+	_typing.hide()
+	into.add_child(_typing)
 	_name_edit = _look.field("Name of the lobby", TITLE_MOST)
-	_name_edit.custom_minimum_size.x = 360
+	_name_edit.size_flags_horizontal = SIZE_EXPAND_FILL
 	_name_edit.text_submitted.connect(_named)
-	_name_edit.hide()
-	head.add_child(_name_edit)
+	# A field keeps the first Esc to itself
+	_name_edit.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			_name_edit.accept_event()
+			_stop_typing())
+	_typing.add_child(_name_edit)
+	for one in [["Save", func(): _named(_name_edit.text)], ["Cancel", _stop_typing]]:
+		var made := _small(one[0], one[1])
+		made.size_flags_vertical = SIZE_SHRINK_CENTER
+		_typing.add_child(made)
 
 
 func _build_chat(into: Control) -> void:
@@ -269,7 +314,7 @@ func _build_chat(into: Control) -> void:
 	_chat_card = card.pane
 	into.add_child(card.pane)
 	_chat_scroll = _look.scroll()
-	_chat_scroll.custom_minimum_size.y = 90
+	_chat_scroll.custom_minimum_size.y = CHAT_LINES
 	card.body.add_child(_chat_scroll)
 	_chat = _look.column(3)
 	_chat.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -284,8 +329,13 @@ func _build_chat(into: Control) -> void:
 
 ## The seats take the room they need, but never so much that the chat has none.
 func _fit() -> void:
-	var rest := _chat_card.get_combined_minimum_size().y + 10.0 + (_tools.get_combined_minimum_size().y + 10.0 if _tools.visible else 0.0)
-	_people.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y + 2 * EDGE, maxf(_left.size.y - rest, 100.0))
+	var rest := _chat_card.get_combined_minimum_size().y - _chat_scroll.custom_minimum_size.y + 10.0 \
+		+ (_tools.get_combined_minimum_size().y + 10.0 if _tools.visible else 0.0) \
+		+ (_typing.get_combined_minimum_size().y + 10.0 if _typing.visible else 0.0)
+	var wanted := _list.get_combined_minimum_size().y + 2 * EDGE
+	# Many seats in a small window: the chat gives up lines before a seat has to be scrolled to
+	_chat_scroll.custom_minimum_size.y = clampf(_left.size.y - rest - wanted, CHAT_LEAST, CHAT_LINES)
+	_people.custom_minimum_size.y = minf(wanted, maxf(_left.size.y - rest - _chat_scroll.custom_minimum_size.y, 100.0))
 
 
 func _show_tab(name: String) -> void:
@@ -305,8 +355,15 @@ func refresh() -> void:
 	if _lobby != _line.number():
 		_begin()
 	var at_door: bool = _line.at_door() != ""
+	var moved := _door.visible != at_door
 	_door.visible = at_door
 	_inside.visible = not at_door
+	# Only the lobby's owner says whether there is a door, so it can come after the page
+	if moved and is_visible_in_tree():
+		if at_door:
+			_door_edit.grab_focus()
+		else:
+			_hub.window.focus_main.call_deferred()
 	if at_door:
 		_draw_door()
 		return
@@ -327,10 +384,12 @@ func refresh() -> void:
 ## Another lobby. Nothing of the last one may stay on the screen.
 func _begin() -> void:
 	_lobby = _line.number()
+	_begun = Time.get_ticks_msec()
 	_mods_shown = ""
 	_phase = _line.phase()
 	_ready_left = ""
 	_unmarked = {}
+	_silent = {}
 	_let_go_of_all()
 	_muted = {}
 	_seen = {}
@@ -379,8 +438,8 @@ func _let_go_of_all() -> void:
 	_strip = {}
 	_moving = 0
 	_sure = 0
-	if _name_edit.visible:
-		_name_edit.hide()
+	_typing.hide()
+	_tools.visible = _tools.get_child_count() > 0
 
 
 ## Whoever was removed can stay in Steam's lobby until their game has heard of it.
@@ -413,11 +472,15 @@ func _draw_head() -> void:
 	var about := PackedStringArray()
 	if _panels.settings.has_method("summary"):
 		about.append(_look.plain(_panels.settings.summary(), 160))
-	var map := str(_words_now().get("map", ""))
-	if map != "":
-		about.append(map)
+	# Before the map: the end of a long line is cut off
 	if _line.locked():
 		about.append("with a password")
+	var words := _words_now()
+	var map := str(words.get("map", ""))
+	if map != "":
+		# Season and size: what people want to know of a map before they look at it.
+		var detail := Array(str(words.get("detail", "")).split(", ", false)).slice(0, 2)
+		about.append(", ".join(PackedStringArray([map] + detail.map(func(part): return part.left(1).to_lower() + part.substr(1)))))
 	_set_text(_about, "  ·  ".join(about))
 
 
@@ -426,23 +489,32 @@ func _start_naming() -> void:
 
 
 func _start_password() -> void:
-	_type_for("password", "New password, then Enter", "", PASSWORD_MOST)
+	_type_for("password", "New password", "", PASSWORD_MOST)
 
 
-# One field for the few things a host types.
 func _type_for(what: String, hint: String, text: String, most: int) -> void:
 	_typing_for = what
 	_name_edit.placeholder_text = hint
 	_name_edit.max_length = most
 	_name_edit.text = text
-	_name_edit.show()
+	_typing.show()
+	_tools.hide()
+	_fit()
 	_name_edit.grab_focus()
 	_name_edit.select_all()
 
 
-func _named(text: String) -> void:
-	_name_edit.hide()
+# Back to the button that it began with.
+func _stop_typing() -> void:
 	_name_edit.text = ""
+	_typing.hide()
+	_tools.visible = _tools.get_child_count() > 0
+	_fit()
+	if _tools.visible:
+		_tools.get_child(1 if _typing_for == "password" and _tools.get_child_count() > 1 else 0).grab_focus()
+
+
+func _named(text: String) -> void:
 	if _line.i_am_owner() and _typing_for == "name":
 		_line.set_title(_look.plain(text, TITLE_MOST))
 	elif _line.i_am_owner() and text.strip_edges() != "":
@@ -450,8 +522,7 @@ func _named(text: String) -> void:
 		_tell_password("The lobby has a new password now. Whoever is here stays.")
 	_hub.window.refresh()
 	_draw_head()
-	if _tools.get_child_count() > 0:
-		_tools.get_child(0).grab_focus()
+	_stop_typing()
 
 
 func _open_to_all() -> void:
@@ -512,6 +583,9 @@ func _build_seat(seat: String) -> Control:
 	all.add_child(line)
 	var without: Label = _look.label("Without the manager", 12, _look.FAINT)
 	without.tooltip_text = WITHOUT
+	var edge := StyleBoxEmpty.new()
+	edge.content_margin_left = 23            # below the name
+	without.add_theme_stylebox_override("normal", edge)
 	without.mouse_filter = MOUSE_FILTER_PASS
 	without.hide()
 	all.add_child(without)
@@ -553,6 +627,37 @@ func _is_without(id: int) -> bool:
 	return Time.get_ticks_msec() - _unmarked[id] > MARK_LATE * 1000
 
 
+# Under each name: whether their manager is as new as ours and the same. Only that decides whether anybody can agree to mods.
+func _draw_manager(at: Label, person) -> void:
+	var words := ""
+	var kind := "faint"
+	var tip := WITHOUT
+	if person != null and _is_without(person.id):
+		words = "Without the manager"
+	elif person != null:
+		var wrong = _seats.manager_problem(person.id)
+		if wrong == "":
+			words = "Manager checked"
+			tip = "Their mod manager says that it's the newest version, and it's the same as yours."
+			if person.id == _line.me():
+				tip = "Your mod manager is the newest version."
+		elif wrong != null and (wrong != "silent" or Time.get_ticks_msec() - _since(person.id) > SILENT_LATE * 1000):
+			words = MANAGERS.get(wrong, MANAGERS.silent)
+			kind = "warn"
+			tip = "Mods that need everybody's yes stay off as long as somebody's mod manager isn't the newest one, or not the same as the others'. You can play without them."
+	_set_text(at, words, kind)
+	at.tooltip_text = tip
+	at.visible = words != ""
+
+
+# When their manager was first seen to say nothing. What it says can come a moment after its mark.
+func _since(id: int) -> int:
+	if not _silent.has(id):
+		_silent[id] = Time.get_ticks_msec()
+		_look_again = SILENT_LATE + 0.2
+	return _silent[id]
+
+
 func _draw_seat(seat: Dictionary, person) -> void:
 	var row: Dictionary = _rows[seat.seat]
 	var open: bool = _line.phase() == "open"
@@ -590,7 +695,7 @@ func _draw_seat(seat: Dictionary, person) -> void:
 		tag = "" if here else ("Swap" if person != null else "Put here")
 	_set_text(row.words, words, "faint" if person == null and ai == "" else "text")
 	_set_text(row.tag, tag, kind)
-	row.without.visible = person != null and _is_without(person.id)
+	_draw_manager(row.without, person)
 	main.tooltip_text = words if person != null and words.length() > 10 else ""      # it may be cut off
 	main.disabled = off
 	main.focus_mode = FOCUS_NONE if off else FOCUS_ALL
@@ -647,7 +752,8 @@ func _draw_strip() -> void:
 			_strip = {}
 			mine = false
 		var buttons: Array = _strip_buttons() if mine else []
-		var drawn := str(buttons.map(func(b): return [b[0], b.size() > 2]))
+		# With whom they are for: two people can change places in the moment of the press, and the words stay the same.
+		var drawn := str([_strip.get("id", 0) if mine else 0, buttons.map(func(b): return [b[0], b.size() > 2])])
 		row.strip.visible = not buttons.is_empty()
 		if drawn == row.strip_drawn:
 			continue
@@ -783,7 +889,7 @@ func _draw_loose(people: Array) -> void:
 	var entries := []
 	for one in people:
 		if one.waits_at_door or one.seat == "":
-			entries.append([one.id, _look.plain(one.name, NAME_MOST), one.waits_at_door, _sure == one.id])
+			entries.append([one.id, _look.plain(one.name, NAME_MOST), one.waits_at_door, _sure == one.id, one.id == _line.me()])
 	var shown := str([entries, _line.i_am_owner()])
 	if shown == _loose_shown:
 		return
@@ -794,7 +900,7 @@ func _draw_loose(people: Array) -> void:
 	for entry in entries:
 		var row := HBoxContainer.new()
 		var words := "%s hasn't given the password yet" if entry[2] else "%s has no seat"
-		var label: Label = _text(words % entry[1], "faint")
+		var label: Label = _text(words % entry[1] if not entry[4] else "You have no seat yet", "faint" if not entry[4] else "text")
 		label.size_flags_horizontal = SIZE_EXPAND_FILL
 		row.add_child(label)
 		if _line.i_am_owner() and entry[0] != _line.me():
@@ -817,7 +923,12 @@ func _draw_tools() -> void:
 		if _line.locked():
 			tools.append(["Remove password", _open_to_all])
 		if _seats.why_no_move() == "" and _people_here().filter(func(p): return p.seat != "").size() > 1:
-			tools.append(["Shuffle players", func(): _tell(_seats.shuffle())])
+			tools.append(["Shuffle", func(): _tell(_seats.shuffle())])
+			if not _seats.opposite().is_empty():
+				tools.append(["Swap sides", func(): _tell(_seats.swap_sides(_panels.settings.rules.move_bots))])
+	# The match has started, or the lobby is somebody else's now
+	if _typing.visible and not (_line.i_am_owner() and _line.phase() == "open"):
+		_stop_typing()
 	var shown := str(tools.map(func(t): return t[0]))
 	if shown == _tools_shown:
 		return
@@ -827,7 +938,7 @@ func _draw_tools() -> void:
 		old.queue_free()
 	for tool in tools:
 		_tools.add_child(_small(tool[0], tool[1]))
-	_tools.visible = not tools.is_empty()
+	_tools.visible = not tools.is_empty() and not _typing.visible
 	_fit()
 
 
@@ -867,6 +978,11 @@ func _tell_people(people: Array) -> void:
 	var me: int = _line.me()
 	var seat := str(where.get(me, ""))
 	if _where.get(me, "") != "" and seat != _where[me] and seat != _asked_for:
+		# Whoever was ready was ready for the side they sat on.
+		var was := _side_of(_where[me])
+		if _am_ready() and not _line.i_am_owner() and _line.phase() == "open" and seat != "" and was >= 0 and was != _side_of(seat):
+			_line.set_ready(false)
+			_note("You are on the other side now, so you aren't ready any more.")
 		_note("You sit at %s now." % _seats.words_for(seat) if seat != "" else "You have no seat any more.")
 	if seat != "" and seat == _asked_for:
 		_asked_for = ""
@@ -876,6 +992,13 @@ func _tell_people(people: Array) -> void:
 		_moving = 0
 	if not now.has(_sure) and not people.any(func(p): return p.id == _sure):
 		_sure = 0
+
+
+func _side_of(seat: String) -> int:
+	for side in _seats.sides():
+		if side.seats.any(func(one): return one.seat == seat):
+			return side.side
+	return -1
 
 
 func _words_now() -> Dictionary:
@@ -1061,7 +1184,7 @@ func _draw_mods() -> void:
 		return
 	_mods_shown = now
 	var found: Dictionary = _hub.told.read(_line.data)
-	var compared := {}
+	var compared := {"own": true} if _line.i_am_owner() else {}
 	var judge: Script = _hub.part("compare")
 	if not _line.i_am_owner() and judge.get_script_method_list().any(func(m): return m.name == "compare"):
 		compared = judge.compare(found.mods if found.ok else null, mine, found.more)
@@ -1138,23 +1261,69 @@ func _draw_status(people: Array) -> void:
 	elif _line.i_am_owner():
 		# What START waits for stands beside it.
 		if _why_not_start() == "":
-			text = ("Everybody is ready." if _ready_left == "" else "Everybody is still ready from the last match.") if people.size() > 1 else "Nobody else is here yet."
-			kind = "good" if people.size() > 1 else "soft"
+			text = ("Everybody is ready." if _ready_left == "" else "Everybody is still ready from the last match.") if people.size() > 1 else "Everybody is ready. The others are bots."
+			kind = "good"
+			var empty := _empty_side()
+			if _has_nobody():
+				text = _what_alone()
+				kind = "text"
+			elif empty != "":
+				text = "Everybody is ready, but nobody is on the %s side." % empty
+				kind = "text"
 			# Only said, because the host may start all the same.
 			var away := people.filter(func(p): return p.id in _not_back())
 			if not away.is_empty():
 				text = "%s %s still at the end of the last match." % [_names(away), "is" if away.size() == 1 else "are"]
 				kind = "soft"
 	elif not _am_ready():
-		text = "Press Ready when you want to play."
+		text = _without_seat() if _seats.seat_of(_line.me()) == "" else "Press Ready when you want to play."
 	elif _not_ready(people).is_empty():
-		text = "Everybody is ready. %s starts the match." % _look.plain(_name_of(_line.owner_number()), NAME_MOST)
-		kind = "good"
+		var host: String = _look.plain(_name_of(_line.owner_number()), NAME_MOST)
+		var empty := _empty_side()
+		if empty != "":
+			text = "Everybody is ready, but nobody is on the %s side. %s starts the match." % [empty, host]
+			kind = "text"
+		elif _ready_left != "":
+			text = "You are still ready from the last match. %s starts the next one." % host
+			kind = "text"
+		else:
+			text = "Everybody is ready. %s starts the match." % host
+			kind = "good"
 	else:
 		text = "Waiting for %s." % _names(_not_ready(people))
 	if text == "" and _line.status() != "":
 		text = _look.plain(_line.status(), 160)
 	_set_text(_status, text, kind)
+
+
+## The name of the one side of two on which there is neither a player nor a bot, or "". Only said, never in the way.
+func _empty_side() -> String:
+	var sides: Array = _seats.sides()
+	if sides.size() != 2:
+		return ""
+	for side in sides:
+		if not side.seats.is_empty() and side.seats.all(func(s): return s.id == 0 and _ai_at(s.seat) == ""):
+			return side.name
+	return ""
+
+
+## What somebody does who has just opened a lobby.
+func _what_alone() -> String:
+	var more := " or add bots" if _can_ai() else ""
+	if _line.is_public() == null:
+		return "Nobody else is here any more. Invite friends%s." % more
+	if _line.is_public() == false:
+		return "Nobody else is here yet. Only friends find this lobby. Invite them%s." % more
+	return "Nobody else is here yet. Others find this lobby in the list%s. Invite friends%s." % [", but need its password" if _line.locked() else "", more]
+
+
+# The game gives a seat to whoever comes in, a moment later.
+func _without_seat() -> String:
+	if Time.get_ticks_msec() - _begun < SEAT_LATE:
+		_look_again = SEAT_LATE / 1000.0
+		return ""
+	var free: bool = _seats.sides().any(func(side): return side.seats.any(func(s): return s.id == 0 and _ai_at(s.seat) == ""))
+	return "Choose a free seat, then press Ready." if free else "All seats are taken. Wait for one, or ask %s for more." % _look.plain(_name_of(_line.owner_number()), NAME_MOST)
 
 
 ## Who still has the last match on their screen. Only known of players with the manager.

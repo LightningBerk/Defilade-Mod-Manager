@@ -34,6 +34,8 @@ const MAX_LOBBIES: usize = 200;
 const MAX_TITLE: usize = 80;
 const MAX_ABOUT: usize = 400;
 const MAX_ID: usize = 64;
+/// Bytes of a `pack.json` that is read at every refresh. The mod itself takes no larger one.
+const MAX_PACK: u64 = 2 * 1024 * 1024;
 
 /// What the player wants to see in the game. The mod does it at the main menu.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +61,17 @@ pub struct Need {
     pub page: Option<u32>,
 }
 
+/// What a mod that brings scenarios says about itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Addon {
+    /// How many it names.
+    pub scenarios: usize,
+    /// The version of The Scenario Box it was made with. Empty if it doesn't say.
+    pub made_with: String,
+    /// The installed one is older than that. Most scenarios can be played all the same.
+    pub box_is_older: bool,
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Scenario {
     /// The name of its folder, which is how the mod knows it.
@@ -74,6 +87,8 @@ pub struct Scenario {
     pub seats: usize,
     /// Its map isn't chosen yet, so it can't be played.
     pub unfinished: bool,
+    /// The version of The Scenario Box it was made with, if the installed one is older.
+    pub made_with: Option<String>,
     /// Every mod that has to be on for it, The Scenario Box first.
     pub needs: Vec<Need>,
 }
@@ -131,6 +146,51 @@ fn need(mods: &[Mod], id: &str, page: Option<u32>) -> Need {
         key: m.map(Key::of),
         on: m.is_some_and(|m| m.enabled),
         page: own_page.or(page),
+    }
+}
+
+fn names_of(pack: &Value) -> impl Iterator<Item = &str> {
+    let names = pack["scenarios"].as_array().into_iter().flatten();
+    let names = names.filter_map(|n| n.as_str()).filter(|n| is_id(n));
+    names.take(MAX_SCENARIOS)
+}
+
+/// The version of The Scenario Box that a pack was made with, which its editor writes down.
+fn made_with(pack: &Value) -> String {
+    let text = pack["needs_box"].as_str().unwrap_or_default();
+    match version(text) {
+        Some(_) => one_line(text, MAX_ID),
+        None => String::new(),
+    }
+}
+
+fn is_older(own: &str, wanted: &str) -> bool {
+    matches!((version(own), version(wanted)), (Some(own), Some(wanted)) if own < wanted)
+}
+
+/// What a mod's folder says about the scenarios in it. Nothing if there are none.
+pub(crate) fn addon(dir: &Path) -> Option<Addon> {
+    let file = dir.join("pack.json");
+    let about = fs::symlink_metadata(&file).ok()?;
+    if !about.is_file() || about.len() > MAX_PACK || dir.ends_with(BOX) {
+        return None;
+    }
+    let pack = read_json(&file).ok()?;
+    let scenarios = names_of(&pack).count();
+    (scenarios > 0).then(|| Addon {
+        scenarios,
+        made_with: made_with(&pack),
+        box_is_older: false,
+    })
+}
+
+/// Notes which mods were made with a newer version of The Scenario Box than the installed one.
+pub(crate) fn compare_with_box(mods: &mut [Mod]) {
+    let Some(own) = copy_of(mods, BOX).map(|m| m.version.clone()) else {
+        return;
+    };
+    for a in mods.iter_mut().filter_map(|m| m.addon.as_mut()) {
+        a.box_is_older = is_older(&own, &a.made_with);
     }
 }
 
@@ -311,10 +371,15 @@ fn pack(dir: &Path, group: &str, mods: &[Mod], owner: Option<&Mod>) -> Vec<Scena
             ids.extend(manifest.depends.into_iter().filter(|d| d != BOX));
         }
     }
-    let needs = with_theirs(mods, ids);
+    let mut needs = with_theirs(mods, ids);
+    for n in needs.iter_mut().filter(|n| n.page.is_none()) {
+        // The maker can write down where the mods for it are found.
+        let page = number(&about["pages"][&n.id], 9_999_999);
+        n.page = Some(page).filter(|p| *p > 0);
+    }
+    let own = copy_of(mods, BOX).map_or("", |m| &m.version);
+    let made_with = Some(made_with(&about)).filter(|v| is_older(own, v));
     let words = words(dir, &about);
-    let names = about["scenarios"].as_array().into_iter().flatten();
-    let names = names.filter_map(|n| n.as_str()).filter(|n| is_id(n));
     let read = |name: &str| {
         let path = dir.join("scenarios").join(format!("{name}.json"));
         let s = is_file(&path).then(|| read_json(&path).ok()).flatten()?;
@@ -333,10 +398,11 @@ fn pack(dir: &Path, group: &str, mods: &[Mod], owner: Option<&Mod>) -> Vec<Scena
             minutes: number(&s["minutes"], 600),
             seats: s["seats"].as_object().map_or(0, |s| s.len()),
             unfinished: code.starts_with("NOT-CHOSEN"),
+            made_with: made_with.clone(),
             needs: needs.clone(),
         })
     };
-    names.take(MAX_SCENARIOS).filter_map(read).collect()
+    names_of(&about).filter_map(read).collect()
 }
 
 /// What a pack says in English, or in the first language it has.
@@ -460,6 +526,62 @@ mod tests {
         let got: Vec<_> = all.iter().map(|s| (&*s.pack, &*s.group)).collect();
         let expected: Vec<_> = cases.iter().map(|c| (c.0, c.3)).collect();
         assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn knows_the_mods_that_bring_scenarios() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let root = &g.mod_roots[0];
+        let off = t.path().join("mods_disabled");
+        // What the pack says, and what comes of it.
+        let cases = [
+            ("river", json!("0.2"), ("0.2", true)),
+            ("roads", json!("0.1.0"), ("0.1.0", false)),
+            ("fields", json!("0.1"), ("0.1", false)),
+            ("odd", json!(["9"]), ("", false)),
+            ("hills", json!("9\n\n9"), ("", false)),
+        ];
+        for (id, needs_box, _) in &cases {
+            add(&off, id, "\"scenario_box\",\"winter\"");
+            scenario(&off.join(id), "one", &json!({}));
+            let pages = json!({"winter": 57, "scenario_box": "x"});
+            let about =
+                json!({"scenarios": ["one", "../x", 5], "needs_box": needs_box, "pages": pages});
+            put(&off.join(id).join("pack.json"), &about);
+        }
+        add(root, "winter_gear", "");
+        let addon = |id: &str| {
+            let all = mods::list(&g);
+            all.into_iter().find(|m| m.id == id).unwrap().addon
+        };
+        assert_eq!(addon("winter_gear"), None);
+        assert!(!addon("river").unwrap().box_is_older, "there is no Box yet");
+
+        add(root, BOX, "");
+        let about = json!({"id": BOX, "version": "0.1.0"});
+        put(&root.join(BOX).join("mod.json"), &about);
+        put(
+            &root.join(BOX).join("pack.json"),
+            &json!({"scenarios": ["x"]}),
+        );
+        assert_eq!(addon(BOX), None);
+        for (id, _, (made_with, older)) in &cases {
+            let a = addon(id).unwrap();
+            assert_eq!(
+                (a.scenarios, &*a.made_with, a.box_is_older),
+                (1, *made_with, *older),
+                "{id}"
+            );
+        }
+        let all = list(&g);
+        let river = all.iter().find(|s| s.pack == "river").unwrap();
+        assert_eq!(river.made_with.as_deref(), Some("0.2"));
+        let pages: Vec<_> = river.needs.iter().map(|n| (&*n.id, n.page)).collect();
+        assert_eq!(pages, [(BOX, None), ("river", None), ("winter", Some(57))]);
+        assert!(all
+            .iter()
+            .all(|s| s.pack == "river" || s.made_with.is_none()));
     }
 
     #[test]
