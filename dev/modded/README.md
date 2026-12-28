@@ -34,6 +34,7 @@ the game: it shows that our side is right, not how the game reacts. A script wit
 | `strangers` | People with names nobody can see or that look like ours, a host who changes the label, and lobbies of the game opened right after ours |
 | `finding_calm` | A hundred lobbies that change all the time: what is under the pointer stays there, and writing into the search doesn't lag |
 | `finding_random` | Lobbies come, change and go while somebody presses at random: the list stays true, and nobody is in a lobby that they didn't choose |
+| `finding_keys` | From the menu into a lobby with the keys alone, with a search, a page to go back from and nothing found on the way |
 | `drops` | Random evenings: hosts, players and Steam drop at any moment while somebody presses whatever is there. `SEED=21` begins with another one, `EVENINGS=30` plays more |
 | `restless` | A lobby that says something else at every search, and a host who changes the mods in the moment in which the player joins |
 | `two` | Two copies in two programs, one of them killed in between |
