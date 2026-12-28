@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::fs;
+use std::time::UNIX_EPOCH;
 
 pub const AMBIENCE: &str = "ambience";
 pub const AUTO: &str = "auto";
@@ -261,9 +262,24 @@ impl Store {
         })
     }
 
-    /// Auto if the mod never ran.
+    /// Auto if the mod never ran. Somebody may have tuned in here since the game was closed: that
+    /// counts at the next start.
     pub fn parked(&self) -> Parked {
-        let kept = read_json(&self.dir.join("kept.json")).ok().flatten();
+        let file = self.dir.join("kept.json");
+        let kept = read_json(&file).ok().flatten();
+        let ask = read_json(&self.dir.join("ask.json")).ok().flatten();
+        let written = fs::metadata(&file).and_then(|m| m.modified()).ok();
+        let written = written.and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+        let written = written.map_or(0.0, |t| t.as_secs() as f64);
+        let asked = ask.filter(|a| text(a, "do", 8) == "tune" && number(a, "at") >= written);
+        if let Some(tuned) = asked.map(|a| text(&a, "playlist", 64)) {
+            let all = self.playlists().unwrap_or_default();
+            let station = all.iter().find(|p| p.id == tuned);
+            if tuned == AUTO || station.is_some() {
+                let dial = station.map_or(0.0, |p| p.dial);
+                return Parked { tuned, dial };
+            }
+        }
         let (tuned, dial) = match kept {
             Some(kept) => (text(&kept, "tuned", 64), number(&kept, "dial")),
             None => (AUTO.into(), 0.0),
