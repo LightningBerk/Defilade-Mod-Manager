@@ -1,5 +1,5 @@
 // The stations of Defilade - Radio: the dial, Auto's four lines, making and ordering stations,
-// sharing them as text, the settings, and what plays in the running game.
+// sharing them as text, and what plays in the running game. The settings are in settings.js.
 //
 // A playlist is a station. Only Auto follows the match. The blue needle shows what plays and
 // nothing else, so looking at a station never moves it.
@@ -132,7 +132,7 @@ document.addEventListener("DOMContentLoaded", () => {
     autoButton.title = "What Auto plays in each part of a match";
     const scale = el("div", "dial-scale");
     Object.assign(scale.dataset, { low, high });
-    const box = el("div", "station-dial", autoButton, scale);
+    const box = el("div", "station-dial", !radio.autoIsOff() && autoButton, scale);
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", "The dial with your stations");
 
@@ -322,7 +322,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return box;
   }
   const lengthOf = (station) => (station.songs.length ? `${count(station.songs.length, "song")}, ${radio.length(songsOf(station))}` : "No songs yet");
-  const linesWith = (id) => LINES.filter((_, i) => known().auto[i] === id);
+  const linesWith = (id) => (radio.autoIsOff() ? [] : LINES.filter((_, i) => known().auto[i] === id));
   const alert = (kind, ...inside) => el("div", `alert ${kind}`, icon(kind === "info" ? "info" : "warn"), el("span", "", ...inside));
 
   // A field whose text is kept in `here`, because it is drawn anew while somebody types.
@@ -363,7 +363,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function tuneButton(station, node) {
     const { playing, parked } = known();
     if (playing ? playing.tuned === station : parked?.tuned === station)
-      return el("span", `station-playing${heard(playing) ? "" : " later"}`, icon("music-radio"), heard(playing) ? "Playing" : playing ? "Plays after the mission" : "Plays at the next start");
+      return el("span", `station-playing${heard(playing) ? "" : " later"}`, icon("music-radio"), heard(playing) ? "Playing" : playing ? "Plays after the mission" : radio.isOff() ? "The radio starts here once it is on" : "The radio starts here next time");
     if (playing && waitsFor("tune") && wish.station === station) return el("span", "station-playing later", icon("music-radio"), "Tuning in");
     if (!playing) node.title = `${node.getAttribute("aria-label") ? `${node.getAttribute("aria-label")}. ` : ""}It plays when you start Defilade`;
     return node;
@@ -375,6 +375,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const { playing, removed } = known();
     const out = [drawDial(null)];
     if (playing?.problems.length) out.push(alert("", `The radio couldn't play ${playing.problems.slice(0, 3).map(([file]) => file).join(", ")}${playing.problems.length > 3 ? ` and ${playing.problems.length - 3} more` : ""}. It goes on with the next song.`));
+    const lost = radio.ownSongs().filter((s) => s.gone || s.damaged).length;
+    if (lost) out.push(el("p", "alert", icon("warn"), el("span", "", `${count(lost, "song")} can't play.`), button("radio lost songs", "link", () => radio.go("songs"), "See All songs")));
     if (playing?.mission) out.push(el("p", "station-mission", icon("music-radio"), el("span", "", el("b", "", playing.mission), " plays its own music right now. After it, your radio goes on where it was.")));
     out.push(autoPart(playing), stationList());
     if (removed.length) out.push(removedPart(removed));
@@ -382,6 +384,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function autoPart(playing) {
+    if (radio.autoIsOff()) {
+      return el("p", "station-mission", icon("music-radio"), el("span", "", el("b", "", "Auto is off."), " The radio stays on the station you choose."), button("radio auto settings", "link", () => radio.go("settings"), "Change it in Settings"));
+    }
     const onAir = heard(playing) && playing.tuned === "auto";
     const tune = tuneButton("auto", press("tune auto", "", () => tuneTo("auto"), icon("music-radio"), "Tune in"));
     return el("section", "", el("div", "station-title", el("div", "", el("h3", "", "Auto follows the match"), el("p", "muted", "Pick a station for each part. Every other station just keeps playing until you turn the dial.")), tune),
@@ -716,7 +721,10 @@ document.addEventListener("DOMContentLoaded", () => {
     here.fresh = { name: "", dial: roomiest(), songs: new Set(), find: "" };
     show("new");
     radio.go("stations", "");
-    later(() => document.getElementById("station-new-name")?.focus());
+    later(() => {
+      document.querySelector(".radio-body").scrollTop = 0; // Or the dial is cut off, if the page before was long.
+      document.getElementById("station-new-name")?.focus({ preventScroll: true });
+    });
   }
 
   const pageHead = (title, back, ...buttons) => el("div", "station-head", small("page back", "music-left", "Back", back), el("h3", "station-name", title), ...buttons);
@@ -762,6 +770,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }),
       el("div", "station-form", el("label", "", el("h4", "", "Name"), input), placeRow(now, now.dial, "This place is free. You can drag the sign on the dial, too.")),
       el("section", "", el("div", "station-title", el("h4", "", chosen.length ? `Songs, ${chosen.length} chosen, ${radio.length(chosen)}` : "Songs. You can also add them later"),
+        !chosen.length && press("new from pc", "", (e) => radio.askToAdd(e.currentTarget, { new: true, name: now.name.trim(), dial: now.dial }), icon("folder"), "Add songs from this PC"),
         songs.length > 6 && finder("new-find", now.find, "Find a song", (text) => ((now.find = text), redraw()))),
       shown.length ? el("ul", "station-box", ...shown.slice(0, MOST_ROWS).map(row), shown.length > MOST_ROWS && el("li", "station-note muted", `And ${shown.length - MOST_ROWS} more. Type a part of the name to find them.`)) : el("p", "muted", songs.length ? "No song has that in its name." : "Your library is still empty. Make the station first, then add songs to it.")),
     ];
@@ -909,14 +918,6 @@ document.addEventListener("DOMContentLoaded", () => {
       ...(playing.length ? [el("span", "number", radio.clock(playing.at)), el("span", "station-place", place), el("span", "number", radio.clock(playing.length))] : []));
   }
 
-  // ---- Settings ----
-
-  function settingsPage() {
-    const entry = currentEntry();
-    if (!entry?.settings.length) return [el("p", "muted", "Start Defilade once with Radio on, and its settings show up here.")];
-    return [settingsPart(entry, entry.settings), pageFoot(entry, pageOf(entry))];
-  }
-
   // ---- The tabs ----
 
   function stationsPage() {
@@ -939,8 +940,17 @@ document.addEventListener("DOMContentLoaded", () => {
     about: () => count(known().all.length, "station"),
     tools: () => (here.page ? [] : [press("new station", "", startNew, icon("music-radio"), "New station")]),
   });
-  // After "All songs", which is made by a file that comes later.
-  setTimeout(() => radio.tab("settings", { title: "Settings", draw: () => [el("div", "station-settings", ...settingsPage())], about: () => "" }));
+  /** Auto's four lines, each with its station. */
+  radio.autoLines = () => LINES.map((line, i) => ({ ...line, station: known().all.find((s) => s.id === known().auto[i]) }));
+  /** Where they are chosen. */
+  radio.showAuto = () => {
+    openStation("");
+    later(() => {
+      const first = document.querySelector(".station-pick select");
+      first?.closest("section").scrollIntoView({ block: "nearest" });
+      first?.focus();
+    });
+  };
   radio.playing = playingBar;
 
   // Every second only the foot is drawn. What plays shows on the dial and in the lists as well.
@@ -987,6 +997,7 @@ document.addEventListener("DOMContentLoaded", () => {
     left: '<path d="M15 6l-6 6 6 6"/>',
     right: '<path d="M9 6l6 6-6 6"/>',
     quiet: '<path d="M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4"/>',
+    back: '<path d="M4 9h10a5 5 0 010 10H8M8 5L4 9l4 4"/>',
     none: "",
     menu: '<path d="M4 5h16v14H4zM8 10h8M8 14h5"/>',
     moon: '<path d="M19 14.500A8 8 0 019.500 5a7.500 7.500 0 109.500 9.500z"/>',

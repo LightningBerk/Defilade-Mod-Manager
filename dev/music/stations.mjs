@@ -24,6 +24,7 @@ const data = () => page.evaluate(() => JSON.parse(JSON.stringify(window.madeUp()
 const station = async (id) => (await data()).stations.find((s) => s.id === id);
 const newest = async () => (await data()).stations.at(-1);
 const click = async (what) => { await page.locator(what).first().click(); await settle(); };
+const setting = (key) => page.evaluate((key) => settings.find((s) => s.key === key).value, key);
 const undo = () => click('[data-focus="radio undo"]');
 const sees = async (text) => assert(await page.locator("#radio").getByText(text).filter({ visible: true }).count(), `the page doesn't say "${text}"`);
 const on = (name) => `.dial-station[aria-label^="${name}"]`;
@@ -173,7 +174,7 @@ const tries = {
     await open("radio");
     await click(on("Loud"));
     await click('[data-focus="radio tune"]');
-    await sees("Plays at the next start");
+    await sees("The radio starts here next time");
   },
   "off the dial and back": async () => {
     await open("radio");
@@ -249,12 +250,107 @@ const tries = {
     await click("text=Copy as your own");
     assert.equal((await newest()).name, "My Ambience");
   },
-  "settings": async () => {
+  "Auto can be switched off": async () => {
     await open("radio");
     await page.evaluate(() => radio.go("settings"));
     await settle();
+    const auto = page.locator('[data-focus="radio set auto"]');
+    assert(await auto.isChecked());
+    await sees("Before the first shots");
     await picture("settings");
-    assert.equal(await page.locator(".station-settings .setting").count(), 4);
+    await auto.click();
+    await page.waitForTimeout(200);
+    assert.equal(await setting("auto"), false);
+    await sees(/stays on the station you choose/);
+    await picture("settings-auto-off");
+    await page.evaluate(() => radio.go("stations"));
+    await settle();
+    assert.equal(await page.locator(".dial-auto, .station-line, .station-in > span").count(), 0, "Auto is still offered");
+    await sees("Auto is off.");
+    await click('[data-focus="radio auto settings"]');
+    await page.locator(".set-auto").click(); // The whole line works.
+    await page.waitForTimeout(200);
+    assert.equal(await setting("auto"), true);
+    await click('[data-focus="radio choose auto"]');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.focus), "radio line menu");
+  },
+  "settings": async () => {
+    await open("radiogame");
+    await page.evaluate(() => radio.go("settings"));
+    await page.waitForTimeout(150);
+    const back = (key) => page.locator(`[data-focus="radio back ${key}"]`);
+    // By keyboard, quickly: the last value counts, and the focus stays.
+    const loud = page.locator('[data-focus="radio set volume"]');
+    await loud.focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(500);
+    assert.equal(await setting("volume"), 60);
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.focus), "radio set volume");
+    assert.equal((await page.evaluate(() => window.sent)).filter((s) => s === "volume").length, 1, "each step went to the game");
+    await back("volume").click();
+    await page.waitForTimeout(150);
+    assert.equal(await setting("volume"), 40);
+    // With the mouse, and the little screen follows.
+    const size = page.locator('[data-focus="radio set size"]');
+    const { x, y, width, height } = await size.boundingBox();
+    const wide = () => page.locator(".set-screen i").evaluate((n) => n.offsetWidth);
+    const before = await wide();
+    await page.mouse.move(x + width * 0.3, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width, y + height / 2, { steps: 4 });
+    assert(await wide() > before);
+    await page.mouse.up();
+    await page.waitForTimeout(450);
+    assert.equal(await setting("size"), 150);
+    await click('.set-option:has-text("Keep mine")');
+    await click('[data-focus="radio set key Insert"]');
+    await click('.set-line:has-text("Name new songs")');
+    await click('.set-line:has-text("Printed letters")');
+    await page.waitForTimeout(250);
+    assert.deepEqual([await setting("missions"), await setting("key"), await setting("slips"), await setting("plain")], ["Keep mine", "Insert", false, true]);
+    assert.equal(await page.locator(".set-keys kbd").first().innerText(), "Insert");
+    await click('[data-focus="radio look hidden"]');
+    await sees(/without a word/);
+    await picture("settings-changed");
+    // A value of the wheel in the game, between two steps, is shown as it is.
+    await page.evaluate(() => { settings.find((s) => s.key === "volume").value = 42; return loadPages(); });
+    await settle();
+    assert.equal(await loud.inputValue(), "42");
+    // What can't be saved goes back.
+    await page.evaluate(() => { window.failing.change_setting = "The game didn't answer."; });
+    await click('[data-focus="radio set calm"]');
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('[data-focus="radio set calm"]').isChecked(), false);
+    // Damaged values and settings that the page doesn't know get a plain row.
+    await page.evaluate(() => { settings.find((s) => s.key === "size").value = null; settings.find((s) => s.key === "missions").value = "Never"; return loadPages(); });
+    await settle();
+    assert.equal(await page.locator(".set-box .page-settings .setting").count(), 2);
+    await open("radioolder");
+    await page.evaluate(() => radio.go("settings"));
+    await settle();
+    await sees("Static between stations");
+    assert.equal(await page.locator(".set-auto").count(), 0);
+    // Small, and with larger text.
+    await open("radio", [860, 560]);
+    await page.evaluate(() => { radio.go("settings"); document.body.style.zoom = 1.3; });
+    await settle();
+    assert(await page.evaluate(() => { const b = document.querySelector(".radio-body"); return b.scrollWidth <= b.clientWidth + 1; }), "it sticks out");
+    await picture("settings-small");
+  },
+  "own songs go into a new station, and lost ones are named": async () => {
+    await open("radiofirst");
+    await click('[data-focus="radio new station"]');
+    await page.fill("#station-new-name", "Evenings");
+    await click('[data-focus="radio new from pc"]');
+    await picture("new-from-pc");
+    await click('[data-focus="radio folder"]');
+    await page.waitForTimeout(2200);
+    assert.equal((await newest()).name, "Evenings");
+    assert.equal((await newest()).songs.length, 4);
+    await open("radiogone");
+    await sees("3 songs can't play.");
+    await click('[data-focus="radio lost songs"]');
+    assert.equal(await page.evaluate(() => radio.now.tab), "songs");
   },
   "files dropped on the dial": async () => {
     await open("radio");

@@ -1,7 +1,7 @@
 // Made-up songs and stations for the page of Defilade - Radio in the preview (npm run preview).
 // ?state=radio (a few songs), radiofirst (none yet), radionew (none yet, and the mod is off), radiooff (the mod is off), radiogone (three can't play), radiomany (2,000),
 // radiogame (the game runs and plays, on Auto), radiostation (tuned to a station), radiobetween (between
-// two), radioother (on a station of another mod), radiomission (a mission steers it), radiofifteen (that many stations). Files that are dropped or chosen come in one after the other:
+// two), radioautooff (Auto is switched off), radioolder (the mod has other settings than the page expects), radioother (on a station of another mod), radiomission (a mission steers it), radiofifteen (that many stations). Files that are dropped or chosen come in one after the other:
 //   dragFiles("drop", ["C:/Music/x.mp3"], { x: 500, y: 300 })
 {
   const state = new URLSearchParams(location.search).get("state");
@@ -107,6 +107,15 @@
     for (let i = 0; i < n; i++) data.setInt16(44 + i * 2, Math.sin(i / 12) * 2000, true);
     return data.buffer;
   };
+  // Read as a picture, because the page's rules let it fetch nothing.
+  const look = async ({ name }) => {
+    const image = new Image();
+    image.src = `/radio/looks/${name}.webp`;
+    await image.decode();
+    const c = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    c.getContext("2d").drawImage(image, 0, 0);
+    return (await new Promise((done) => c.toBlob(done))).arrayBuffer();
+  };
   const picture = async (id) => {
     const c = Object.assign(document.createElement("canvas"), { width: 64, height: 64 });
     const g = c.getContext("2d");
@@ -160,10 +169,15 @@
     music_show: () => null,
     music_listen: tone,
     music_cover: ({ song: id }) => picture(id),
+    music_look: look,
   };
   const tauri = window.__TAURI__;
   const { invoke } = tauri.core;
   tauri.core.invoke = async (name, args = {}) => {
+    if (name === "change_setting") {
+      window.sent.push(args.setting);
+      if (window.failing[name]) throw window.failing[name];
+    }
     if (!(name in commands)) return invoke(name, args);
     await wait(10);
     window.calls.push([name, args]);
@@ -172,7 +186,23 @@
   };
   const { listen } = tauri.event;
   tauri.event.listen = (name, f) => (name === "music-added" ? Promise.resolve((hear = f)) : listen(name, f));
-  mods.push(mod("defilade_radio", "Defilade - Radio", "0.1.0", "NotInTheBand", "A radio with your own songs.", [number("volume", "Your music", 40, 0, 100), number("voices", "Mission voices", 80, 0, 100), number("sounds", "Mission sounds", 80, 0, 100), { ...bool("missions", "Missions with their own music", "Ask me"), kind: "choice", options: ["Ask me", "Always let them", "Keep mine"] }]));
+  // As the mod registers them, all without a word that they count at once.
+  const setting = (key, label, kind, value, more = {}) => ({ ...bool(key, label, value), kind, at_once: false, ...more });
+  const percent = (key, label, value, min = 0, max = 100) => setting(key, label, "float", value, { min, max, step: 5 });
+  window.sent = []; // The names of settings that the page changed.
+  window.settings = [
+    setting("auto", "Auto changes the music with the match", "bool", true),
+    percent("volume", "Your music", 40), percent("voices", "Mission voices", 100), percent("sounds", "Mission sounds", 80),
+    setting("missions", "Missions with their own music", "choice", "Ask me", { options: ["Ask me", "Always let them", "Keep mine"] }),
+    percent("size", "Size of the radio in %", 100, 80, 150),
+    setting("slips", "While the radio is hidden, show the name of a new song", "bool", true),
+    setting("calm", "Less motion", "bool", false),
+    setting("plain", "Printed letters on the radio instead of handwriting", "bool", false),
+    setting("key", "Key for the radio", "choice", "J", { options: ["J", "I", "O", "Insert"] }),
+  ];
+  if (state === "radioautooff") settings[0].value = false;
+  if (state === "radioolder") settings.shift(), settings.push(setting("static", "Static between stations", "bool", true)); // Without a switch for Auto, and with one that the page doesn't know.
+  mods.push(mod("defilade_radio", "Defilade - Radio", "0.1.0", "NotInTheBand", "A radio with your own songs.", settings));
   if (["radiooff", "radionew"].includes(state)) mods.at(-1).active_folder = mods.at(-1).enabled = false;
   running = Boolean(plays);
   window.madeUp = () => ({ songs, stations, auto, plays, removedStations });

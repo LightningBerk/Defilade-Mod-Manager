@@ -160,7 +160,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const tab = tabs.get(now.tab);
         fill(head, headOf(tab));
         fill(alert, alertOf());
-        fill(body, now.all ? tab.draw() : now.problem ? [] : [el("p", "muted radio-wait", "Reading your songs…")]);
+        fill(body, now.all || tab.always ? tab.draw() : now.problem ? [] : [el("p", "muted radio-wait", "Reading your songs…")]);
         const panel = now.all && (panels.get(now.panel)?.() ?? tab.side?.());
         fill(side, panel ? [panel] : []);
         root.classList.toggle("with-side", Boolean(panel));
