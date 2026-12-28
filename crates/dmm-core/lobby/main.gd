@@ -224,6 +224,7 @@ func _mod_init(api) -> void:
 			_modded.setup(_api, self)
 			add_child(_modded)
 			_rest_page.use(_modded.look)
+			_rest_page.text_size = _modded.window.larger
 			_modded.set_mods(_asking.consent.my_mods(), _asking.consent.loader)
 	_write_state()
 

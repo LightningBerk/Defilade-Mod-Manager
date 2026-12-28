@@ -1,7 +1,8 @@
 extends Node
 # The made-up game with the main menu and the lobbies of dev/modded, for the ways of play.mjs that go through Modded
 # Multiplayer. Here with the real DefiladeSE and helper, and two programs on one made-up Steam. run.sh puts this into a
-# copy of dev/modded/project. The host's copy opens a lobby from our own window's parts and agrees to everything.
+# copy of dev/modded/project. The host's copy opens a lobby from our own window's parts and agrees to everything. With
+# DMM_ROLE=friend it opens none, but joins the player's lobby and says that it's ready.
 
 const PC := preload("res://pc.gd")
 const GAME := preload("res://game.gd")
@@ -9,7 +10,8 @@ const NET := preload("res://scripts/core/net.gd")
 const NET_GAME := preload("res://scripts/core/net_game.gd")
 
 var folder := OS.get_environment("DMM_STEAM")
-var is_host := OS.get_environment("DMM_ROLE") == "host"
+var is_friend := OS.get_environment("DMM_ROLE") == "friend"
+var is_host := OS.get_environment("DMM_ROLE") in ["host", "friend"]   # the copy that plays by itself
 var se: Node
 var me: Node
 var opened := false
@@ -60,7 +62,9 @@ func _process(_seconds: float) -> void:
 	var helper = se.mods.dmm_lobby.instance
 	if helper._modded == null or helper._asking == null:
 		return
-	if not opened:
+	if is_friend:
+		_come_along()
+	elif not opened:
 		opened = true
 		helper._modded.line.open({"title": "Snow night", "public": true, "password": "", "words": {}})
 	var consent = helper._asking.consent
@@ -71,3 +75,12 @@ func _process(_seconds: float) -> void:
 	if now != told:
 		told = now
 		FileAccess.open(folder.path_join("host-runs.txt"), FileAccess.WRITE).store_string(now)
+
+func _come_along() -> void:
+	if me.lobby.lobby != 0:
+		if not me.lobby.is_ready(me.number):
+			me.lobby.set_ready(true)
+	elif not opened:
+		for id in me.steam.all_lobbies():
+			opened = true
+			me.lobby.join(id)

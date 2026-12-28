@@ -103,11 +103,12 @@ func told() -> Dictionary:
 		"ok":
 			return {"title": "Your mod manager is up to date", "text": "Modded lobbies are open to you again.", "steps": [], "again": false}
 		"old":
+			var to := _shown(str(newer.get("version", "?")))
 			var steps := ["Leave the lobby if you are in one, and close Defilade.",
-				"In the mod manager, press Update. It installs the new version and starts again." if newer.get("button") is bool and newer.button
-						else "In the mod manager, press the button beside the new version. It leads you to the download.",
+				"In the mod manager, press \"Update to %s\" at the bottom right. It installs the new version and starts again." % to if newer.get("button") is bool and newer.button
+						else "In the mod manager, look for \"Version %s of this manager is out\" and press the button beside it. It leads you to the download." % to,
 				"Press Play in the new version."]
-			return {"title": "Update the mod manager first", "text": "Version %s is out, and you have %s." % [_shown(str(newer.get("version", "?"))), _shown(version)], "steps": steps, "again": true}
+			return {"title": "Update the mod manager first", "text": "Version %s is out, and you have %s." % [to, _shown(version)], "steps": steps, "again": true}
 		"checking":
 			return {"title": "Checking for updates", "text": "The mod manager is looking whether it is the newest version. This takes a few seconds.", "steps": [], "again": false}
 		"off":
