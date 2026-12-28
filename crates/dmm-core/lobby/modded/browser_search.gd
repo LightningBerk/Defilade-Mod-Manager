@@ -22,7 +22,6 @@ const NEEDS := {
 const NICE := {"core/lobby_door.gd": ["listed_lock", "listed_out"], "core/steam_link.gd": ["answers_lost"]}
 const CHANGED := "This version of Defilade changed how lobbies are found, so there is no list until Modded Multiplayer is updated."
 const NO_ANSWER := "Steam didn't answer. Refresh to try again."
-const CUT_OFF := "Steam isn't connected. Check your internet connection, or go online in Steam if it is in offline mode."
 # GodotSteam's names for it. Without them nobody is marked as a friend.
 const FRIENDS := ["getFriendCount", "getFriendByIndex", "getFriendGamePlayed", "requestLobbyData"]
 const REAL_FRIENDS := 4              # Steam's flag for them, without people who were only asked
@@ -71,14 +70,6 @@ func missing() -> Array:
 	return _hub.line.missing(NEEDS)
 
 
-## Whether Steam runs here but has no connection. An empty answer doesn't tell that from no lobbies. If the question itself
-## is gone, we believe in a connection, because this may only keep somebody from hosting when it is certain.
-func is_cut_off() -> bool:
-	var link = _link()
-	var steam = link.get("api") if link != null else null
-	return is_instance_valid(steam) and steam.has_method("loggedOn") and steam.loggedOn() == false
-
-
 ## Asks once. Without effect while an earlier search is under way. `mine` are our own mods, as compare.gd takes them.
 ## `anew`: the player pressed Refresh, so friends' lobbies are asked for their texts, too, however fresh these are.
 func look(mine: Dictionary, anew := false) -> void:
@@ -95,8 +86,8 @@ func look(mine: Dictionary, anew := false) -> void:
 	if not _gone.is_empty():
 		failed.emit(CHANGED)
 		return
-	if is_cut_off():
-		failed.emit(CUT_OFF)
+	if _hub.line.is_cut_off():
+		failed.emit(_hub.line.CUT_OFF)
 		return
 	searching = true
 	_mine = mine
@@ -128,9 +119,9 @@ func _on_answer(ids: Array, number: int, lost: int, before: Array) -> void:
 	if number != _number:
 		return
 	var link = _link()
-	if ids.is_empty() and before.is_empty() and is_cut_off():
+	if ids.is_empty() and before.is_empty() and _hub.line.is_cut_off():
 		searching = false
-		failed.emit(CUT_OFF)
+		failed.emit(_hub.line.CUT_OFF)
 		return
 	# The game gives an empty list, too, when Steam said nothing. That is something else than no lobbies.
 	if link == null or (ids.is_empty() and before.is_empty() and _has.answers_lost and int(link.answers_lost) > lost):
