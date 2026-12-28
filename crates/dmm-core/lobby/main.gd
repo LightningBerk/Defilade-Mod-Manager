@@ -145,6 +145,7 @@ var _first = null
 var _frozen := []
 var _paused := ""
 var _here := [0, 0]                 # whose PC runs the match, and the number of our connection to it
+var _host_said := ["", []]            # the host's word, and the list in it
 var _old_bad := {}                   # players whose "bad" is still from the match before
 var _began := 0
 var _role := OFF
@@ -1094,10 +1095,13 @@ func _stay_off(verdict: Dictionary, leads: bool) -> void:
 			verdict["off"][id] = "it was off when the match began"
 
 # What stands behind the host's "good": ids of mods, and "#" with the number of a player who is only in the lobby.
+# For each player in every frame, so it is only read again once it is another text.
 func _host_list() -> Array:
-	var json := JSON.new()
-	var text: String = _asking.line.mark_of(_asking.line.host(), OUTCOME).trim_prefix("good")
-	return json.data if text.length() < 8000 and text.begins_with("[") and json.parse(text) == OK and json.data is Array else []
+	var text: String = _asking.line.mark_of(_asking.line.host(), OUTCOME)
+	if text != _host_said[0]:
+		var list = _asking.consent.read_list(text.trim_prefix("good"))
+		_host_said = [text, list.filter(func(one): return one is String) if list != null else []]
+	return _host_said[1]
 
 # Nobody can have agreed to what they weren't shown.
 func _judge_shown(consent, others: Array) -> Dictionary:

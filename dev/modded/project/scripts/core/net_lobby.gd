@@ -21,6 +21,7 @@ const NO_WAY_IN := {2: "Made-up Steam: that lobby is gone.", 3: "Made-up Steam: 
 
 static var i = null
 static var front_three_on := true
+static var make_lost := 20000                   # after so many milliseconds the game expects no answer any more
 var link: Node = null
 var lobby := 0
 var owner_id := 0
@@ -39,7 +40,7 @@ var listing := false
 var quick = null
 var hosting := {}
 var _pending := 0
-var _makes := 0
+var _makes := []                                # one entry for each lobby that was asked for: [for a quick match, when]
 var _honoured := {}                             # who -> the seat they asked for last, so that each wish counts once
 var _wait := 0.0
 
@@ -80,7 +81,7 @@ func host(is_public := true) -> void:
 	if not on() or lobby != 0:
 		return
 	public = is_public
-	_makes += 1
+	_makes.append([false, Time.get_ticks_msec()])
 	status = "Making up a lobby"
 	changed.emit()
 	link.create_lobby(is_public, MAX_MEMBERS)
@@ -107,11 +108,12 @@ func leave() -> void:
 
 
 func _making() -> bool:
-	return _makes > 0
+	_makes = _makes.filter(func(m): return Time.get_ticks_msec() - m[1] < make_lost)
+	return not _makes.is_empty()
 
 
 func _on_created(result: int, id: int) -> void:
-	_makes = maxi(_makes - 1, 0)
+	_makes.pop_front()
 	if result != 1:
 		status = "No lobby came from the made-up Steam (answer %d)." % result
 		failed.emit(status)
@@ -143,7 +145,7 @@ func _came_in(id: int, _permissions: int, _locked: bool, response: int) -> void:
 			failed.emit(status)
 			changed.emit()
 		return
-	if lobby == id or _makes > 0 and _pending != id:
+	if lobby == id or not _makes.is_empty() and _pending != id:
 		return
 	if _pending != id:
 		link.leave_lobby(id)                 # nobody wants it any more

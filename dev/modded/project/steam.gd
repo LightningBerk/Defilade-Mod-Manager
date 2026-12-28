@@ -19,6 +19,7 @@ extends RefCounted
 #   offline                nothing goes out or comes in
 #   join                   every try to join is answered with this number (2 gone, 3 not allowed, 4 full, 10 blocked)
 #   create                 the same for opening a lobby (2 failed, 3 no connection)
+#   no_create              opening a lobby is never answered
 #   no_names               names of others never arrive
 
 signal lobby_created(result: int, lobby: int)
@@ -179,6 +180,8 @@ func accept_invite(lobby: int, from: int) -> void:
 
 
 func createLobby(kind: int, most: int) -> void:
+	if _fault("no_create", false):
+		return
 	var fault: int = _fault("create", 0)
 	_later(_fault("delay_ms", 60) * 2, func() -> void:
 		if fault != 0 or _fault("offline", false):

@@ -1098,7 +1098,7 @@ func _draw_mods() -> void:
 		return
 	_mods_shown = now
 	var found: Dictionary = _hub.told.read(_line.data)
-	var compared := {}
+	var compared := {"own": true} if _line.i_am_owner() else {}
 	var judge: Script = _hub.part("compare")
 	if not _line.i_am_owner() and judge.get_script_method_list().any(func(m): return m.name == "compare"):
 		compared = judge.compare(found.mods if found.ok else null, mine, found.more)
@@ -1177,8 +1177,12 @@ func _draw_status(people: Array) -> void:
 		if _why_not_start() == "":
 			text = ("Everybody is ready." if _ready_left == "" else "Everybody is still ready from the last match.") if people.size() > 1 else "Everybody is ready. The others are bots."
 			kind = "good"
+			var empty := _empty_side()
 			if _has_nobody():
 				text = _what_alone()
+				kind = "text"
+			elif empty != "":
+				text = "Everybody is ready, but nobody is on the %s side." % empty
 				kind = "text"
 			# Only said, because the host may start all the same.
 			var away := people.filter(func(p): return p.id in _not_back())
@@ -1195,6 +1199,17 @@ func _draw_status(people: Array) -> void:
 	if text == "" and _line.status() != "":
 		text = _look.plain(_line.status(), 160)
 	_set_text(_status, text, kind)
+
+
+## The name of the one side of two on which there is neither a player nor a bot, or "". Only said, never in the way.
+func _empty_side() -> String:
+	var sides: Array = _seats.sides()
+	if sides.size() != 2:
+		return ""
+	for side in sides:
+		if not side.seats.is_empty() and side.seats.all(func(s): return s.id == 0 and _ai_at(s.seat) == ""):
+			return side.name
+	return ""
 
 
 ## What somebody does who has just opened a lobby.
