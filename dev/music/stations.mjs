@@ -274,6 +274,22 @@ const tries = {
     await click('[data-focus="radio choose auto"]');
     assert.equal(await page.evaluate(() => document.activeElement.dataset.focus), "radio line menu");
   },
+  "settings pressed again while the last answer is still coming": async () => {
+    await open("radio");
+    await page.evaluate(() => radio.go("settings"));
+    await settle();
+    await page.evaluate(() => { const load = loadPages; window.loadPages = async () => { await new Promise((r) => setTimeout(r, 400)); return load(); }; });
+    const slider = page.locator('[data-focus="radio set volume"]');
+    const from = await setting("volume");
+    await slider.press("ArrowRight");
+    await page.waitForTimeout(400); // Sent, and the page is being read again.
+    await slider.press("ArrowRight");
+    const last = await slider.inputValue();
+    await page.waitForTimeout(1800);
+    assert.notEqual(Number(last), from);
+    assert.equal(await setting("volume"), Number(last));
+    assert.equal(await slider.inputValue(), last);
+  },
   "settings": async () => {
     await open("radiogame");
     await page.evaluate(() => radio.go("settings"));
