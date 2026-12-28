@@ -402,8 +402,6 @@ func _page() -> void:
 	link.lobbies.erase(15)
 	await _again()
 	var now := _titles()
-	before.erase("Clan practice")
-	before.erase("Winter war")
 	_check("nothing moves away under the pointer, new ones come below", now == before + ["Brand new"])
 	_check("the choice and the focus stay", page._chosen == 11 and page._lines[11].has_focus())
 	link.lobbies.erase(11)
@@ -489,6 +487,8 @@ func _page() -> void:
 		link.lobbies[1000 + i] = _lobby("\u202e[b]x[/b]\n\n" + "W".repeat(300), "M".repeat(200), {"people": i % 5, "g": "Game %d" % (i % 30), "map": "\u0301".repeat(200), "places": "-4"},
 			range(60).map(func(k): return "mod_%d_%d" % [i, k]))
 	var start := Time.get_ticks_msec()
+	# Nobody points at the list any more, so no line of an earlier lobby is kept.
+	page._still = page.STILL
 	page._look_now()
 	var took := []
 	# Without the drawing, which takes long on a computer without a graphics card.
