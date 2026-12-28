@@ -51,6 +51,7 @@ var _lines := []
 var _count := 0
 var _next := 0.0
 var _looking := false
+var _opened := 0                     # the lobby that this PC opened last
 
 
 func setup(get_game: Callable, rules = null) -> void:
@@ -243,6 +244,7 @@ func _on_created(result: int, id: int) -> void:
 	if too_late:
 		_lb.leave()
 		return
+	_opened = id
 	_lb._put("mm", VERSION)
 	_lb._put("mm_title", _short(what.get("title", "")))
 	var words = what.get("words")
@@ -438,9 +440,9 @@ func _on_message(id: int, user: int, text: String, _kind: int) -> void:
 	changed.emit()
 
 
-## Whether strangers find it in the list.
-func is_public() -> bool:
-	return _lb.get("public") != false
+## Whether strangers find it in the list. Null if another PC opened it, because only that one knows.
+func is_public() -> Variant:
+	return _lb.get("public") != false if _opened != 0 and _opened == number() else null
 
 
 func invite() -> void:
