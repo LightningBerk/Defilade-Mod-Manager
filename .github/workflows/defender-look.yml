@@ -1,0 +1,39 @@
+# Once, on this branch only: what Windows Defender says about our own files. It looks by itself
+# here: nothing is sent to Microsoft, and nothing is changed or excepted.
+name: Defender look
+on:
+  push:
+    branches: [claude/project-thread-oieees]
+    paths: [.github/workflows/defender-look.yml]
+permissions: { contents: read, actions: read }
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: pwsh } }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - name: Look
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Set-MpPreference -SubmitSamplesConsent NeverSend -MAPSReporting Disabled
+          $p = Get-MpPreference
+          "sending files: $($p.SubmitSamplesConsent) (2 = never), asking the cloud: $($p.MAPSReporting) (0 = no)"
+          if ($p.SubmitSamplesConsent -ne 2 -or $p.MAPSReporting -ne 0) { 'not switched off, so nothing is looked at'; exit 1 }
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $mp -SignatureUpdate | Select-Object -Last 2
+          Get-MpComputerStatus | Format-List AMRunningMode, AMServiceEnabled, RealTimeProtectionEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
+          mkdir D:\look | Out-Null
+          # Its own test file, to see that it looks at all. Put together here, or it would stop this very script.
+          mkdir D:\look\eicar | Out-Null
+          [IO.File]::WriteAllText('D:\look\eicar\eicar.com', ('X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR' + '-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'))
+          gh run download 52237804575 -n joined-trial -D D:\look\flagged-build
+          gh run download 52405002055 -n joined-trial -D D:\look\newer-build
+          gh release download v0.6.1 -p '*windows-setup.exe' -D D:\look\released-0.6.1
+          foreach ($d in Get-ChildItem D:\look) {
+            "`n===== $($d.Name)"
+            Get-ChildItem $d -Recurse -File | ForEach-Object { "$((Get-FileHash $_).Hash.Substring(0,16)) $($_.Name)" }
+            & $mp -Scan -ScanType 3 -File $d.FullName -DisableRemediation
+            "answer: $LASTEXITCODE (0 = nothing found, 2 = found something)"
+          }
+          exit 0
