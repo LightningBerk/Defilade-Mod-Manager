@@ -759,10 +759,10 @@ func _build() -> void:
 func _fit() -> void:
 	if _sides == null:
 		return
-	_sides.vertical = size.x < 620
+	_sides.vertical = size.x < 560
 	var wide := size.x - 20.0 if _sides.vertical else clampf(size.x * 0.36, 230.0, 400.0)
 	_left.custom_minimum_size.x = wide
-	_wide = minf(wide, 400.0)
+	_wide = minf(wide, 300.0 if _sides.vertical else 400.0)      # above the settings, it leaves them some room
 	var beside := size.x - 20.0 - (0.0 if _sides.vertical else wide + 22.0)
 	_tile = clampf(floorf((beside - 18.0) / 3.0), 118.0, 230.0)
 	_shot.fit(_wide)
@@ -1189,7 +1189,7 @@ func _show_big() -> void:
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	back.add_child(shade)
-	var view := get_viewport_rect().size
+	var view := get_viewport_rect().size / get_canvas_transform().get_scale()      # the window can be drawn larger
 	back.size = view
 	var shot := Shot.new()
 	var wide := minf(view.x, view.y) - 90.0

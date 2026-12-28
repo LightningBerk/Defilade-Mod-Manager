@@ -122,7 +122,7 @@ func _as_guest() -> void:
 	t.ok("a guest takes a seat", await t.until(func(): return lobby.my_seat() == "e2"))
 	await t.press("Ready")
 	t.ok("and is ready", await t.until(func(): return host.lobby.is_ready(t.me.number)))
-	await t.press("Not ready")
+	await t.press("Cancel ready")
 	t.ok("or not", await t.until(func(): return not host.lobby.is_ready(t.me.number)))
 	await t.press("Ready")
 	host.lobby.set_map_word("MADE UP SAND")
