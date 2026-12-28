@@ -2490,7 +2490,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key.toLowerCase() !== "f" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || occupied()) return;
   e.preventDefault();
   closeMenus();
-  $({ mods: "filter", pages: "pages-find", scenarios: "scenes-find" }[openTab]).select();
+  $({ mods: "filter", pages: "pages-find", scenarios: "scenes-find", data: "sheets-find" }[openTab])?.select();
 });
 
 document.addEventListener("keydown", (e) => {
@@ -2553,6 +2553,7 @@ async function refresh() {
   if ($("paste").open && !$("paste-found").hidden && !$("paste-use").disabled && pasteLater !== view.running) readList({ sameList: true });
   if (openTab === "scenarios") readScenes();
   if (openTab === "pages") loadPages();
+  if (openTab === "data") loadNumbers();
   checkFiles();
   checkTags();
   checkPlaces();

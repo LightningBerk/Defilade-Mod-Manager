@@ -24,6 +24,7 @@ If you use the `.zip` version from Nexus Mods on Windows, delete that program af
 - **Modded Multiplayer (experimental).** A new entry in Defilade's main menu lists lobbies that are played with mods. See which mods each one has and which you still need, or host your own with the game's modes, maps and settings.
 - **Mods in lobbies, if everyone agrees (experimental).** Many mods hold back online. If everybody in a lobby says yes, they run in full. One no keeps them off.
 - **Scenarios for The Scenario Box** install like any mod. That mod isn't out yet.
+- **Game data**, a tab for people who make mods: the numbers behind Defilade, read from your own game.
 - **Join our Discord** with the button beside **Play**.
 
 Both experimental parts are off until you turn on **Allow Multiplayer Mods** under **Options**. **The new menu has only been tried outside the game, never with other players**, so expect faults and [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) about them. With the switch on, everybody in a lobby with you can see which mods you have on. Modded lobbies need the newest manager on every PC, so they pause while an update is out. Defilade's own multiplayer isn't affected.
