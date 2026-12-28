@@ -400,8 +400,10 @@ func run_callbacks() -> void:
 		_send()
 		for id in _in.keys():
 			_look_at(id)
-	var due := _due.filter(func(d): return d[0] <= Time.get_ticks_msec())
-	_due = _due.filter(func(d): return d[0] > Time.get_ticks_msec())
+	# One look at the clock for both, or what falls due between two looks is in neither list and its answer never comes.
+	var tick := Time.get_ticks_msec()
+	var due := _due.filter(func(d): return d[0] <= tick)
+	_due = _due.filter(func(d): return d[0] > tick)
 	for one in due:
 		one[1].call()
 	while not _coming.is_empty() and _coming[0][0] <= Time.get_ticks_msec():

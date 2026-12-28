@@ -665,7 +665,7 @@ func _look_at_app(one: Dictionary, theirs: String) -> void:
 static func app_problem(mine: String, theirs: String) -> String:
 	if mine == "":
 		return ""
-	var parts := theirs.split(" ")
+	var parts := theirs.left(65).split(" ")
 	var own := mine.split(" ")
 	if own.size() != 3 or theirs.length() > 64 or parts.size() != 3 or parts[1].length() != 16 or not parts[1].is_valid_hex_number() or not parts[2] in ["ok", "old", "unsure", "changed", "checking"]:
 		return "silent"

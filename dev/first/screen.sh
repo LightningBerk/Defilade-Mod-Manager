@@ -1,7 +1,7 @@
 #!/bin/sh
 # One way, on a screen of its own. For run.sh.
 number=$(mktemp)
-Xvfb -displayfd 3 -screen 0 1600x1000x24 -nolisten tcp 3>"$number" 2>/dev/null &
+Xvfb -displayfd 3 -screen 0 ${SCREEN:-1600x1000}x24 -nolisten tcp 3>"$number" 2>/dev/null &
 screen=$!
 while [ ! -s "$number" ]; do sleep 0.1; done
 export DISPLAY=:$(cat "$number")

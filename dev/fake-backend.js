@@ -305,7 +305,7 @@ const commands = {
     if (!["tags", "agreed"].includes(state)) return adds;
     const online = (label, text, more = null, sure = true, listed = true) => ({ about: "online", label, text, more: state === "agreed" ? more : null, sure, listed });
     const battle = (label, text, more = null, sure = true, listed = true) => ({ about: "battle", label, text, more, sure, listed });
-    const agreed = { title: "Can be lifted if everyone agrees", text: "In a lobby where every player says yes, the manager lets this mod run in full.", open: true };
+    const agreed = { title: "Can be lifted if everyone agrees", text: "With Allow Multiplayer Mods on, and in a lobby where every player says yes, the manager lets this mod run in full.", open: true };
     const stays = { title: "Stays, even if everyone agrees", text: "The mod looks at the connection itself, so the manager can't change what it does.", open: false };
     const f9 = { title: "You can override this", text: "In DefiladeSE's F9 menu, under Mods & Settings, set the mod's Battle Process to Two Processes. Parts of the mod may then not work.", open: true };
     const limited = (more) => online("Limited online", "This mod checks whether a match is online. Mods do that to switch off all or part of themselves there, so it may do less than in single player.", more);

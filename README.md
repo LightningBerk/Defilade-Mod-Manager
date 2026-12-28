@@ -185,14 +185,14 @@ A link to a mod's page comes from the player who opened the lobby, so check that
 
 ### Modded lobbies (experimental)
 
-This is new, and off until you turn it on under **Options** with **Allow Multiplayer Mods**. **It has only been tried outside the game and alone, never with other players.** Mods can behave oddly online or end a match early. Please [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) what goes wrong.
+This is new, and off until you turn it on under **Options** with **Allow Multiplayer Mods**. **Modded Multiplayer has only been tried outside the game, never with other players.** The question about mods had one evening in a real lobby. Mods can behave oddly online or end a match early. Please [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) what goes wrong.
 
 It adds **Modded Multiplayer** to Defilade's main menu, from the next **Play** on:
 
 - **Find a lobby:** the list shows which mods each lobby has, and which of them you don't have. Before you join, you see what to get.
 - **Host one:** choose the game's modes, maps, seats and settings, with a password if you like. Friends without the manager can join by invitation.
 
-Many mods hold back when a match is online. In any lobby, also a normal one, everybody is asked whether the mods may be on. If all agree, those mods run in full, and one no keeps them off. Players without the manager are asked in the lobby's chat, and can agree to mods that only change the picture or run at the host. Mods that never look whether they're online run whatever people answer. A mod's author can keep it out with [`lobby_mods`](docs/mod-pages.md).
+Many mods hold back when a match is online. In any lobby, also a normal one, everybody is asked whether the mods may be on. If all agree, those mods run in full, and one no keeps them off. Players without the manager are asked in the lobby's chat, and can agree to mods that only change the picture or run at the host. Mods that never look whether they're online run whatever people answer. A mod's author can keep it out with [one line in `mod.json`](docs/lobby-mods-for-authors.md).
 
 Things to know:
 

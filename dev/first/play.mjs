@@ -694,12 +694,24 @@ const ways = {
 
   "Turns modded lobbies on": [{
     pack: "modded.pck",
-    settings: { multiplayer_mods: false },
+    settings: { multiplayer_mods: undefined }, // As the versions before it left the file.
     host: (pc) => mod(pc.mods, "snow", { page: 78 }),
     me: (pc) => mod(pc.mods, "snow", { page: 78 }),
-  }, async ({ manager, screen }) => {
+  }, async ({ manager, screen, me }) => {
+    await manager.run(`document.getElementById("options-button").click()`);
+    await manager.run(`document.getElementById("lobby-mods").scrollIntoView({ block: "center" })`);
+    await manager.picture(`${current}-options`);
+    const saved = () => JSON.parse(fs.readFileSync(join(me.place, "config/settings.json"), "utf8")).multiplayer_mods;
+    const flip = async () => (await manager.run(`document.getElementById("lobby-mods").click()`), wait(500));
+    check("the switch under Options is off", saved() === undefined && !await manager.run(`return document.getElementById("lobby-mods").checked`));
+    await flip();
+    check("goes on", saved() === true);
+    await flip();
+    check("and off", saved() === false);
+    await manager.keys("\uE00C");
     check("the window has a way to modded lobbies", await manager.press("Modded lobbies"), await manager.text());
     check("which says that they are experimental", /experimental/.test(await manager.text()), await manager.text());
+    await wait(300);
     await manager.picture(`${current}-asks`);
     check("and turns them on", await manager.press("Turn it on"), await manager.text());
     check("then says where they are", await until(async () => (await manager.text()).includes("choose Modded Multiplayer in Defilade's main menu"), 10), await manager.text());
@@ -723,6 +735,7 @@ const ways = {
     check("Close leads back to the menu", await screen.press("Close") && await until(async () => !(await screen.seen()).includes("Update the mod manager first"), 3), await screen.seen());
     check("where the button says it again", await screen.press("MODDED MULTIPLAYER") && await screen.shows("Update the mod manager first", 3), await screen.seen());
     check("the manager's window has the button for it", await until(async () => (await manager.text()).includes("Version 0.9.0 of this manager is out"), 5), await manager.run("return JSON.stringify([manager, typeof drawIssues, document.scripts.length])") + await manager.text());
+    await manager.picture(`${current}-manager`);
     out("");
     // The manager looks at most every 5 seconds, however often somebody presses.
     await wait(5500);

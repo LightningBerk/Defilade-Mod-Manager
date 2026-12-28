@@ -54,7 +54,7 @@ func _build() -> void:
 	var all: VBoxContainer = _look.page_column()
 	all.add_theme_constant_override("separation", 14)
 	_root.add_child(all)
-	var both: VBoxContainer = _look.column(0)
+	var both: VBoxContainer = _look.column(-6)   # the title has air above it, and small windows have no room to give
 	# On the left, because in a lobby the sign about its mods lies at the top right (consent_page.gd).
 	var top: HBoxContainer = _look.row(16)
 	top.add_child(_look.heading("Modded multiplayer  ·  experimental", _look.ACCENT))
