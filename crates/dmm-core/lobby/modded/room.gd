@@ -133,9 +133,9 @@ func back() -> bool:
 	return _panels.settings.fold_up()
 
 
-## One begins on what comes next, not on the first seat.
+## One begins on what comes next, not on the first seat. At the door that is the password.
 func wants_foot() -> bool:
-	return true
+	return _line.at_door() == ""
 
 
 func foot() -> Array:
@@ -181,6 +181,10 @@ func _build() -> void:
 	_door_edit = _look.field("Password", PASSWORD_MOST)
 	_door_edit.secret = true
 	_door_edit.text_submitted.connect(func(_t): _knock())
+	_door_edit.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			_door_edit.accept_event()
+			_hub.window.back())
 	door.body.add_child(_door_edit)
 
 	_inside = _look.column(12)
@@ -344,8 +348,15 @@ func refresh() -> void:
 	if _lobby != _line.number():
 		_begin()
 	var at_door: bool = _line.at_door() != ""
+	var moved := _door.visible != at_door
 	_door.visible = at_door
 	_inside.visible = not at_door
+	# Only the lobby's owner says whether there is a door, so it can come after the page
+	if moved and is_visible_in_tree():
+		if at_door:
+			_door_edit.grab_focus()
+		else:
+			_hub.window.focus_main.call_deferred()
 	if at_door:
 		_draw_door()
 		return
