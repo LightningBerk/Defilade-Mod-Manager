@@ -19,17 +19,16 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 
 If you use the `.zip` version from Nexus Mods on Windows, delete that program after you install this one. Your mods, presets and settings stay.
 
-## New since 0.6.0
+## New since 0.6.1
 
-- **Ready for Defilade v0.1.275** and DefiladeSE 1.3.2.
-- **Change mods while you play.** Turn mods on, take them out and update them at Defilade's main menu, or in a lobby before the match starts, without a restart. In the real game, 12 popular mods were turned on, taken out and updated this way, one at a time. It hasn't been tried in a match with other players yet. If something looks odd, restart Defilade.
-- **A closer look at mods before you add them.** The check follows a mod's scripts step by step, and warns about password windows and look-alike names.
-- **More to go on after a game.** The manager tells you when your mods were changed, or when program files turned up next to Defilade. It can stop a frozen game, and start again without your newest mods.
-- **Less work with many mods.** Select several at once, get everything a list needs from one window, and go back to a mod's earlier version.
-- **All mod settings in one tab**, and tags that show how each mod is limited.
-- **An Update button.** 0.6.0 doesn't have it yet, so install this version by hand once. After that, press **Update** when a new one is out.
+- **Modded Multiplayer (experimental).** A new entry in Defilade's main menu lists lobbies that are played with mods. See which mods each one has and which you still need, or host your own with the game's modes, maps and settings.
+- **Mods in lobbies, if everyone agrees (experimental).** Many mods hold back online. If everybody in a lobby says yes, they run in full. One no keeps them off.
+- **Scenarios for The Scenario Box** install like any mod. That mod isn't out yet.
+- **Join our Discord** with the button beside **Play**.
 
-New mods now start turned off, so tick the ones you want to play with.
+Both experimental parts are off until you turn on **Allow Multiplayer Mods** under **Options**. **The new menu has only been tried outside the game, never with other players**, so expect faults and [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) about them. With the switch on, everybody in a lobby with you can see which mods you have on. Modded lobbies need the newest manager on every PC, so they pause while an update is out. Defilade's own multiplayer isn't affected.
+
+**Updating:** in 0.6.1 from here, close Defilade and press **Update** at the bottom of the window. The `.deb` and older versions have to be installed by hand.
 
 The [changelog](https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/v{{version}}/CHANGELOG.md) lists everything that is new.
 
@@ -53,6 +52,7 @@ The [changelog](https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/v{{ver
 - Points out mods that use something an update of Defilade removed or changed.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
+- Finds and hosts lobbies with mods, if you turn that on (experimental).
 - Has a developer mode for people who make mods, with a live log and a check for mistakes in scripts.
 - Tells you when a newer version of the manager is out, installs it when you press **Update**, and shows what changed in each version.
 
@@ -70,7 +70,7 @@ Mods are scripts that run with the same access to your computer as the game. Onl
 
 ## Internet use
 
-When it opens, the manager asks Nexus Mods and GitHub if there are newer versions of itself, DefiladeSE and your mods. It asks Nexus Mods again when you add or remove a mod. It sends Nexus Mods the page numbers of your mods and the manager's own version, and nothing about you. For a list you paste, it also sends the page numbers of the mods you still need. It never downloads or installs anything by itself: a new version of the manager is only installed when you press **Update**. To turn this off, open **Options** and untick **Look for updates by itself**.
+When it opens, the manager asks Nexus Mods and GitHub if there are newer versions of itself, DefiladeSE and your mods. It asks Nexus Mods again when you add or remove a mod. It sends Nexus Mods the page numbers of your mods and the manager's own version, and nothing about you. For a list you paste, it also sends the page numbers of the mods you still need. With **Allow Multiplayer Mods** on, it looks for a newer version of itself about every 20 minutes during a game. It never downloads or installs anything by itself: a new version of the manager is only installed when you press **Update**. To turn this off, open **Options** and untick **Look for updates by itself**.
 
 `SHA256SUMS.txt` lists checksums, if you want to check a download.
 
