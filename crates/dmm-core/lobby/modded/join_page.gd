@@ -240,6 +240,9 @@ func _is_older(mine: String, theirs: Variant) -> bool:
 # What happens if they join as things are now. The two kinds of mods come to different ends.
 func _what_it_means() -> String:
 	var now := _state_of_lobby()
+	# The choice that the buttons at the foot give, before what comes of it.
+	if now == "" and not _is_gone and _sent == "" and _short() > 0 and _can_hand_over():
+		now = "Get the mods first, or join without them."
 	return now + " " + _about_mods() if now != "" and not _is_gone else _about_mods()
 
 
@@ -278,13 +281,15 @@ func _about_mods() -> String:
 	if not waiting.is_empty():
 		out.append("%s only %s once every player has the same files. If you join without, %s off for everyone." % [_some(waiting), "runs" if waiting.size() == 1 else "run", "it stays" if waiting.size() == 1 else "they stay"])
 	if not anyway.is_empty():
-		out.append("%s %s for the others whatever you have. Without the same files the match can turn out differently for you, or you may drop out of it." % [_some(anyway), runs])
+		# Whoever has another version isn't without it.
+		var without := "the same files" if anyway.any(func(m): return m in _fit.other) else "it" if anyway.size() == 1 else "them"
+		out.append("%s %s for the others all the same. Without %s, the match can go differently for you, or drop you." % [_some(anyway), runs, without])
 	if not _fit.extra.is_empty():
 		out.append("%s %s only on your PC and %s online too. To be sure that the match is the same for all, turn %s off with %s first." % [_some(_fit.extra), "is" if _fit.extra.size() == 1 else "are", "runs" if _fit.extra.size() == 1 else "run", "it" if _fit.extra.size() == 1 else "them", _menu_key()])
 	if _fit.more > 0:
 		out.append("The lobby has %d more %s on that it doesn't name." % [_fit.more, "mod" if _fit.more == 1 else "mods"])
 	if _short() == 0 and _fit.extra.is_empty() and _fit.more == 0:
-		out.append("You have everything that this lobby needs." if _was_short or not _fit.have.is_empty() else "Nothing to get for this lobby.")
+		out.append("You have everything that this lobby needs." if _was_short or not _fit.have.is_empty() else "You need nothing for this lobby.")
 		if _fit.have.any(func(m): return m.asks in [1, 2]):
 			out.append("Inside, everyone is asked about the mods.")
 	if _fit.rows.any(func(r): return r.state in ["missing", "other", "off", "same"]) and _is_older(_hub.loader, _lobby.get("loader", "")):
