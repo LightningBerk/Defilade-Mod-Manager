@@ -22,7 +22,7 @@ fn main() {
         seed ^= seed << 17;
         (seed % most.max(1) as u64) as usize
     };
-    let (mut tries, mut good, mut slowest) = (0, 0, Duration::ZERO);
+    let (mut tries, mut good, mut heard, mut slowest) = (0, 0, 0, Duration::ZERO);
     while Instant::now() < end {
         let (name, whole) = &files[next(files.len())];
         let mut bytes = whole.clone();
@@ -54,6 +54,10 @@ fn main() {
         std::fs::write(&file, &bytes).unwrap();
         let from = Instant::now();
         let found = dmm_music::take_in::from_file(&file, &Arc::new(AtomicBool::new(false)));
+        // What is kept has to be heard in the window, too, or named as damaged.
+        if let Ok(song) = &found {
+            heard += usize::from(dmm_music::take_in::to_wav(song.data.clone()).is_ok());
+        }
         let took = from.elapsed();
         if took > slowest.max(Duration::from_millis(500)) {
             println!(
@@ -67,5 +71,5 @@ fn main() {
         good += usize::from(found.is_ok());
     }
     let _ = std::fs::remove_dir_all(dir);
-    println!("{tries} tries, {good} still a song, slowest {slowest:?}");
+    println!("{tries} tries, {good} still a song, {heard} of them heard here, slowest {slowest:?}");
 }
