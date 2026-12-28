@@ -75,6 +75,11 @@ try {
   const theirs = await until(() => stationsNow().find((s) => s.name === "From Mara"));
   check("their station beside mine", theirs?.songs.length === 4 && theirs.dial !== moved, `${theirs?.dial}`);
 
+  // The system's window for choosing a file can't be pressed here, so this sends what the page does after it.
+  await run("window.answer='';invoke('station_do',{key:radio.key(),what:{do:'paste',text:arguments[0],name:'By hand',dial:0,chosen:{3:arguments[1]}}}).then((id)=>window.answer=id,(e)=>window.answer='no: '+e)", `${text}\n4. Not there | Nobody | 3:00`, "ambience-low");
+  const answer = await until(() => run("return window.answer"));
+  check("a file chosen by hand for a friend's song", stationsNow().find((s) => s.id === answer)?.songs[3] === "ambience-low", answer);
+
   const file = join(radioDir, "playlists", `${made.id}.json`);
   put(`${file}.new`, { ...JSON.parse(fs.readFileSync(file, "utf8")), name: "Named in the game", number: 99 });
   fs.renameSync(`${file}.new`, file);
