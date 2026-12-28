@@ -18,7 +18,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, atomic::AtomicU32, atomic::Ordering, Arc};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const MOST_SONGS: usize = 2000;
 const FULL: &str = "The radio is full. It holds up to 2,000 songs.";
@@ -170,7 +171,7 @@ impl Store {
             return Ok(false);
         }
         let aside = free(&self.dir, "library.damaged.json");
-        fs::rename(&file, self.dir.join(aside)).map_err(said)?;
+        rename(&file, self.dir.join(aside)).map_err(said)?;
         let before = read_json(&self.dir.join("library.copy.json"));
         let json = before.ok().flatten().unwrap_or_else(start);
         write_json(&file, json).map(|()| true)
@@ -398,7 +399,7 @@ impl Store {
             &removed,
             &path.file_name().unwrap_or_default().to_string_lossy(),
         );
-        fs::rename(path, removed.join(&name)).map_err(said)?;
+        rename(path, removed.join(&name)).map_err(said)?;
         Ok(name)
     }
 
@@ -588,7 +589,7 @@ impl Store {
         // One that doesn't move is still found where it was.
         fs::create_dir_all(&removed).map_err(said)?;
         for (from, name) in moves {
-            let _ = fs::rename(from, removed.join(name));
+            let _ = rename(from, removed.join(name));
         }
         Ok(())
     }
@@ -631,7 +632,7 @@ impl Store {
                 let file = own.unwrap_or(kept);
                 if is_file(&from) {
                     let file = free(&songs, file);
-                    if fs::rename(from, songs.join(&file)).is_err() {
+                    if rename(from, songs.join(&file)).is_err() {
                         why = "The file of this song can't be moved.";
                         continue;
                     }
@@ -885,7 +886,7 @@ impl Store {
             return Err("This station is there already.".into());
         }
         let from = self.dir.join("removed").join("playlists").join(kept);
-        fs::rename(from, to).map_err(|_| "The file of this station is gone.".into())
+        rename(from, to).map_err(|_| "The file of this station is gone.".into())
     }
 
     pub(crate) fn change_moments(
@@ -1235,7 +1236,7 @@ fn write(file: &Path, bytes: &[u8]) -> Result<()> {
         out.write_all(bytes)?;
         out.sync_all()?;
         drop(out);
-        fs::rename(&part, file)
+        rename(&part, file)
     };
     all().map_err(|e| {
         let _ = fs::remove_file(&part);
@@ -1243,9 +1244,58 @@ fn write(file: &Path, bytes: &[u8]) -> Result<()> {
     })
 }
 
+/// On Windows, a file that another program has open for a moment can't be replaced or moved: the
+/// radio in the game while it reads, a virus scanner, a backup.
+fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+    // Access denied, a sharing violation and a lock violation.
+    let is_held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33));
+    patiently(|| fs::rename(from.as_ref(), to.as_ref()), is_held)
+}
+
+/// Tries again up to four times, within half a second.
+fn patiently(
+    mut act: impl FnMut() -> io::Result<()>,
+    is_held: impl Fn(&io::Error) -> bool,
+) -> io::Result<()> {
+    for wait in [30, 60, 120, 240] {
+        match act() {
+            Err(e) if is_held(&e) => thread::sleep(Duration::from_millis(wait)),
+            done => return done,
+        }
+    }
+    act()
+}
+
 fn said(e: io::Error) -> String {
     match e.kind() {
         io::ErrorKind::StorageFull => "The disk is full.".into(),
         _ => format!("The music folder can't be changed: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_for_a_file_that_is_held_for_a_moment() {
+        let held = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
+        let run = |good_at: u32, kind: io::ErrorKind| {
+            let mut tries = 0;
+            let done = patiently(
+                || {
+                    tries += 1;
+                    match tries < good_at {
+                        true => Err(kind.into()),
+                        false => Ok(()),
+                    }
+                },
+                held,
+            );
+            (done.is_ok(), tries)
+        };
+        assert_eq!(run(3, io::ErrorKind::PermissionDenied), (true, 3));
+        assert_eq!(run(9, io::ErrorKind::PermissionDenied), (false, 5));
+        assert_eq!(run(3, io::ErrorKind::NotFound), (false, 1));
     }
 }
