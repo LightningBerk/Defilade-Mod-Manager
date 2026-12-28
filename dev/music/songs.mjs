@@ -106,6 +106,20 @@ await tries("2,000 songs", async () => {
   assert(rows > 0 && rows < 60, `${rows} rows are drawn`);
   assert(ms < 4000, `it took ${ms} ms`);
 });
+await tries("hundreds come in, and the window goes on", async () => {
+  await open("radio");
+  const [longest, drawn] = await page.evaluate(async () => {
+    window.slowSongs = 1;
+    let last = performance.now(), longest = 0, drawn = 0;
+    const clock = setInterval(() => { const at = performance.now(); longest = Math.max(longest, at - last); last = at; }, 10);
+    new MutationObserver(() => drawn++).observe(document.querySelector("#radio"), { childList: true, subtree: true });
+    await radio.add(Array.from({ length: 400 }, (_, i) => `C:/Music/Zebra ${i}.mp3`), { station: "a2" });
+    clearInterval(clock);
+    return [Math.round(longest), drawn];
+  });
+  assert(longest < 400, `it stood still for ${longest} ms`);
+  assert(drawn < 100, `it was drawn ${drawn} times`);
+});
 await tries("no more than 2,000", async () => {
   await open("radiomany");
   const own = (await data()).songs.filter((s) => !s.of_the_mod).length;
