@@ -51,7 +51,7 @@ try {
 
   await press(mark);
   await press('[data-focus="radio tune"]');
-  check("tuned in for the next start", (await says("Plays at the next start")) && read("ask.json").playlist === made.id, fs.readFileSync(join(radioDir, "ask.json"), "utf8").replace(/\s+/g, " "));
+  check("tuned in for the next start", (await says("The radio starts here next time")) && read("ask.json").playlist === made.id, fs.readFileSync(join(radioDir, "ask.json"), "utf8").replace(/\s+/g, " "));
   const state = (more) => put(join(radioDir, "state.json"), { format: 1, written: Date.now() / 1000, tuned: made.id, playlist: made.id, dial: moved, playing: first, at: 3, length: 20, moment: "battle", paused: false, problems: [], ...more });
   state({});
   check("the game says what plays", await until(() => run("return Boolean(document.querySelector('.station-bar') && document.querySelector('.station-song.on') && document.querySelector('.needle:not(.parked)'))"), 4));

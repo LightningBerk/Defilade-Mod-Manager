@@ -363,7 +363,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function tuneButton(station, node) {
     const { playing, parked } = known();
     if (playing ? playing.tuned === station : parked?.tuned === station)
-      return el("span", `station-playing${heard(playing) ? "" : " later"}`, icon("music-radio"), heard(playing) ? "Playing" : playing ? "Plays after the mission" : "Plays at the next start");
+      return el("span", `station-playing${heard(playing) ? "" : " later"}`, icon("music-radio"), heard(playing) ? "Playing" : playing ? "Plays after the mission" : radio.isOff() ? "The radio starts here once it is on" : "The radio starts here next time");
     if (playing && waitsFor("tune") && wish.station === station) return el("span", "station-playing later", icon("music-radio"), "Tuning in");
     if (!playing) node.title = `${node.getAttribute("aria-label") ? `${node.getAttribute("aria-label")}. ` : ""}It plays when you start Defilade`;
     return node;
@@ -375,6 +375,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const { playing, removed } = known();
     const out = [drawDial(null)];
     if (playing?.problems.length) out.push(alert("", `The radio couldn't play ${playing.problems.slice(0, 3).map(([file]) => file).join(", ")}${playing.problems.length > 3 ? ` and ${playing.problems.length - 3} more` : ""}. It goes on with the next song.`));
+    const lost = radio.ownSongs().filter((s) => s.gone || s.damaged).length;
+    if (lost) out.push(el("p", "alert", icon("warn"), el("span", "", `${count(lost, "song")} can't play.`), button("radio lost songs", "link", () => radio.go("songs"), "See All songs")));
     if (playing?.mission) out.push(el("p", "station-mission", icon("music-radio"), el("span", "", el("b", "", playing.mission), " plays its own music right now. After it, your radio goes on where it was.")));
     out.push(autoPart(playing), stationList());
     if (removed.length) out.push(removedPart(removed));
@@ -719,7 +721,10 @@ document.addEventListener("DOMContentLoaded", () => {
     here.fresh = { name: "", dial: roomiest(), songs: new Set(), find: "" };
     show("new");
     radio.go("stations", "");
-    later(() => document.getElementById("station-new-name")?.focus());
+    later(() => {
+      document.querySelector(".radio-body").scrollTop = 0; // Or the dial is cut off, if the page before was long.
+      document.getElementById("station-new-name")?.focus({ preventScroll: true });
+    });
   }
 
   const pageHead = (title, back, ...buttons) => el("div", "station-head", small("page back", "music-left", "Back", back), el("h3", "station-name", title), ...buttons);
@@ -765,6 +770,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }),
       el("div", "station-form", el("label", "", el("h4", "", "Name"), input), placeRow(now, now.dial, "This place is free. You can drag the sign on the dial, too.")),
       el("section", "", el("div", "station-title", el("h4", "", chosen.length ? `Songs, ${chosen.length} chosen, ${radio.length(chosen)}` : "Songs. You can also add them later"),
+        !chosen.length && press("new from pc", "", (e) => radio.askToAdd(e.currentTarget, { new: true, name: now.name.trim(), dial: now.dial }), icon("folder"), "Add songs from this PC"),
         songs.length > 6 && finder("new-find", now.find, "Find a song", (text) => ((now.find = text), redraw()))),
       shown.length ? el("ul", "station-box", ...shown.slice(0, MOST_ROWS).map(row), shown.length > MOST_ROWS && el("li", "station-note muted", `And ${shown.length - MOST_ROWS} more. Type a part of the name to find them.`)) : el("p", "muted", songs.length ? "No song has that in its name." : "Your library is still empty. Make the station first, then add songs to it.")),
     ];

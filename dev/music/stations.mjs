@@ -174,7 +174,7 @@ const tries = {
     await open("radio");
     await click(on("Loud"));
     await click('[data-focus="radio tune"]');
-    await sees("Plays at the next start");
+    await sees("The radio starts here next time");
   },
   "off the dial and back": async () => {
     await open("radio");
@@ -336,6 +336,21 @@ const tries = {
     await settle();
     assert(await page.evaluate(() => { const b = document.querySelector(".radio-body"); return b.scrollWidth <= b.clientWidth + 1; }), "it sticks out");
     await picture("settings-small");
+  },
+  "own songs go into a new station, and lost ones are named": async () => {
+    await open("radiofirst");
+    await click('[data-focus="radio new station"]');
+    await page.fill("#station-new-name", "Evenings");
+    await click('[data-focus="radio new from pc"]');
+    await picture("new-from-pc");
+    await click('[data-focus="radio folder"]');
+    await page.waitForTimeout(2200);
+    assert.equal((await newest()).name, "Evenings");
+    assert.equal((await newest()).songs.length, 4);
+    await open("radiogone");
+    await sees("3 songs can't play.");
+    await click('[data-focus="radio lost songs"]');
+    assert.equal(await page.evaluate(() => radio.now.tab), "songs");
   },
   "files dropped on the dial": async () => {
     await open("radio");

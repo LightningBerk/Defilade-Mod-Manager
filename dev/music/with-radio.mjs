@@ -123,7 +123,7 @@ try {
   await later("the game is closed, and the page says so", async () => (await bar()) === "", 20);
   await press(onDial("Night road"));
   await press('[data-focus="radio tune"]');
-  check("tune in while it is closed", await says("Plays at the next start"));
+  check("tune in while it is closed", await says("The radio starts here next time"));
   await startGame();
   await later("the next start plays it", () => state().tuned === id && mine().songs.includes(state().playing), 10);
   await quitGame();
