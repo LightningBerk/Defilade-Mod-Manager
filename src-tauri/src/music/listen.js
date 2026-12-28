@@ -15,13 +15,12 @@ document.addEventListener("DOMContentLoaded", () => {
     [id, then, loading, bar] = [song, ids, true, null];
     radio.draw();
     try {
-      const { file, gain } = now.songs.get(song);
-      const plain = file.endsWith(".ogg") && !player.canPlayType('audio/ogg; codecs="vorbis"');
-      const bytes = await invoke("music_listen", { key: radio.key(), song, plain });
+      const { gain } = now.songs.get(song);
+      const bytes = await invoke("music_listen", { key: radio.key(), song });
       if (id !== song) return; // Another one was pressed since.
-      URL.revokeObjectURL(address);
-      const kind = file.endsWith(".mp3") ? "audio/mpeg" : file.endsWith(".ogg") && !plain ? "audio/ogg" : "audio/wav";
-      player.src = address = URL.createObjectURL(new Blob([bytes], { type: kind }));
+      const old = address;
+      player.src = address = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+      URL.revokeObjectURL(old); // Only now, or the player loses what it still holds.
       // As loud as the others, with room for what has to be raised.
       player.volume = Math.min(1, 10 ** (gain / 20) / 2);
       loading = false;
@@ -34,8 +33,6 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   radio.quiet = () => {
     player.pause();
-    player.removeAttribute("src");
-    URL.revokeObjectURL(address);
     [id, loading, bar] = ["", false, null];
     radio.draw();
   };

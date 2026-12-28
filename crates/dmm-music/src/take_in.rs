@@ -281,7 +281,10 @@ fn from_qoa(bytes: &[u8], mut taken: Taken, halted: &dyn Fn() -> bool) -> Result
     Ok(taken)
 }
 
-/// Any song of ours as a plain .wav, for listening where nothing can play its own kind.
+/// Longer songs are only heard in mono and at half the rate, or an hour would be 600 MB.
+const LONG: usize = 15 * 60 * 44_100 * 2;
+
+/// Any song of ours as a plain .wav, for listening in the window.
 pub fn to_wav(bytes: Vec<u8>) -> Result<Vec<u8>> {
     let (mut samples, mut shape): (Vec<i16>, _) = (vec![], (0, 0));
     if bytes.starts_with(b"qoaf") {
@@ -312,6 +315,14 @@ pub fn to_wav(bytes: Vec<u8>) -> Result<Vec<u8>> {
                 samples.extend(&part);
             }
         }
+    }
+    if samples.is_empty() {
+        return Err(DAMAGED.into());
+    }
+    if samples.len() > LONG {
+        let sum = |s: &[i16]| s.iter().map(|s| i64::from(*s)).sum::<i64>() / s.len() as i64;
+        samples = samples.chunks(shape.1 * 2).map(|s| sum(s) as i16).collect();
+        shape = (shape.0 / 2, 1);
     }
     let (rate, channels) = (shape.0, shape.1 as u32);
     let size = samples.len() as u32 * 2;

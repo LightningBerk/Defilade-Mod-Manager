@@ -33,43 +33,46 @@ let ses="";
 const ask=async(p,b,m=b===undefined?"GET":"POST")=>{const r=await fetch(`http://127.0.0.1:${port}/session${ses&&"/"+ses}${p}`,{method:m,body:b&&JSON.stringify(b),signal:AbortSignal.timeout(20000)});const {value}=await r.json();if(value?.error)throw Error(value.error+": "+value.message);return value};
 const run=(s,...a)=>ask("/execute/sync",{script:s,args:a});
 const later=(s,...a)=>ask("/execute/async",{script:`const done=arguments[arguments.length-1];(async()=>{${s}})().then(done,e=>done("ERR "+e))`,args:a});
-const until=async(f,s=10)=>{const e=Date.now()+s*1000;for(;;){const g=await f().catch(()=>null);if(g||Date.now()>e)return g;await wait(100)}};
+const until=async(f,s=10)=>{const e=Date.now()+s*1000;for(;;){const g=await (async()=>f())().catch(()=>null);if(g||Date.now()>e)return g;await wait(100)}};
 const ok=(w,g,m="")=>console.log((g?"ok      ":"FAILED  ")+w+(m!==""?"  ["+m+"]":""));
-const text=()=>run("return document.getElementById('music')?.innerText??''");
-const press=async t=>{const e=await until(()=>run(`return [...document.querySelectorAll('#music button')].find(b=>b.innerText.trim()===arguments[0]&&b.checkVisibility())??null`,t),5);if(!e)return ok("button "+t,false);await ask(`/element/${Object.values(e)[0]}/click`,{})};
+const text=()=>run("return document.getElementById('radio')?.innerText??''");
+const rows=()=>run("return [...document.querySelectorAll('#radio .radio-row[data-id]')].map(r=>[r.dataset.id,r.querySelector('b').innerText])");
+// A real click on a button with this text or this id.
+const press=async t=>{const e=await until(()=>run(`return [...document.querySelectorAll('#radio button, .radio-choice button, dialog[open] button')].find(b=>(b.innerText.trim()===arguments[0]||b.dataset.focus===arguments[0])&&b.checkVisibility()&&!b.disabled)??null`,t),12);if(!e)return ok("button "+t,false,(await text()).slice(0,200).replace(/\n/g," | "));await ask(`/element/${Object.values(e)[0]}/click`,{})};
+const says=(t,s=5)=>until(async()=>(await text()).includes(t),s);
 const pic=async n=>fs.writeFileSync(`${W}/${n}.png`,Buffer.from(await ask("/screenshot"),"base64"));
 try{
  const made=await until(()=>ask("",{capabilities:{alwaysMatch:{"webkitgtk:browserOptions":{binary:process.argv[2]}}}}),20); ses=made.sessionId; await wait(2500);
- await run("document.getElementById('tab-pages').click()"); 
- ok("the page shows Ambience", await until(async()=>(await text()).includes("Low sun")),(await run("return document.getElementById('pages').innerText")).slice(0,150).replace(/\n/g," | "));
- // As the drop does it, with paths
+ await run("document.getElementById('tab-pages').click()");
+ await press("All songs"); ok("the page shows Ambience",await says("Low sun"),(await text()).slice(0,150).replace(/\n/g," | "));
+ // As a drop does it, with paths. The folder becomes the first station.
  const t0=Date.now(); await run("dropSongs({type:'drop',paths:[arguments[0]]})",R+"/songs");
- ok("three songs come in", await until(async()=>(await run("return document.querySelectorAll('#music tbody tr').length"))===4,20),((Date.now()-t0)/1000).toFixed(1)+" s"); 
- ok("a bad file is named",(await text()).includes("p_random.mp3"),(await text()).split("\n").find(l=>l.includes("p_random"))??"");
+ ok("three songs come in",await until(async()=>(await rows()).length===4,20),((Date.now()-t0)/1000).toFixed(1)+" s");
+ ok("a bad file is named",await says("p_random.mp3"),(await text()).split("\n").find(l=>l.includes("damaged"))??""); await pic("added");
  const L=join(roam,"mod_music/defilade_radio"); console.log("        ",fs.readdirSync(L).join(" "),"|",fs.readdirSync(L+"/songs").join(", "));
- const n=await run("return [...document.querySelectorAll('#music tbody tr')].length");
+ const station=()=>{const d=L+"/playlists/";const f=fs.readdirSync(d)[0];return f&&[d+f,JSON.parse(fs.readFileSync(d+f))]};
+ ok("they are a station, called like the folder",station()?.[1].songs.length===3&&station()[1].name==="songs",JSON.stringify(station()?.[1].name)); await press("radio work close");
  // Listening
- await run(`window.P=[];const old=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.A=this;return old.call(this)}`);
- for(let i=0;i<n;i++){ const name=await run("return document.querySelectorAll('#music tbody tr')[arguments[0]].cells[1].innerText",i); const t=Date.now();
-  await run("document.querySelectorAll('#music tbody tr')[arguments[0]].querySelector('button').click()",i);
+ await run(`const old=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.A=this;return old.call(this)}`);
+ for(const [id,name] of await rows()){ const t=Date.now(); await run("document.querySelector(`#radio [data-id='${arguments[0]}'] button`).click()",id);
   const at=await until(()=>run("return window.A&&!A.paused&&A.currentTime>0.3?[A.currentTime,A.duration]:null"),15);
-  ok("listen: "+name,!!at,at?`${at.map(x=>x.toFixed(1)).join(" of ")} after ${Date.now()-t} ms`:(await text()).slice(0,200)+" err "+await run("return A?.error?.message??''"));
-  if(at){await run("A.currentTime=A.duration*0.7");await wait(500);const p=await run("return [A.currentTime/A.duration,A.paused]");ok("   jump",p[0]>0.69&&p[0]<0.75,p.join());}
-  if(i===1)await pic("listening");
-  await run("[...document.querySelectorAll('#music tbody tr button')].find(b=>b.innerText==='Stop')?.click();window.A=null"); await wait(200);}
- await press("New playlist"); ok("a new station gets a frequency",await until(async()=>/\d+\.\d New playlist/.test(await text())),(await text()).match(/\d+\.\d New playlist/)?.[0]);
- await run("dropSongs({type:'drop',paths:[arguments[0]]})",R+"/songs/a.mp3"); ok("a drop on a station puts the song in it",await until(async()=>(await text()).includes("Take out")));
- await pic("station");
- await press("Take out"); ok("taken out",await until(async()=>(await text()).includes("Took out"))); await press("Undo"); ok("undo",await until(async()=>(await text()).includes("Take out")));
+  ok("listen: "+name,!!at,at?`${at.map(x=>x.toFixed(1)).join(" of ")} after ${Date.now()-t} ms`:(await text()).slice(0,200)+" err "+await run("return window.A?.error?.message??''"));
+  if(at){await run("const s=document.querySelector('#radio .radio-bar input');s.value=700;s.oninput();s.onchange()");await wait(500);const p=await run("return [A.currentTime/A.duration,A.paused]");ok("   jump",p[0]>0.69&&p[0]<0.75,p.join());}
+  await press("radio quiet"); await run("window.A=null"); }
+ // One song
+ const [first,firstName]=(await rows()).find(r=>r[0]!=="ambience-low-sun"); const inLibrary=()=>JSON.parse(fs.readFileSync(L+"/library.json"));
+ await run("document.querySelector(`#radio [data-id='${arguments[0]}'] .radio-names`).click()",first); ok("a song opens at the side",await says("On these stations")); await pic("song");
+ await run("const i=document.querySelector('[data-focus=\"radio title\"]');i.value='New name';i.onchange()"); ok("its title changes",await until(()=>inLibrary().songs.find(s=>s.id===first)?.title==="New name")); await press("Undo"); ok("and back",await until(()=>inLibrary().songs.find(s=>s.id===first)?.title===firstName));
+ await run("document.querySelector('[data-focus=\"radio tick even\"]').click()"); ok("not as loud as the others",await until(()=>inLibrary().songs.find(s=>s.id===first)?.gain===0));
+ await press("Remove"); ok("a song is removed",await until(async()=>(await rows()).length===3),(await rows()).length); await press("Undo"); ok("and back, on its station",await until(async()=>(await rows()).length===4)&&station()[1].songs.includes(first));
+ // A lost file, and the same one dropped again
+ const lost=inLibrary().songs[0]; fs.rmSync(L+"/songs/"+lost.file); ok("a lost file is noticed",await says("The file is gone")); await pic("lost");
+ await run("dropSongs({type:'drop',paths:[arguments[0]]})",R+"/songs"); ok("dropped again, it is back",await until(async()=>!(await text()).includes("The file is gone"),20)); await press("radio work close");
  // The game's side changes the list
- const f=L+"/playlists/"+fs.readdirSync(L+"/playlists")[0]; const j=JSON.parse(fs.readFileSync(f)); j.name="Changed in game"; j.number++; fs.writeFileSync(f+".x",JSON.stringify(j)); fs.renameSync(f+".x",f); let t=Date.now();
- ok("a change from the game shows up",await until(async()=>(await text()).includes("Changed in game"),5),Date.now()-t+" ms");
- await press("Remove playlist"); ok("station removed",await until(async()=>(await text()).includes("Removed Changed"))); await press("Undo"); ok("and back",await until(async()=>/\d Changed in game/.test(await text())));
- await run(`const s=document.getElementById('music-auto-battle');s.value=[...s.options].at(-1).value;s.onchange()`); await wait(500); ok("Auto's line is written",fs.readFileSync(L+"/moments.json","utf8").includes("battle"),fs.readFileSync(L+"/moments.json","utf8").replace(/\s+/g," "));
- const shared=await later(`return JSON.stringify(await invoke('music_do',{key:keyOf(currentEntry()),what:{do:'share',list:arguments[0]}}))`,j.id); console.log("         shared:",shared);
- await run("[...document.querySelectorAll('#music button')].find(b=>b.innerText==='All songs').click()"); await press("Remove"); ok("song removed, can be put back",await until(async()=>(await text()).includes("Put back")));
+ const [f,j]=station(); j.name="Changed in game"; j.number++; fs.writeFileSync(f+".x",JSON.stringify(j)); fs.renameSync(f+".x",f); let t=Date.now();
+ ok("a change from the game shows up",await says("Changed in game"),Date.now()-t+" ms");
  // hostile ids
- for(const id of ["../../x","a/b",""]) console.log("         id",JSON.stringify(id),"->",await later(`try{await invoke('music_listen',{key:keyOf(currentEntry()),song:arguments[0],plain:false});return 'READ'}catch(e){return String(e)}`,id));
+ for(const id of ["../../x","a/b",""]) console.log("         id",JSON.stringify(id),"->",await later(`try{await invoke('music_listen',{key:keyOf(currentEntry()),song:arguments[0]});return 'READ'}catch(e){return String(e)}`,id));
  await pic("all");
 }catch(e){console.log("STOPPED",e.message)}
 finally{ if(ses)await ask("",undefined,"DELETE").catch(()=>{}); kids.reverse().forEach(k=>k.kill()); }
