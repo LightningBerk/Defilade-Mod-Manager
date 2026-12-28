@@ -122,7 +122,8 @@ pub fn find<'a>(line: &Line, own: &'a [Song]) -> Option<&'a Song> {
                 .flat_map(char::to_lowercase)
                 .collect()
         };
-        bare(a) == bare(b) && !bare(a).is_empty()
+        // A title may have no letters at all.
+        a.trim() == b.trim() || bare(a) == bare(b) && !bare(a).is_empty()
     };
     let fits = |s: &&Song| {
         let long = line.seconds == 0.0 || (line.seconds - s.seconds).abs() <= NEAR;
