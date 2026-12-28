@@ -4,6 +4,7 @@ use super::read::{Class, Func, GAP};
 use super::Name;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 /// Where something came from, one bit each.
@@ -28,11 +29,18 @@ pub const MADE_UP: From = 256;
 pub const TOO_MANY: From = 512;
 /// What another call of the same function gave, because there was no time for this one.
 pub const SKIPPED: From = 1024;
+/// Marks what is in a list that has less in it than it should, see `Stage::add_all`. So neither its
+/// length nor the place of anything in it is known.
+pub const CUT: From = 2048;
 
 /// How many different values are kept for one variable.
 const MAX_CHOICES: usize = 12;
 pub const MAX_TEXT: usize = 2 * 1024 * 1024;
 pub const MAX_ITEMS: usize = 200_000;
+/// Longer lists don't get things again that they have already.
+pub const LONG: usize = 256;
+/// The same for texts, which matter more. A list out of which a mod makes something is shorter.
+pub const LONG_TEXTS: usize = 4096;
 
 #[derive(Clone)]
 pub struct Val {
@@ -156,6 +164,12 @@ impl Val {
         self
     }
 
+    /// Outside of its list.
+    pub fn not_cut(mut self) -> Val {
+        self.from &= !CUT;
+        self
+    }
+
     /// Everything this could be.
     pub fn each(&self) -> Vec<Val> {
         match &self.v {
@@ -209,6 +223,8 @@ impl Val {
             V::Float(n) => *n != 0.0,
             V::Text(t) if t.contains(GAP) => return None,
             V::Text(t) => !t.is_empty(),
+            // See `pop_back`.
+            V::Array(a) if a.borrow().first().is_some_and(|v| v.from & CUT != 0) => return None,
             V::Array(a) => !a.borrow().is_empty(),
             V::Dict(d) => !d.borrow().is_empty(),
             V::Any(all) => {
@@ -243,6 +259,29 @@ impl Val {
             | (V::Int(_), V::Text(_)) => false,
             _ => return None,
         })
+    }
+
+    /// The same for two values that are the very same thing. `None` for those that a mod can put
+    /// something together of, which are numbers and, without `texts`, also texts.
+    pub fn identity(&self, texts: bool) -> Option<(usize, From)> {
+        let of = match &self.v {
+            V::Unknown => 0,
+            V::Text(t) if texts && (4..200).contains(&t.len()) => {
+                let mut hash = DefaultHasher::new();
+                t.hash(&mut hash);
+                hash.finish() as usize
+            }
+            V::Array(a) => Rc::as_ptr(a) as usize,
+            V::Dict(d) => Rc::as_ptr(d) as usize,
+            V::Object(o) => Rc::as_ptr(o) as usize,
+            V::Script(s) => Rc::as_ptr(s) as usize,
+            V::Lambda(l) => Rc::as_ptr(l) as usize,
+            V::Method(m) => Rc::as_ptr(m) as usize,
+            V::Bound(b) => Rc::as_ptr(b) as usize,
+            V::Any(all) => Rc::as_ptr(all) as usize,
+            _ => return None,
+        };
+        Some((of, self.from & !CUT))
     }
 
     /// Whether both are the very same thing, so that one is enough.
