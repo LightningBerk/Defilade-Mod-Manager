@@ -103,10 +103,13 @@ document.addEventListener("DOMContentLoaded", () => {
     Object.assign(work, { done, of });
     if (names) work.names = names;
     if (last) work.came[last[0]] = last[1];
-    radio.draw();
+    drawSoon();
     // The list fills while they come in.
     if (last?.[1].id) readSoon();
   });
+  // Small songs come in fifty times a second. Drawn each time, the window stood still for 20 seconds.
+  let drawing = 0;
+  const drawSoon = () => (drawing ||= setTimeout(() => ((drawing = 0), radio.draw()), 200));
   let reading = 0;
   const readSoon = () => (reading ||= setTimeout(() => ((reading = 0), radio.read()), 400));
 
@@ -127,7 +130,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const part = (title, all, make) => all.length ? [el("h4", "", title), ...all.slice(0, MOST).map(make), all.length > MOST && el("p", "muted radio-more", `and ${all.length - MOST} more`)] : [];
     const line = (sign, name, text, kind = "") => el("div", `radio-file ${kind}`, el("span", "radio-file-sign", icon(sign)), el("span", "radio-names", el("b", "", name), el("small", "", text)));
     const next = [];
-    if (busy) for (let i = 0; i < names.length && next.length <= MOST; i++) if (!came[i]) next.push(names[i]);
+    if (busy) for (let i = 0; i < names.length && next.length < 12; i++) if (!came[i]) next.push(names[i]);
     const bar = el("progress");
     Object.assign(bar, { max: of || 1, value: done });
     bar.setAttribute("aria-label", "Files read");
@@ -143,7 +146,8 @@ document.addEventListener("DOMContentLoaded", () => {
           const song = now.songs.get(a.id);
           return line("tick", a.name, song && song.title !== a.name.replace(/\.\w+$/, "") ? `You already have this song as ${song.title}.` : "You already have this song.");
         }),
-        ...part("Still to come", next, (name, i) => line("note", name, i < 2 && done + i < of ? "Reading it" : "Waiting"))));
+        ...part("Still to come", next, (name, i) => line("note", name, i < 2 && done + i < of ? "Reading it" : "Waiting")),
+        of - done > next.length && next.length > 0 && el("p", "muted radio-more", `and ${of - done - next.length} more`)));
   });
 
   // ---- Dropping ----
