@@ -106,6 +106,14 @@ await tries("2,000 songs", async () => {
   assert(rows > 0 && rows < 60, `${rows} rows are drawn`);
   assert(ms < 4000, `it took ${ms} ms`);
 });
+await tries("no more than 2,000", async () => {
+  await open("radiomany");
+  const own = (await data()).songs.filter((s) => !s.of_the_mod).length;
+  await page.evaluate((n) => { window.slowSongs = 1; radio.add(Array.from({ length: n }, (_, i) => `C:/Music/Zebra ${i}.mp3`), { station: "a2" }); }, 2005 - own);
+  await page.waitForTimeout(900);
+  await says("5 files stayed out");
+  assert(!(await seen()).includes("need a look"), "each of them stands there, too");
+});
 await tries("a first visit, with the mod off", async () => {
   await open("radionew", "stations");
   await says("Add your own songs"); await reach("radio turn on"); await press("Enter"); await page.waitForTimeout(500);

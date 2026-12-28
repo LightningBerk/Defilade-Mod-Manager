@@ -159,6 +159,17 @@ Names in the game (`names.rs`): the list is made on each person's own PC, by the
 
 Adding mods during a game: mods can change every file then, so the window tells the guard through its standard input (`News` in `session.rs`, a line of JSON each) what the player accepted and added. The guard writes `trusted.json` itself, and `Mods::add` in `altered.rs` treats the new mod as if it had been there before, with the fingerprints from right after installing. The window keeps what was accepted in memory (`GuardLink`) and doesn't read the file during a game. A window opened later has no such link, so `adding` is false there. `install::add_beside_game` leaves alone DefiladeSE and every mod in a `mods` folder. What accepts or adds during a game goes through `change_or_add`, everything else through `change`. `tests/stop.rs` tries the guard's side with a real program.
 
+## The page for Defilade - Radio
+
+Our own mod, repository `Defilade-Radio`. Its page (own songs, stations, Auto) needs more than a mod page can do, so it is part of the manager, behind the feature `music`, which **no download has yet**. Everything has to go on building without it. A mod page with a part `music` is drawn by it, also while the mod is switched off (`switched_off` in `src-tauri/src/music.rs`), because new mods are off.
+
+- `crates/dmm-music` does the work and knows no window: `take_in.rs` reads a file of a stranger and turns it into what the game plays, `loudness.rs` measures, `qoa.rs` packs, `store.rs` holds every file in `<user data>/mod_music/<mod id>` that Radio reads, too, `stations.rs` and `share.rs` the stations. The player's own files are only read.
+- `src-tauri/src/music/`: `page.js` is the frame, the polling and the long list, `songs.js` and `adding.js` the songs, `listen.js` hears them in the window, `stations.js` the dial. They are one plugin script, so their names aren't global. The window only sends small steps, never a whole list, because the running game writes there as well. What changes a file takes the lock (`turn` in `store.rs`).
+- Listening goes through Web Audio, never `<audio>`: WebKitGTK 2.52 froze the window when such a player got another song, about once in 60. Every song comes as a .wav from our own decoder, because one .mp3 in ten didn't start there either.
+- After a change: `cargo test -p dmm-music`, then with `npm run preview` running `node dev/music/songs.mjs` (keyboard only) and `node dev/music/stations.mjs`, and the real window on Linux: `node dev/music/window.mjs <program>`, `stations-window.mjs`, and `with-radio.mjs` beside a running Radio. Run only one of the window tries at a time. After a change to `take_in.rs`, run the `break_songs` example for a minute with small files of each kind.
+- Build the sound part optimized (`profile.dev.package` in `Cargo.toml`), or one .flac takes half a minute.
+- Tried on Linux and in the preview only, with noise files (December 2026). Not on Windows or Mac beyond building, not in the real game.
+
 ## Developer mode
 
 Tested in December 2026 with DefiladeSE 1.1.3 in the official 4.7.1 release template, and once in the real game on Windows: log, reload, a linked folder and removal. Not covered there: starting through Steam in developer mode, the folder chooser, Mac and Proton.

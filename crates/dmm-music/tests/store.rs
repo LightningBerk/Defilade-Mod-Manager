@@ -433,3 +433,23 @@ fn takes_the_cover_beside_a_song() {
     let small = image::open(t.store.file_of(&two[1], true).unwrap()).unwrap();
     assert!(small.width() == small.height() && small.to_rgb8()[(5, 5)][0] > 150);
 }
+
+#[test]
+fn says_when_it_is_full() {
+    let t = start();
+    add(&t, &["a.wav"]);
+    let file = t._dir.path().join("mod_music/radio/library.json");
+    let mut library: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let songs = library["songs"].as_array_mut().unwrap();
+    for i in songs.len()..2000 {
+        let mut song = songs[0].clone();
+        song["id"] = format!("{i:016x}").into();
+        songs.push(song);
+    }
+    fs::write(&file, library.to_string()).unwrap();
+    let files = [4, 5, 6].map(|n| wav(&t.from.join(format!("{n}.wav")), n));
+    let added = t.store.add(&files, &never(), &|_, _| {}).unwrap();
+    assert!(added
+        .iter()
+        .all(|a| a.why.as_ref().unwrap().contains("full")));
+}

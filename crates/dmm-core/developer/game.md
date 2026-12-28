@@ -662,7 +662,7 @@ Without them it says that nobody knows, so write them once you have tried it, an
 | --- | --- | --- |
 | `"battle_process"` | `"works"` | You tried the mod in a solo battle with one process and with two |
 | | `"one"` | It needs the battle and the window in one process |
-| `"lobby_mods"` | `"visual"` | It only changes the picture on the PC that has it, and gives no advantage |
+| `"lobby_mods"` | `"visual"` | It only changes the picture or sound on the PC that has it, and gives no advantage |
 | | `"host"` | In an online match, only the host needs it |
 | | `"everyone"` | In an online match, it works only if every player has the same version |
 | | `"never"` | It has to stay out of online matches |

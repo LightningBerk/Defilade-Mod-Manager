@@ -1,14 +1,18 @@
 // What the tries in the manager's real window stand on: a made-up PC with a made-up game, the window,
-// and hands for it. Linux, with webkit2gtk-driver, xvfb, openbox and ffmpeg.
+// and hands for it. Linux, with webkit2gtk-driver, xvfb, openbox and ffmpeg. Windows, with ffmpeg and
+// Microsoft's msedgedriver in the folder that EDGEWEBDRIVER names, as on GitHub's computers.
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const program = resolve(process.argv[2]);
-const work = fs.mkdtempSync("/tmp/radio-stations-");
+const windows = process.platform === "win32";
+const work = fs.mkdtempSync(join(tmpdir(), "radio-window-"));
 const steam = join(work, "home/.local/share/Steam/steamapps");
 const game = join(steam, "common/Defilade");
-const user = join(steam, "compatdata/5246700/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Defilade");
+const roaming = join(work, "roaming");
+const user = windows ? join(roaming, "Godot/app_userdata/Defilade") : join(steam, "compatdata/5246700/pfx/drive_c/users/steamuser/AppData/Roaming/Godot/app_userdata/Defilade");
 const mod = join(game, "mods/defilade_radio");
 const radioDir = join(user, "mod_music/defilade_radio");
 const put = (file, what) => fs.writeFileSync(file, typeof what === "string" ? what : JSON.stringify(what));
@@ -22,12 +26,21 @@ put(join(mod, "manager_page.json"), { format: 1, title: "Defilade - Radio", tabs
 put(join(work, "conf/settings.json"), { game_dir: game, check_updates: false });
 const noise = (file, title, pitch) => spawnSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", `sine=f=${pitch}:d=20`, "-metadata", `title=${title}`, "-metadata", "artist=Nobody", file]);
 
-const env = { ...process.env, HOME: join(work, "home"), DMM_CONFIG_DIR: join(work, "conf"), TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", DISPLAY: ":78" };
+const env = { ...process.env, ...(windows ? { APPDATA: roaming } : { HOME: join(work, "home") }), DMM_CONFIG_DIR: join(work, "conf"), TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true", DISPLAY: ":78" };
 const port = 4566;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const started = [spawn("Xvfb", [":78", "-screen", "0", "1200x800x24"], { stdio: "ignore" })];
-await wait(600);
-started.push(spawn("openbox", [], { env, stdio: "ignore" }), spawn("WebKitWebDriver", [`--port=${port}`], { env, stdio: "ignore" }));
+const started = [];
+const start = (what, args = [], more = {}) => started.push(spawn(what, args, { stdio: "ignore", ...more }));
+if (windows) start(join(process.env.EDGEWEBDRIVER, "msedgedriver.exe"), [`--port=${port}`], { env });
+else {
+  start("Xvfb", [":78", "-screen", "0", "1200x800x24"]);
+  await wait(600);
+  start("openbox", [], { env });
+  start("WebKitWebDriver", [`--port=${port}`], { env });
+}
+const wants = windows
+  ? { browserName: "webview2", "ms:edgeOptions": { binary: program, args: [], webviewOptions: {} } }
+  : { "webkitgtk:browserOptions": { binary: program } };
 await wait(700);
 
 let session = "", passed = 0, failed = 0;
@@ -66,10 +79,15 @@ async function drag([x, y], [toX, toY]) {
   await ask("/actions", { actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions: [move(x, y), { type: "pointerDown", button: 0 }, move(x + 9, y), move(toX, toY), move(toX, toY), { type: "pointerUp", button: 0 }] }] });
   await wait(250);
 }
-const picture = async (name) => fs.writeFileSync(join(work, `${name}.png`), Buffer.from(await ask("/screenshot"), "base64"));
+const pictures = process.env.PICTURES || work;
+fs.mkdirSync(pictures, { recursive: true });
+const picture = async (name) => fs.writeFileSync(join(pictures, `${name}.png`), Buffer.from(await ask("/screenshot"), "base64"));
 
 async function openWindow() {
-  session = (await until(() => ask("", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: program } } } }), 15)).sessionId;
+  let why = "";
+  const made = await until(() => ask("", { capabilities: { alwaysMatch: wants } }).catch((e) => ((why = e.message), null)), 30);
+  if (!made) throw Error(`the window doesn't open: ${why}`);
+  session = made.sessionId;
   await until(() => run("return document.getElementById('tab-pages')?.checkVisibility()"), 10);
   await run("document.getElementById('tab-pages').click()");
 }
@@ -77,8 +95,8 @@ async function openWindow() {
 async function finish() {
   if (session) await ask("", undefined, "DELETE").catch(() => {});
   started.reverse().forEach((s) => s.kill());
-  console.log(`${passed} passed, ${failed} failed. Pictures: ${work}`);
+  console.log(`${passed} passed, ${failed} failed. Pictures: ${pictures}`);
   process.exit(failed ? 1 : 0);
 }
 
-export { work, game, user, mod, radioDir, put, read, noise, wait, ask, run, until, check, says, press, typed, middle, drag, picture, openWindow, finish };
+export { windows, work, game, user, mod, radioDir, put, read, noise, wait, ask, run, until, check, says, press, typed, middle, drag, picture, openWindow, finish };

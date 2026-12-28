@@ -471,10 +471,16 @@ pub fn music_look(name: String) -> Result<Response> {
     Ok(Response::new(bytes.to_vec()))
 }
 
-/// Shows the file of a song in its folder.
+/// Shows the file of a song in its folder, or without a song the folder with all of them.
 #[tauri::command(async)]
-pub fn music_show(app: AppHandle, key: Key, song: String) -> Result<()> {
-    let file = store(&game(&app)?, &key)?.file_of(&song, false);
+pub fn music_show(app: AppHandle, key: Key, song: Option<String>) -> Result<()> {
+    let store = store(&game(&app)?, &key)?;
+    let Some(song) = song else {
+        let dir = store.dir().join("songs");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        return crate::open_folder(&app, &dir);
+    };
+    let file = store.file_of(&song, false);
     let file = file.ok_or("The file of this song is gone.")?;
     let shown = app.opener().reveal_item_in_dir(file);
     shown.map_err(|e| e.to_string())
