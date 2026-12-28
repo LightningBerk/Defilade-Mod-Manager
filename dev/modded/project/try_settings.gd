@@ -89,6 +89,7 @@ func _save(panel) -> void:
 		if panel.setups.from_text(bad).why == "":
 			t.ok("damaged text is refused: " + bad.left(40), false)
 	t.ok("damaged text adds nothing", panel.setups.all().size() == 1)
+	_values_of_a_stranger(panel)
 	for game in panel.rules.row("game").choices:
 		var why: String = panel.rules.change("game", game.id)
 		t.ok("game %s: %s" % [game.text, why], (why == "") == (game.off == "") and (why != "" or panel.rules.row("game").now == game.id))
@@ -217,3 +218,22 @@ func _moved() -> void:
 		lb.changed.emit()
 		await t.wait(0.4)
 		t.ok("moved to %s from %s: %s" % [seat, mine, "still ready" if seat == here else "not ready any more"], t.me.lobby.seat_of(t.me.number) == seat and t.me.lobby.is_ready(t.me.number) == (seat == here), str(t.me.lobby.seats))
+
+
+# A set-up from a stranger loses what the game can't handle, and keeps the rest.
+func _values_of_a_stranger(panel) -> void:
+	var rts: Script = panel.rules._rts()
+	var nines := "9".repeat(20)
+	var bad := {rts.KEY_TICKETS: [nines, "999999", "a1", "9," + nines], "skcap": [nines + "/1", "1,1/5"], "acap": [nines, "a:9;b:9"], "ssup": [nines, "x"],
+		rts.KEY_ARMIES: [nines + "," + nines], "fdsetup": ["zz", "[1]", '{"v":{"men":[1]}}', '{"ver":{}}', '{"t":[[1]]}', '{"seed":1e30}']}
+	var good := {rts.KEY_TICKETS: "347", "skcap": "40/12345678901234", "acap": "80", "ssup": "50", rts.KEY_ARMIES: "1,0",
+		"fdsetup": '{"ver":2,"v":{"men":10},"fog":true,"t":["a"],"m":[],"seed":4242}'}
+	var wrong := []
+	for key: String in bad:
+		var known: Array = panel.rules._all_keys()
+		if key in known and panel.rules.clean({key: good[key]}) != {key: good[key]}:
+			wrong.append("%s lost %s" % [key, good[key]])
+		for text: String in bad[key]:
+			if panel.rules.clean({"map": "M", key: text}) != {"map": "M"}:
+				wrong.append("%s kept %s" % [key, text])
+	t.ok("values that the game can't handle don't come in with a set-up", wrong.is_empty(), str(wrong))
