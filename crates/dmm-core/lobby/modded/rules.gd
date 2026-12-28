@@ -855,7 +855,7 @@ func _words(lb, fog: int) -> Dictionary:
 		there = _seats().seats(2, 3 if _with("frontlines teams") and lb.rts_data(_s["core/net_lobby.gd"].KEY_FRONT_SEATS) == "3" else 2)
 	elif bots_key != "":
 		var lay: Vector2i = _rts().layout(lb)
-		there = _seats().seats(lay.x, lay.y)
+		there = _seats().seats(clampi(lay.x, 1, 6), clampi(lay.y, 1, 6))     # a listed lobby can claim any number
 	var held := _bots_in(lb, bots_key, there)
 	if held > 0:
 		out.rules.append("1 bot" if held == 1 else "%d bots" % mini(held, 17))

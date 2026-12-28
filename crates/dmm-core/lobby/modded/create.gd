@@ -25,6 +25,8 @@ var _all := []                       # [{"id", "name", "says", "words", "group",
 func setup(hub) -> void:
 	_hub = hub
 	_look = hub.look
+	# The next lobby begins as this one ends, not with what this one began with.
+	hub.line.entered.connect(func(): _chosen = "")
 	add_theme_constant_override("separation", 48)
 	# The list stands first, so that the window gives it the focus and Esc leads out of a field and then back.
 	var left: VBoxContainer = _look.column(10)
