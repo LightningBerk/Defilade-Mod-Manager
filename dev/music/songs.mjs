@@ -95,6 +95,27 @@ await tries("sort new songs, a new station, and back", async () => {
   assert(!(await page.$("dialog.radio-desk[open]")), "the desk is still open");
   assert.equal(await page.evaluate(() => radio.heard()), "");
 });
+await tries("stations: the keyboard goes on where it was", async () => {
+  await open("radio", "stations");
+  await reach("radio open a2"); await press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement.innerText), "Calm evening");
+  await reach("radio more"); await press("Enter", "Escape");
+  assert.equal(await at(), "radio more");
+  assert.equal(await page.locator(".station-menu").count(), 0);
+  await press("Enter", "Tab", "Tab", "Enter"); // Repeat one song.
+  assert.equal(await at(), "radio more");
+  const takes = await page.evaluate(() => [...document.querySelectorAll('[data-focus^="radio take "]')].map((n) => n.dataset.focus));
+  await reach(takes[0]); await press("Enter");
+  assert.equal(await at(), takes[1]);
+  await reach("radio dial a1", "Shift+Tab"); await press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement.innerText), "Winter road");
+  await press("Shift+Tab", "Enter");
+  assert.equal(await at(), "radio open a1");
+  await reach("radio new station", "Shift+Tab"); await press("Enter"); await page.keyboard.type("By keys"); await press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement.innerText), "By keys");
+  await reach("radio add here"); await press("Enter", "Escape");
+  assert.equal(await at(), "radio add here");
+});
 await tries("2,000 songs", async () => {
   await open("radiomany"); await reach("radio list songs");
   const from = Date.now();

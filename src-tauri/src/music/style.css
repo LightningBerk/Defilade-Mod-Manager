@@ -158,3 +158,5 @@ progress::-webkit-progress-value { background: var(--accent); }
 .radio-card kbd { margin-left: auto; }
 .radio-desk kbd { min-width: 20px; padding: 0 5px; font: 11px/18px inherit; text-align: center; color: var(--muted); border: 1px solid var(--edge); border-radius: 3px; }
 .radio-desk kbd:empty { display: none; }
+/* A small window with large letters. */
+@container radio (max-width: 460px) { .radio-head:has(> button) h2 { display: none; } .radio-head { gap: 6px; padding: 0 6px; } .radio-head .page-tabs { gap: 0; } #radio .radio-head :is(button, .page-tabs button) { padding: 0 6px; } }

@@ -159,12 +159,14 @@ document.addEventListener("DOMContentLoaded", () => {
     if (pressed) return; // A button that is replaced while the mouse is down on it hears no click.
     waiting = "";
     if (radio.hold) return; // Whoever holds it draws again afterwards.
+    const near = all && nearFocus();
     keepFocus(() => {
       if (all) {
         const tab = tabs.get(now.tab);
         fill(head, headOf(tab));
         fill(alert, alertOf());
         fill(body, now.all || tab.always ? tab.draw() : now.problem ? [] : [el("p", "muted radio-wait", "Reading your songs…")]);
+        radio.layDial?.(); // Its stations have to stand there to get the focus back.
         const panel = now.all && (panels.get(now.panel)?.() ?? tab.side?.());
         fill(side, panel ? [panel] : []);
         root.classList.toggle("with-side", Boolean(panel));
@@ -173,8 +175,34 @@ document.addEventListener("DOMContentLoaded", () => {
       const bar = now.all && (radio.listening() ?? radio.playing());
       fill(foot, bar ? [bar] : []);
     });
+    if (near) near();
     if (all) radio.redrawDesk?.();
   }
+  // Where the keyboard goes on when what had the focus is gone. Otherwise it would begin at the top
+  // of the window again after every station that is opened, and every song that is taken out.
+  const AFTER = { name: "rename", repeat: "more", copy: "more", folder: "more" };
+  let lastStation = "";
+  function nearFocus() {
+    if (now.station) lastStation = now.station;
+    const was = document.activeElement;
+    const view = () => `${now.tab} ${now.station}`;
+    const same = view() === drawnView;
+    drawnView = view();
+    if (!root.contains(was)) return null;
+    const names = [...root.querySelectorAll("[data-focus]")].map((n) => n.dataset.focus);
+    const at = names.indexOf(was.dataset.focus);
+    const find = (name) => root.querySelector(`[data-focus="${CSS.escape(name)}"]:enabled`);
+    return () => {
+      if (document.activeElement !== document.body) return;
+      const kind = was.dataset.focus?.split(" ")[1];
+      const alike = (n) => n.startsWith(`radio ${kind} `);
+      const next = same && at >= 0 ? [`radio ${AFTER[kind]}`, ...names.slice(at + 1).filter(alike), ...names.slice(0, at).reverse().filter(alike)] : [`radio open ${lastStation}`];
+      const heading = body.querySelector(":is(.station-head, .station-title) h3");
+      if (heading) heading.tabIndex = -1;
+      (next.map(find).find(Boolean) ?? heading)?.focus();
+    };
+  }
+  let drawnView = "";
   // What somebody is typing stays, and so does everything that is the same node as before.
   function fill(box, nodes) {
     nodes = nodes.flat().filter(Boolean);
