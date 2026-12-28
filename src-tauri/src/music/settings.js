@@ -47,8 +47,9 @@ document.addEventListener("DOMContentLoaded", () => {
   async function send(entry, s, one) {
     if (one.busy) return; // It looks for a newer value when it is done.
     one.busy = true;
+    let told;
     try {
-      for (let told; told !== one.value; ) {
+      while (told !== one.value) {
         told = one.value;
         await invoke("change_setting", { key: keyOf(entry), setting: s.key, value: told });
       }
@@ -59,6 +60,9 @@ document.addEventListener("DOMContentLoaded", () => {
       say(String(e), true);
     }
     await loadPages();
+    one.busy = false;
+    if (told !== one.value) return send(entry, s, one); // Pressed again while the page was read.
+    clearTimeout(one.timer);
     sending.delete(s.key);
     radio.draw();
   }

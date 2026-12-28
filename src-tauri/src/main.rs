@@ -2214,6 +2214,7 @@ fn main() {
             music::music_listen,
             #[cfg(feature = "music")]
             music::music_cover,
+            #[cfg(feature = "music")]
             music::music_look,
             #[cfg(feature = "music")]
             music::stations::station_do,
