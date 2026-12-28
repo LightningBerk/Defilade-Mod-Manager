@@ -1,7 +1,7 @@
 // Made-up songs and stations for the page of Defilade - Radio in the preview (npm run preview).
 // ?state=radio (a few songs), radiofirst (none yet), radionew (none yet, and the mod is off), radiooff (the mod is off), radiogone (three can't play), radiomany (2,000),
 // radiogame (the game runs and plays, on Auto), radiostation (tuned to a station), radiobetween (between
-// two), radioautooff (Auto is switched off), radioolder (the mod has other settings than the page expects), radioother (on a station of another mod), radiomission (a mission steers it), radiofifteen (that many stations), radiomods (mods bring seven of thirteen). Files that are dropped or chosen come in one after the other:
+// two), radioautooff (Auto is switched off), radioolder (the mod has other settings than the page expects), radioother (on a station of another mod), radiomission (a mission steers it), radiofifteen (that many stations), radiomods (mods bring seven of thirteen, and one more is off). Files that are dropped or chosen come in one after the other:
 //   dragFiles("drop", ["C:/Music/x.mp3"], { x: 500, y: 300 })
 {
   const state = new URLSearchParams(location.search).get("state");
@@ -21,7 +21,7 @@
   // What other mods bring, as `guests.rs` gives it.
   const theirs = [];
   if (state === "radiomods") {
-    const mods = [["Oldies", 33.5, 8], ["Country", 39, 8], ["Rock", 60, 8], ["Metal", 66.5, 8], ["Synth", 73, 8], ["Hip hop", 80, 10], ["Jazz", 85.5, 10]];
+    const mods = [["Oldies", 33.5, 8], ["Country", 39, 8], ["Rock", 60, 8], ["Metal", 66.5, 8], ["Synth", 73, 8], ["Hip hop", 80, 10], ["Jazz", 85.5, 10], ["Blues", 76.5, 6]];
     mods.forEach(([name, dial, number], n) => {
       const from = `${name} for Radio`;
       const ids = Array.from({ length: number }, (_, i) => `radio_${n}/${name}/${i}`);
@@ -34,6 +34,7 @@
   if (state === "radiofifteen") ["Old tapes", "Night watch", "Downhill", "Two trumpets", "From Mara", "Rainy days", "Only piano", "Tank weather", "Last ten minutes", "Sunday", "Not sorted yet"].forEach((name, i) => stations.push(station(`b${i}`, name, [43, 47, 48.5, 51, 53.5, 54.5, 55.5, 58.5, 60, 62.5, 63.5][i], songs.slice(i, i * 2 + 4).map((x) => x.id))));
   if (state === "radiomany") stations[1].songs.push(...songs.filter((s, i) => i % 3 === 0 && !s.of_the_mod && !stations[1].songs.includes(s.id)).map((s) => s.id));
   let removed = [];
+  const isOff = (s) => s.from && mods.some((m) => m.id === s.id.split("/")[0] && !m.active_folder);
   let removedStations = [];
   let auto = ["ambience", "ambience", "ambience", "ambience"];
   let stop = false;
@@ -143,7 +144,7 @@
   const commands = {
     music: ({ seen }) => {
       const here = (s) => ({ ...s, songs: s.songs.filter((id) => !removed.some((r) => r.id === id)) }); // As `playlists` in store.rs.
-      const all = structuredClone({ songs, removed, stations: { all: stations.map(here), songs: theirs, kept: stations.filter((s) => s.from).map((s) => s.dial), removed: removedStations.map(({ s, ...r }) => r), auto, parked } });
+      const all = structuredClone({ songs, removed, stations: { all: stations.filter((s) => !isOff(s)).map(here), songs: theirs, kept: stations.filter((s) => s.from).map((s) => s.dial), off: stations.filter(isOff).map((s) => [s.id.split("/")[0], s.name, s.dial]), removed: removedStations.map(({ s, ...r }) => r), auto, parked } });
       const mark = JSON.stringify(all);
       return { mark, all: mark === seen ? null : all, playing: playing() };
     },
@@ -218,6 +219,7 @@
   if (state === "radioolder") settings.shift(), settings.push(setting("static", "Static between stations", "bool", true)); // Without a switch for Auto, and with one that the page doesn't know.
   mods.push(mod("defilade_radio", "Defilade - Radio", "0.1.0", "NotInTheBand", "A radio with your own songs.", settings));
   if (["radiooff", "radionew"].includes(state)) mods.at(-1).active_folder = mods.at(-1).enabled = false;
+  if (state === "radiomods") mods.push({ ...mod("radio_7", "Blues for Radio", "0.1.0", "NotInTheBand", "Blues, 76.5 on the dial.", []), active_folder: false, enabled: false });
   running = Boolean(plays);
   window.madeUp = () => ({ songs, stations, auto, plays, removedStations });
   pageFor.defilade_radio = () => ({ format: 1, title: "Defilade - Radio", text: "", live: false, left_out: false, tabs: [{ title: "Music", parts: [{ type: "music" }] }] });

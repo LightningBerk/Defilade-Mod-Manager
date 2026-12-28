@@ -10,11 +10,30 @@ noise(join(mod, "ambience/low.mp3"), "Low sun", 200);
 put(join(mod, "ambience/library.json"), { format: 1, number: 1, songs: [{ id: "ambience-low", file: "low.mp3", kind: "mp3", title: "Low sun", artist: "", album: "", seconds: 20, gain: 0, shape: "ACF", moment: "menu" }], playlist: { id: "ambience", name: "Ambience", dial: 45, songs: ["ambience-low"] } });
 ["One", "Two", "Three", "Four"].forEach((title, i) => noise(join(work, `songs/${title}.mp3`), title, 300 + i * 90));
 
+// Two mods with a station: one is on, one was just added and is off.
+for (const [folder, name, dial] of [["mods/rock", "Rock", 60], ["mods_disabled/metal", "Metal", 66.5]]) {
+  const dir = join(game, folder);
+  fs.mkdirSync(join(dir, "songs"), { recursive: true });
+  put(join(dir, "mod.json"), { id: name.toLowerCase(), name: `${name} for Radio`, version: "0.1.0", author: "Nobody", requires: ["defilade_radio"] });
+  noise(join(dir, "songs/one.ogg"), "One", 500);
+  put(join(dir, "radio_station.json"), { format: 1, name, dial, songs: [{ file: "songs/one.ogg", title: `${name} one`, seconds: 20 }, "songs/lost.ogg"] });
+}
+
 const stationsNow = () => fs.readdirSync(join(radioDir, "playlists")).filter((f) => f.endsWith(".json")).map((f) => read(`playlists/${f}`));
 
 try {
   await openWindow();
   check("the dial shows Ambience", await until(() => run("return Boolean(document.querySelector('.dial-station'))"), 8));
+  const dialled = () => run("return [...document.querySelectorAll('.dial-station')].map((n) => n.getAttribute('aria-label')).join('; ')");
+  check("a station of another mod, too", (await dialled()).includes("Rock, 60.0, 2 songs"), await dialled());
+  await press('[data-focus="radio turn on metal"]');
+  check("one that was off is turned on from here", await until(async () => (await dialled()).includes("Metal, 66.5"), 8), await dialled());
+  check("its folder went to the mods that load", fs.existsSync(join(game, "mods/metal/mod.json")));
+  await press('.dial-station[aria-label^="Metal"]');
+  await wait(200);
+  check("a file that isn't there is named", await says("Its file is gone"));
+  await picture("other-mod");
+  await run("radio.go('stations', '')");
   await run("radio.add([arguments[0]])", join(work, "songs"));
   check("four songs come in", await until(() => run("return radio.ownSongs ? radio.ownSongs().length === 4 : [...radio.songs().values()].filter((s) => !s.of_the_mod).length === 4"), 20));
   await run("radio.closePanel?.(); radio.go('stations', '')");

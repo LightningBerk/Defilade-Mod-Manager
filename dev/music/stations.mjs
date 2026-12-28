@@ -389,6 +389,15 @@ const tries = {
     assert.equal((await station("radio_4/Synth")).dial, 73);
     const loud = (await station("a3")).dial;
     assert(loud !== 73 && Math.abs(loud - 73) <= 1, loud);
+    // A mod that is off, as each new one is at first, is named and turned on from here.
+    assert.equal(await page.locator(on("Blues")).count(), 0);
+    await sees("From mods that are off");
+    await page.locator('[data-focus="radio turn on radio_7"]').scrollIntoViewIfNeeded();
+    await picture("mods-off");
+    await click('[data-focus="radio turn on radio_7"]');
+    await page.waitForTimeout(1500);
+    assert.equal(await page.locator('.station-row:has-text("Blues")').count(), 1);
+    assert.equal(await page.getByText("From mods that are off").count(), 0);
     // Its songs can't go into a station of the player's.
     await page.evaluate(() => radio.go("songs"));
     await settle();

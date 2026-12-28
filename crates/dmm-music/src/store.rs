@@ -179,6 +179,13 @@ impl Store {
         wishes.map(|(s, _)| s.dial).filter(|d| *d > 0.0).collect()
     }
 
+    /// Stations whose mod is switched off: its id, the station's name and its wished place.
+    pub fn switched_off(&self) -> Vec<(String, String, f64)> {
+        let off = self.guests.iter().filter(|g| !g.is_on);
+        let off = off.filter_map(|g| Some((g.id.clone(), guests::read(g)?.0)));
+        off.map(|(id, s)| (id, s.name, s.dial)).collect()
+    }
+
     /// The songs of stations that other mods bring. They aren't in `songs`, because no station of
     /// the player's can have them.
     pub fn guest_songs(&self) -> Vec<Song> {
