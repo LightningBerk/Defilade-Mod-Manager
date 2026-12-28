@@ -1,199 +1,393 @@
-// Prototype of the songs on the page of Defilade - Radio. Plain on purpose: it shows that every
-// part works, and the design comes from the artboards.
+// The page of Defilade - Radio: head, tabs, side panel and foot, and how it reads and changes
+// what it shows. It only exists in builds with the feature `music`, and builds on ui/pages.js.
+//
+// The other files hang themselves on `window.radio`:
+//   songs.js     the tab "All songs", one song, removed songs
+//   adding.js    adding files, and where dropped ones go
+//   listen.js    listening here in the window
+//   stations.js  the tabs "Stations" and "Settings"
 document.addEventListener("DOMContentLoaded", () => {
-  const now = { of: "", all: null, list: "", problem: "", adding: null, said: [], undo: null };
-  const player = new Audio();
-  let playing = "";
-  let address = "";
+  const LOOK_AGAIN_MS = 1000;
+  const UNDO_MS = 30000;
+  const ROW = 44; // As in style.css.
 
-  const entry = () => currentEntry();
-  const has = () => openTab === "pages" && pages.page?.tabs[pages.tab]?.parts.some((p) => p.type === "music");
-  const tell = (what) => invoke("music_do", { key: keyOf(entry()), what });
-  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const tabs = new Map();
+  const panels = new Map();
+  const start = () => ({
+    of: "", // Whose page it is.
+    all: null, // What the command `music` gave last.
+    mark: "", // So that the program only sends it again when something changed.
+    songs: new Map(),
+    stations: new Map(),
+    on: new Map(), // The stations of each song.
+    tab: "stations",
+    station: "", // The one that is open, nothing for all of them.
+    panel: "", // What is open at the side.
+    song: "", // The song in the panel "song".
+    problem: "",
+    undo: null,
+  });
+  const now = start();
+  const radio = (window.radio = { now, hold: false, playing: () => null, listening: () => null });
 
-  async function read(first = false) {
-    const of = JSON.stringify(pages.at);
+  const root = el("div");
+  root.id = "radio";
+  const head = el("div", "radio-head");
+  const alert = el("div", "radio-alert");
+  const body = el("div", "radio-body");
+  const side = el("aside", "radio-side");
+  const note = el("div", "radio-note");
+  const foot = el("div", "radio-foot");
+  note.setAttribute("role", "status");
+  root.append(head, alert, el("div", "radio-middle", body, side), note, foot);
+
+  // ---- For the other files ----
+
+  /** `about` is a line beside the title, `tools` buttons beside the tabs, `side` a panel at the right. */
+  radio.tab = (name, { title, draw, about, tools, side, drop }) => tabs.set(name, { title, draw, about, tools, side, drop });
+  /** Something that opens at the side over whatever the tab has there. */
+  radio.panel = (name, draw) => panels.set(name, draw);
+  radio.openPanel = (name) => ((now.panel = name), radio.draw());
+  radio.closePanel = () => ((now.panel = now.song = ""), radio.draw());
+  radio.openSong = (id) => ((now.song = id), radio.openPanel("song"));
+  radio.go = (tab, station = "") => {
+    Object.assign(now, { tab, station, panel: now.panel === "song" ? "" : now.panel });
+    radio.draw();
+  };
+  radio.key = () => keyOf(currentEntry());
+  radio.songs = () => now.songs;
+  radio.stations = () => now.stations;
+  radio.stationsOf = (id) => now.on.get(id) ?? [];
+  /** The player's own ones, along the dial. */
+  radio.ownStations = () => [...now.stations.values()].filter((s) => !s.of_the_mod).sort((a, b) => a.dial - b.dial);
+  radio.ownSongs = () => [...now.songs.values()].filter((s) => !s.of_the_mod);
+  radio.dial = (station) => station.dial.toFixed(1);
+  radio.clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  radio.length = (songs) => {
+    const minutes = Math.round(songs.reduce((sum, s) => sum + s.seconds, 0) / 60);
+    return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  };
+  radio.failed = (e) => ((now.problem = String(e)), radio.draw());
+
+  /** One small change. Gives what the program answered, or undefined if it failed.
+   *  `undo` makes `{ text, what, command }` of the answer. */
+  radio.change = async (what, undo = null, command = "music_do") => {
     try {
-      const all = await invoke("music", { key: keyOf(entry()), first });
-      if (of !== JSON.stringify(pages.at)) return;
-      Object.assign(now, { of, all, problem: "" });
-    } catch (e) {
-      Object.assign(now, { of, problem: String(e) });
-    }
-    draw();
-  }
-  async function change(what, undo = null) {
-    try {
-      const back = await tell(what);
+      const back = await invoke(command, { key: radio.key(), what });
       now.problem = "";
-      now.undo = undo?.(back) ?? null;
-      await read();
+      radio.offerUndo(undo?.(back) ?? null);
+      await radio.read();
       return back;
     } catch (e) {
-      now.problem = String(e);
-      draw();
+      radio.failed(e);
     }
-  }
-
-  // ---- Listening ----
-
-  async function listen(song) {
-    player.pause();
-    if (playing === song.id) return void ((playing = ""), draw());
-    playing = song.id;
-    draw();
-    try {
-      const plain = song.file.endsWith(".ogg") && !player.canPlayType('audio/ogg; codecs="vorbis"');
-      const bytes = await invoke("music_listen", { key: keyOf(entry()), song: song.id, plain });
-      if (playing !== song.id) return; // Another one was pressed since.
-      URL.revokeObjectURL(address);
-      const kind = song.file.endsWith(".mp3") ? "audio/mpeg" : song.file.endsWith(".ogg") && !plain ? "audio/ogg" : "audio/wav";
-      player.src = address = URL.createObjectURL(new Blob([bytes], { type: kind }));
-      player.volume = Math.min(1, 10 ** (song.gain / 20) / 2);
-      await player.play();
-    } catch (e) {
-      playing = "";
-      now.problem = String(e);
-      draw();
-    }
-  }
-  player.ontimeupdate = () => {
-    const place = document.getElementById("music-place");
-    if (place) place.textContent = `${clock(player.currentTime)} of ${clock(player.duration || 0)}`;
-    document.querySelectorAll(".music-shape i").forEach((bar, i, all) => bar.classList.toggle("on", i / all.length < player.currentTime / player.duration));
   };
-  player.onended = () => ((playing = ""), draw());
-
-  // ---- Adding ----
-
-  async function add(paths) {
-    if (!paths?.length || now.adding) return;
-    const key = keyOf(entry());
-    now.adding = { done: 0, of: 0 };
-    now.said = [];
-    draw();
-    try {
-      const all = await invoke("music_add", { key, paths });
-      now.said = all.filter((a) => a.why);
-      if (now.list) await tell({ do: "put", list: now.list, songs: all.map((a) => a.id).filter(Boolean), before: null });
-      now.problem = "";
-    } catch (e) {
-      now.problem = String(e);
-    }
-    now.adding = null;
-    read();
-  }
-  window.__TAURI__.event.listen("music-added", ({ payload }) => {
-    if (now.adding) Object.assign(now.adding, payload);
-    draw();
-  });
-  // Files that are dropped while this page is open are songs. A mod's archive still is a mod.
-  window.dropSongs = ({ type, paths }) => {
-    if (!has() || paths?.some((p) => /\.(zip|7z|rar)$/i.test(p))) return false;
-    $("drop").hidden = type !== "enter" || !paths?.length;
-    $("drop-text").textContent = "Drop to add songs";
-    if (type === "drop") add(paths);
-    return true;
+  let undoEnds = 0;
+  radio.offerUndo = (undo) => {
+    now.undo = undo;
+    clearTimeout(undoEnds);
+    if (undo) undoEnds = setTimeout(() => ((now.undo = null), radio.draw()), UNDO_MS);
   };
+
+  // ---- Reading ----
+
+  let reads = 0;
+  radio.read = async (first = false) => {
+    const turn = ++reads;
+    const of = now.of;
+    try {
+      const { mark, all, playing } = await invoke("music", { key: radio.key(), first, seen: now.mark });
+      if (turn !== reads || of !== now.of) return; // Asked again since.
+      now.mark = mark;
+      if (all) takeOver(all);
+      const same = !all && JSON.stringify(playing) === JSON.stringify(now.all.stations.playing);
+      now.all.stations.playing = playing;
+      if (first) now.problem = "";
+      if (!same) radio.draw(!all);
+    } catch (e) {
+      if (turn === reads && of === now.of && now.problem !== String(e)) radio.failed(e);
+    }
+  };
+  function takeOver(all) {
+    now.all = all;
+    now.songs = new Map(all.songs.map((s) => [s.id, s]));
+    now.stations = new Map(all.stations.all.map((s) => [s.id, s]));
+    now.on = new Map();
+    for (const station of [...all.stations.all].sort((a, b) => a.dial - b.dial)) {
+      for (const id of station.songs) now.on.set(id, [...(now.on.get(id) ?? []), station]);
+    }
+    if (now.station && !now.stations.has(now.station)) now.station = "";
+    if (now.panel === "song" && !now.songs.has(now.song)) now.panel = now.song = "";
+  }
+  const isShown = () => openTab === "pages" && root.isConnected && document.visibilityState === "visible";
+  radio.isShown = isShown;
+  // The radio in the game changes stations too, and says what is playing.
+  setInterval(() => {
+    if (isShown() && now.of && !radio.hold && !occupied()) radio.read();
+  }, LOOK_AGAIN_MS);
 
   // ---- Drawing ----
 
+  // Several asks in a row are one drawing. `footOnly` is for what the game plays, every second.
+  let waiting = "";
+  radio.draw = (footOnly = false) => {
+    if (!waiting) queueMicrotask(draw);
+    waiting = footOnly && waiting !== "all" ? "foot" : "all";
+  };
   function draw() {
-    const box = document.getElementById("music");
-    if (box) keepFocus(() => box.replaceChildren(...body()));
+    const all = waiting === "all";
+    waiting = "";
+    if (radio.hold) return; // Whoever holds it draws again afterwards.
+    keepFocus(() => {
+      if (all) {
+        const tab = tabs.get(now.tab);
+        fill(head, headOf(tab));
+        fill(alert, now.problem ? [el("div", "alert", icon("warn"), el("span", "", now.problem), iconButton("radio problem", "close", "Close", () => ((now.problem = ""), radio.draw())))] : []);
+        fill(body, now.all ? tab.draw() : now.problem ? [] : [el("p", "muted radio-wait", "Reading your songs…")]);
+        const panel = now.all && (panels.get(now.panel)?.() ?? tab.side?.());
+        fill(side, panel ? [panel] : []);
+        root.classList.toggle("with-side", Boolean(panel));
+        fill(note, noteOf());
+      }
+      const bar = now.all && (radio.listening() ?? radio.playing());
+      fill(foot, bar ? [bar] : []);
+    });
   }
-  const press = (id, text, action, more) => button(`music ${id}`, more ?? "", action, text);
+  // What somebody is typing stays, and so does everything that is the same node as before.
+  function fill(box, nodes) {
+    nodes = nodes.flat().filter(Boolean);
+    box.hidden = !nodes.length;
+    if (nodes.length === box.childNodes.length && nodes.every((n, i) => n === box.childNodes[i])) return;
+    const typing = document.activeElement;
+    if (box.contains(typing) && typing.matches("input:not([type=checkbox], [type=range]), textarea") && typing.value !== typing.defaultValue && !typing.dataset.live) return;
+    const scroll = box.scrollTop;
+    box.replaceChildren(...nodes);
+    box.scrollTop = scroll;
+  }
+  root.addEventListener("focusout", (e) => e.target.matches("input, textarea") && setTimeout(radio.draw));
 
-  function body() {
-    const { all, problem, adding, said } = now;
-    const out = [];
-    if (problem) out.push(el("div", "alert", icon("warn"), el("span", "", problem)));
-    if (!all) return out;
-    const songs = new Map(all.songs.map((s) => [s.id, s]));
-    out.push(el("div", "buttons wrap",
-      press("add", "Add songs", async () => add(await invoke("music_choose", { folder: false }))),
-      press("folder", "Add a folder", async () => add(await invoke("music_choose", { folder: true }))),
-      press("new", "New playlist", async () => (now.list = (await change({ do: "new_list", name: "New playlist", songs: [] })) ?? now.list, draw())),
-      press("paste", "Paste a playlist", async () => (now.list = (await change({ do: "paste", text: await navigator.clipboard.readText() })) ?? now.list, draw()))));
-    if (adding) out.push(el("p", "", `${adding.done} of ${adding.of || "…"} `, press("stop", "Stop", () => invoke("music_stop"), "link")));
-    if (said.length) out.push(el("ul", "page-list", ...said.map((a) => el("li", "", `${a.name}: ${a.why}`))));
-    if (now.undo) out.push(el("p", "", now.undo.text, " ", press("undo", "Undo", () => change(now.undo.what), "link")));
-    if (all.state) out.push(el("p", "page-text note", `In the game now: ${songs.get(all.state.playing)?.title ?? "nothing"}`));
-
-    const chosen = all.playlists.find((p) => p.id === now.list);
-    out.push(el("div", "buttons wrap", press("list all", "All songs", () => ((now.list = ""), draw()), chosen ? "link" : ""),
-      ...all.playlists.map((p) => press(`list ${p.id}`, `${p.dial.toFixed(1)} ${p.name}`, () => ((now.list = p.id), draw()), p === chosen ? "" : "link"))));
-    if (chosen && !chosen.of_the_mod) out.push(el("div", "buttons wrap",
-      press("share", "Copy as text", async () => navigator.clipboard.writeText(await tell({ do: "share", list: chosen.id }))),
-      press("drop list", "Remove playlist", () => change({ do: "remove_list", list: chosen.id }, (kept) => ({ text: `Removed ${chosen.name}.`, what: { do: "put_back_list", kept } })))));
-
-    const wanted = new Map((chosen?.wanted ?? []).map((w) => [w.id, w]));
-    const rows = chosen ? chosen.songs.map((id) => songs.get(id) ?? wanted.get(id)).filter(Boolean) : all.songs;
-    out.push(el("div", "page-table", el("table", "", el("tbody", "", ...rows.map((s) => row(s, chosen, all))))));
-
-    const song = songs.get(playing);
-    if (song) {
-      const shape = el("span", "music-shape", ...[...song.shape].map((c) => {
-        const bar = el("i");
-        bar.style.height = `${2 + (c.charCodeAt(0) - 65)}px`;
-        return bar;
-      }));
-      shape.onclick = (e) => {
-        const at = shape.getBoundingClientRect();
-        player.currentTime = ((e.clientX - at.left) / at.width) * player.duration;
-      };
-      const place = el("span", "", "");
-      place.id = "music-place";
-      out.push(el("p", "", `${song.title} `, shape, place));
-    }
-    out.push(el("h3", "page-title", "Auto"), ...[["menu", "Main menu"], ["before", "Before the first shots"], ["battle", "In the battle"], ["end", "After the battle"]].map(([id, name]) => {
-      const pick = el("select");
-      pick.id = `music-auto-${id}`;
-      pick.append(...all.playlists.map((p) => new Option(p.name, p.id)));
-      pick.value = all.moments[id]?.playlist ?? "ambience";
-      pick.onchange = () => change({ do: "moment", moment: id, list: pick.value });
-      return el("label", "setting", el("span", "", name), pick);
+  function headOf(tab) {
+    const nav = el("div", "page-tabs", ...[...tabs].map(([name, { title }]) => {
+      const node = button(`radio tab ${name}`, "", () => radio.go(name), title);
+      node.setAttribute("role", "tab");
+      node.setAttribute("aria-selected", name === now.tab);
+      node.tabIndex = name === now.tab ? 0 : -1;
+      return node;
     }));
-    if (all.removed.length) out.push(el("h3", "page-title", "Removed"), ...all.removed.map((s) =>
-      el("p", "", s.title, " ", press(`back ${s.id}`, "Put back", () => change({ do: "put_back", song: s.id }), "link"))));
-    return out;
+    nav.setAttribute("role", "tablist");
+    nav.onkeydown = arrows;
+    const about = now.all && tab.about?.();
+    return [el("h2", "", pages.page?.title || "Defilade - Radio"), about && el("small", "muted", about), el("span", "gap"),
+      ...((now.all && tab.tools?.()) || []), nav];
   }
 
-  function row(song, list, all) {
-    const missing = song.file === undefined || song.gone;
-    const tr = el("tr", "",
-      el("td", "", !missing && press(`play ${song.id}`, playing === song.id ? "Stop" : "Listen", () => listen(song), "link")),
-      el("td", "", song.title, missing && el("small", "", song.gone ? " Its file is gone" : " You don't have it")),
-      el("td", "", song.artist), el("td", "number", clock(song.seconds)),
-      el("td", "end", !song.of_the_mod && !list && press(`remove ${song.id}`, "Remove", () => change({ do: "remove", songs: [song.id] }, () => ({ text: `Removed ${song.title}.`, what: { do: "put_back", song: song.id } })), "link"),
-        list && !list.of_the_mod && press(`take ${song.id}`, "Take out", () => change({ do: "take", list: list.id, songs: [song.id] }, () => ({ text: `Took out ${song.title}.`, what: { do: "put", list: list.id, songs: [song.id], before: list.songs[list.songs.indexOf(song.id) + 1] ?? null } })), "link")));
-    if (list && !list.of_the_mod) {
-      tr.draggable = true;
-      tr.ondragstart = (e) => e.dataTransfer.setData("text/plain", song.id);
-      tr.ondragover = (e) => e.preventDefault();
-      tr.ondrop = (e) => {
-        e.preventDefault();
-        change({ do: "put", list: list.id, songs: [e.dataTransfer.getData("text/plain")], before: song.id });
-      };
-    }
-    return tr;
+  function noteOf() {
+    const { undo } = now;
+    if (!undo) return [];
+    return [el("span", "", undo.text),
+      button("radio undo", "link", () => radio.change(undo.what, null, undo.command), "Undo"),
+      iconButton("radio undo close", "close", "Close", () => (radio.offerUndo(null), radio.draw()))];
   }
 
-  const before = drawPart;
-  window.drawPart = (of, part, ...more) => {
-    if (part.type !== "music") return before(of, part, ...more);
-    const box = el("div");
-    box.id = "music";
-    const isNew = now.of !== JSON.stringify(pages.at);
-    if (isNew) Object.assign(now, { all: null, list: "", said: [], undo: null });
-    setTimeout(() => (isNew ? read(true) : draw()));
+  // ---- Parts for every tab ----
+
+  const covers = new Map(); // Addresses of pictures, the newest last.
+  const MOST_COVERS = 300;
+  /** The cover of a song, or a drawn picture that is always the same for it. */
+  radio.cover = (song, size) => {
+    const box = el("span", "radio-cover");
+    box.style.width = box.style.height = `${size}px`;
+    if (!song.cover) return box.append(radioArt.pictureOf(song.title)), box;
+    const show = (address) => {
+      const image = el("img");
+      image.alt = "";
+      image.src = address;
+      box.replaceChildren(image);
+    };
+    const known = covers.get(song.id);
+    if (typeof known === "string") return show(known), box;
+    const loading = known ?? invoke("music_cover", { key: radio.key(), song: song.id }).then((bytes) => {
+      const address = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+      covers.set(song.id, address);
+      for (const [id, old] of covers) {
+        if (covers.size <= MOST_COVERS) break;
+        if (typeof old === "string") covers.delete(id), URL.revokeObjectURL(old);
+      }
+      return address;
+    });
+    covers.set(song.id, loading);
+    loading.then(show, () => {
+      covers.delete(song.id);
+      box.replaceChildren(radioArt.pictureOf(song.title));
+    });
     return box;
   };
+
+  /** Cover, title and artist, as in every list. `more` are the cells behind it. */
+  radio.row = (song, ...more) => el("div", "radio-song", radio.cover(song, 32),
+    el("span", "radio-names", el("b", "", song.title), el("small", "", song.artist || (song.of_the_mod ? "Ambience" : "No artist in the file"))), ...more);
+
+  /** A list that stays quick with thousands of rows, because only those in view exist. Call it
+   *  again with the same `id` for new items: place, chosen ones and focus stay.
+   *  items: [{ id, … }], a heading has `heading` instead of an id
+   *  draw(item): the row. open(item): click or Enter. listen(item): Space or a double click.
+   *  remove(ids): Delete. grab(event, item): the mouse goes down on a row. */
+  const lists = new Map();
+  radio.list = (id, items, options) => {
+    if (!lists.has(id)) lists.set(id, makeList(id));
+    const list = lists.get(id);
+    list.show(items, options);
+    return list;
+  };
+  function makeList(id) {
+    const long = el("div", "radio-long");
+    const box = el("div", "radio-list", long);
+    box.tabIndex = 0;
+    box.dataset.focus = `radio list ${id}`;
+    box.setAttribute("role", "listbox");
+    box.setAttribute("aria-multiselectable", "true");
+    const list = { box, items: [], chosen: new Set(), at: "", from: "" };
+    let options = {};
+    let rows = new Map();
+    const ids = () => list.items.filter((i) => i.id).map((i) => i.id);
+    list.show = (items, more) => {
+      list.items = items;
+      options = more;
+      box.setAttribute("aria-label", more.label ?? "Songs");
+      const there = new Set(ids());
+      for (const i of list.chosen) if (!there.has(i)) list.chosen.delete(i);
+      if (!there.has(list.at)) list.at = "";
+      long.style.height = `${items.length * ROW}px`;
+      rows = new Map();
+      long.replaceChildren();
+      list.fit();
+    };
+    // Rows above and below the view as well, so that nothing is empty while it moves.
+    list.fit = () => {
+      const from = Math.max(0, Math.floor(box.scrollTop / ROW) - 8);
+      const to = Math.min(list.items.length, Math.ceil((box.scrollTop + (box.clientHeight || 600)) / ROW) + 8);
+      for (const [i, row] of rows) if (i < from || i >= to) row.remove(), rows.delete(i);
+      for (let i = from; i < to; i++) {
+        if (rows.has(i)) continue;
+        const item = list.items[i];
+        const row = item.heading ? el("div", "radio-heading", item.heading) : options.draw(item);
+        row.classList.add("radio-row");
+        row.style.top = `${i * ROW}px`;
+        if (item.id) {
+          row.id = `radio-${id}-${item.id}`;
+          row.dataset.id = item.id;
+          row.setAttribute("role", "option");
+          row.setAttribute("aria-setsize", list.items.length);
+          row.setAttribute("aria-posinset", i + 1);
+        }
+        rows.set(i, row);
+        long.append(row);
+      }
+      mark();
+    };
+    function mark() {
+      for (const row of rows.values()) {
+        if (!row.dataset.id) continue;
+        const chosen = list.chosen.has(row.dataset.id);
+        row.classList.toggle("on", chosen || (!list.chosen.size && row.dataset.id === options.shown));
+        row.classList.toggle("at", row.dataset.id === list.at);
+        row.setAttribute("aria-selected", chosen);
+      }
+      if (list.at) box.setAttribute("aria-activedescendant", `radio-${id}-${list.at}`);
+      else box.removeAttribute("aria-activedescendant");
+    }
+    list.choose = (all) => {
+      list.chosen = new Set(all);
+      mark();
+      options.chose?.(list.chosen);
+    };
+    list.reveal = (item) => {
+      const i = list.items.findIndex((x) => x.id === item);
+      if (i < 0) return;
+      if (i * ROW < box.scrollTop) box.scrollTop = i * ROW;
+      else if ((i + 1) * ROW > box.scrollTop + box.clientHeight) box.scrollTop = (i + 1) * ROW - box.clientHeight;
+    };
+    const itemOf = (e) => list.items.find((i) => i.id && i.id === e.target.closest("[data-id]")?.dataset.id);
+    const upTo = (to) => {
+      const all = ids();
+      const a = Math.max(0, all.indexOf(list.from || list.at));
+      const b = all.indexOf(to);
+      return all.slice(Math.min(a, b), Math.max(a, b) + 1);
+    };
+    box.onscroll = list.fit;
+    new ResizeObserver(list.fit).observe(box);
+    box.onclick = (e) => {
+      const item = itemOf(e);
+      if (!item || e.target.closest("button, input, select, a")) return;
+      if (e.shiftKey) list.choose(upTo(item.id));
+      else if (e.ctrlKey || e.metaKey) {
+        const next = new Set(list.chosen.size ? list.chosen : options.shown ? [options.shown] : []);
+        if (!next.delete(item.id)) next.add(item.id);
+        list.from = item.id;
+        list.choose(next);
+      } else {
+        list.from = item.id;
+        list.choose([]);
+      }
+      list.at = item.id;
+      mark();
+      if (!e.shiftKey && !e.ctrlKey && !e.metaKey) options.open?.(item);
+    };
+    box.ondblclick = (e) => {
+      const item = itemOf(e);
+      if (item && !e.target.closest("button, input, select, a")) options.listen?.(item);
+    };
+    box.onpointerdown = (e) => {
+      const item = itemOf(e);
+      if (item && e.button === 0 && !e.target.closest("button, input, select, a")) options.grab?.(e, item);
+    };
+    box.onkeydown = (e) => {
+      if (e.target !== box) return;
+      const all = ids();
+      if (!all.length) return;
+      const i = all.indexOf(list.at);
+      const page = Math.max(1, Math.floor(box.clientHeight / ROW) - 1);
+      const to = { ArrowDown: i + 1, ArrowUp: i < 0 ? 0 : i - 1, PageDown: i + page, PageUp: i - page, Home: 0, End: all.length - 1 }[e.key];
+      const item = list.items.find((x) => x.id === list.at);
+      if (to !== undefined && !e.altKey) {
+        const next = all[Math.min(all.length - 1, Math.max(0, to))];
+        if (e.shiftKey) list.from ||= list.at || next;
+        list.at = next;
+        if (e.shiftKey) list.choose(upTo(next));
+        else list.from = next;
+        list.reveal(next);
+        list.fit();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") list.choose(all);
+      else if (e.key === "Escape" && list.chosen.size) list.choose([]);
+      else if (e.key === "Enter" && item) options.open?.(item);
+      else if (e.key === " " && item) options.listen?.(item);
+      else if (e.key === "Delete" && options.remove && (list.chosen.size || item)) options.remove(list.chosen.size ? all.filter((x) => list.chosen.has(x)) : [item.id]);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    return list;
+  }
+
+  // ---- In the window ----
+
+  // A page with a part for music is ours as a whole. The rest of the window hears nothing of it.
+  const others = pageBody;
+  window.pageBody = (problem) => {
+    const entry = currentEntry();
+    const ours = entry && pages.page?.tabs.some((t) => t.parts.some((p) => p.type === "music"));
+    $("page").classList.toggle("radio", Boolean(ours));
+    if (!ours) return others(problem);
+    const of = placeOf(entry);
+    const isNew = now.of !== of;
+    if (isNew) Object.assign(now, start(), { of });
+    radio.draw();
+    return [{ kind: "radio", of, make: () => (isNew ? radio.read(true) : radio.draw(), root) }];
+  };
+  const search = foundSettings;
+  window.foundSettings = (words) => ($("page").classList.remove("radio"), search(words));
+
   const style = new CSSStyleSheet();
-  style.replaceSync(".music-shape{display:inline-flex;align-items:end;gap:1px;height:28px;cursor:pointer;margin:0 8px}.music-shape i{width:1px;background:var(--muted,#888)}.music-shape i.on{background:var(--accent,#fff)}");
+  style.replaceSync(window.radioStyle);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, style];
-  // The mod changes playlists too, and says what is playing.
-  setInterval(() => {
-    if (has() && now.all && !now.adding && document.visibilityState === "visible" && !occupied()) read();
-  }, 1000);
 });
