@@ -1,0 +1,78 @@
+extends Node
+# For the example try_numbers, in a copy of the game: once the helper has read the numbers at the
+# menu it starts a skirmish, waits until they are read there too, and closes the game. Meanwhile
+# it measures how long pictures take while the helper works, and just after.
+const LONGEST := 280.0
+
+var _api
+var _took := []
+var _last := 0
+var _said := {"stage": "menu"}
+
+func _mod_init(api) -> void:
+	_api = api
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	if DisplayServer.get_name() == "headless":
+		# The battle's own process. That we are here shows that mods run in it.
+		_save("battle.json", {"mods": true})
+		return
+	get_tree().create_timer(LONGEST, true, false, true).timeout.connect(_end.bind("too long"))
+	_run()
+
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_usec()
+	_took.append((now - _last) / 1000.0)
+	_last = now
+
+func _run() -> void:
+	# The helper waits as long before it begins.
+	await _wait(5.0)
+	await _measure("menu")
+	var menus: Array = _api.find_nodes_by_script("scripts/ui/tester_menu.gd")
+	if menus.is_empty() or not menus[0].has_signal("play_pressed") or not menus[0].has_method("set_reports"):
+		return _end("no menu to start a skirmish from")
+	# Trouble in a test is no use to the developers.
+	menus[0].set_reports(false)
+	_stage("starting a skirmish")
+	menus[0].emit_signal.call_deferred("play_pressed", 1)
+	while not _api.is_in_match():
+		await _wait(0.25)
+	_stage("in the skirmish")
+	await _wait(5.0)
+	_said["online"] = _api.is_online_mp()
+	_said["split"] = _api.is_solo_split_active()
+	await _measure("match")
+	_end("done")
+
+# How long pictures took while the helper read the numbers, and in the 5 seconds after that.
+func _measure(when: String) -> void:
+	_took.clear()
+	while not FileAccess.file_exists(_api.mod_dir.path_join("../dmm_numbers/%s.json" % when)):
+		await _wait(0.1)
+	var during := _sum()
+	_took.clear()
+	await _wait(5.0)
+	_said[when] = {"during": during, "after": _sum()}
+
+func _sum() -> Dictionary:
+	var all := _took.duplicate()
+	all.sort()
+	if all.is_empty():
+		return {}
+	return {"pictures": all.size(), "half": all[all.size() / 2], "longest": all[-1]}
+
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds, true, false, true).timeout
+
+func _stage(name: String) -> void:
+	_said["stage"] = name
+	_save("said.json", _said)
+
+func _end(why: String) -> void:
+	_stage(why)
+	get_tree().quit()
+
+func _save(name: String, data: Dictionary) -> void:
+	var file := FileAccess.open(_api.mod_dir.path_join(name), FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(data))

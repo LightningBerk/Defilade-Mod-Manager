@@ -17,10 +17,17 @@ class Api:
 
 const LOADED := ["core/faction", "fx/shrapnel", "ui/unit_stats", "units/aim_cone", "units/soldier_class", "vehicles/vehicle", "weapons/mortar_bomb", "weapons/sniper_ballistics"]
 var _keep := []
+var _menu_in_match := false
+var _menu_backdrop := false
+var cfg = null
+var arena = null
+var net_game = null
 
 func _ready() -> void:
 	for name in LOADED:
 		_keep.append(load("res://scripts/%s.gd" % name))
+	if OS.get_environment("DMM_NUMBERS_TEST") == "":
+		return _with_loader()
 	var api := Api.new()
 	api.mod_dir = OS.get_environment("DMM_NUMBERS_TEST")
 	var mod: Node = api.load_script("main.gd").new()
@@ -41,3 +48,27 @@ func _ready() -> void:
 func _until(path: String) -> void:
 	while not FileAccess.file_exists(path):
 		await get_tree().create_timer(0.1).timeout
+
+# With the real DefiladeSE, for the example try_numbers.
+func _with_loader() -> void:
+	var se := GDScript.new()
+	se.source_code = FileAccess.get_file_as_string(OS.get_executable_path().get_base_dir() + "/mods/DefiladeSE/core/DefiladeSE.gd")
+	se.reload()
+	var node = se.new()
+	node.name = "DefiladeSE"
+	get_tree().root.add_child.call_deferred(node)
+	var split = load("res://scripts/core/solo_split.gd")
+	if split.is_child:
+		# The window ends first, then the battle.
+		_menu_in_match = true
+		get_tree().create_timer(25.0).timeout.connect(get_tree().quit)
+		return
+	$Menu.play_pressed.connect(func(_map: int) -> void:
+		await get_tree().create_timer(1.0).timeout
+		if split.on:
+			var battle: Node = split.new()
+			battle.name = "SoloSplit"
+			add_child(battle)
+			battle.start()
+		_keep[4].reach_scale = 1.5
+		_menu_in_match = true)
