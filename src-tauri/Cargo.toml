@@ -12,11 +12,14 @@ github = ["dmm-core/github"]
 # Experimental, and off until the player turns it on: mods that hold back online run where everybody
 # agreed, and Modded Multiplayer. In every download. Without it, nothing of that is in the program.
 lobby-mods = ["dmm-core/lobby-mods"]
+# Prototype, never in a download: songs and playlists for Defilade - Radio.
+music = ["dep:dmm-music"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+dmm-music = { path = "../crates/dmm-music", optional = true }
 dmm-core = { path = "../crates/dmm-core", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

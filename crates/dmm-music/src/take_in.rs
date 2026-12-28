@@ -278,6 +278,54 @@ fn from_qoa(bytes: &[u8], mut taken: Taken, halted: &dyn Fn() -> bool) -> Result
     Ok(taken)
 }
 
+/// Any song of ours as a plain .wav, for listening where nothing can play its own kind.
+pub fn to_wav(bytes: Vec<u8>) -> Result<Vec<u8>> {
+    let (mut samples, mut shape): (Vec<i16>, _) = (vec![], (0, 0));
+    if bytes.starts_with(b"qoaf") {
+        for frame in qoa::frames(&bytes) {
+            let frame = frame.ok_or(DAMAGED)?;
+            shape = (frame.rate, frame.channels);
+            samples.extend(frame.samples);
+        }
+    } else {
+        let source = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
+        let probe = symphonia::default::get_probe();
+        let format = probe.probe(&Hint::new(), source, Default::default(), Default::default());
+        let mut format = format.map_err(|_| DAMAGED)?;
+        let track = format.default_track(TrackType::Audio).ok_or(DAMAGED)?;
+        let params = track
+            .codec_params
+            .as_ref()
+            .and_then(|p| p.audio())
+            .ok_or(DAMAGED)?;
+        let decoder =
+            symphonia::default::get_codecs().make_audio_decoder(params, &Default::default());
+        let mut decoder = decoder.map_err(|_| DAMAGED)?;
+        let mut part: Vec<i16> = vec![];
+        while let Ok(Some(packet)) = format.next_packet() {
+            if let Ok(sound) = decoder.decode(&packet) {
+                shape = (sound.spec().rate(), sound.spec().channels().count());
+                sound.copy_to_vec_interleaved(&mut part);
+                samples.extend(&part);
+            }
+        }
+    }
+    let (rate, channels) = (shape.0, shape.1 as u32);
+    let size = samples.len() as u32 * 2;
+    let mut out = Vec::with_capacity(samples.len() * 2 + 44);
+    out.extend(b"RIFF");
+    out.extend((size + 36).to_le_bytes());
+    out.extend(b"WAVEfmt \x10\0\0\0\x01\0");
+    out.extend((channels as u16).to_le_bytes());
+    out.extend(rate.to_le_bytes());
+    out.extend((rate * channels * 2).to_le_bytes());
+    out.extend((channels as u16 * 2).to_le_bytes());
+    out.extend(b"\x10\0data");
+    out.extend(size.to_le_bytes());
+    out.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+    Ok(out)
+}
+
 pub fn id_of(bytes: &[u8]) -> String {
     let hash = Sha256::digest(bytes);
     hash.iter().take(8).map(|b| format!("{b:02x}")).collect()

@@ -4,6 +4,8 @@
 mod command;
 #[cfg(feature = "lobby-mods")]
 mod lobby;
+#[cfg(feature = "music")]
+mod music;
 mod once;
 mod splash;
 
@@ -2146,6 +2148,10 @@ fn main() {
     let builder = builder
         .plugin(lobby::toggle())
         .manage(lobby::back::Left::default());
+    #[cfg(feature = "music")]
+    let builder = builder
+        .plugin(music::page())
+        .manage(music::Adding::default());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -2183,6 +2189,20 @@ fn main() {
             update_outcome,
             set_check_updates,
             set_splash,
+            #[cfg(feature = "music")]
+            music::music,
+            #[cfg(feature = "music")]
+            music::music_add,
+            #[cfg(feature = "music")]
+            music::music_stop,
+            #[cfg(feature = "music")]
+            music::music_choose,
+            #[cfg(feature = "music")]
+            music::music_do,
+            #[cfg(feature = "music")]
+            music::music_listen,
+            #[cfg(feature = "music")]
+            music::music_cover,
             #[cfg(feature = "lobby-mods")]
             lobby::multiplayer_mods,
             #[cfg(feature = "lobby-mods")]
