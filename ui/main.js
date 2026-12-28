@@ -2439,6 +2439,29 @@ for (const opener of document.querySelectorAll("[data-menu]"))
 document.addEventListener("pointerdown", (e) => {
   if (!e.target.closest(".menu, [data-menu], dialog")) closeMenus();
 });
+
+// The window redraws by itself, also while somebody holds a mouse button. No click comes then: on Mac and
+// Linux not even if only the text of the button was set anew. So a press that ends on what it began on counts.
+// Not for touch, whose click comes later by itself.
+const pressable = (e) => e.target.closest?.("button, input[type=checkbox]");
+const pressName = (node) => node && (node.dataset.focus ?? node.id) && JSON.stringify([node.dataset.focus ?? node.id, node.innerText, node.checked]);
+let pressed = "";
+let clicked = false;
+window.addEventListener("pointerdown", (e) => {
+  clicked = false;
+  pressed = e.pointerType === "mouse" && e.button === 0 ? pressName(pressable(e)) : "";
+}, true);
+window.addEventListener("pointercancel", () => (pressed = ""), true);
+window.addEventListener("click", () => (clicked = true), true);
+window.addEventListener("pointerup", (e) => {
+  const [node, was] = [pressable(e), pressed];
+  pressed = "";
+  if (!was || pressName(node) !== was) return;
+  // The browser's own click comes first, if there is one.
+  setTimeout(() => {
+    if (!clicked && node.isConnected && !node.closest("[inert]")) node.click();
+  });
+}, true);
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
   if (unsaved(e.target)) {
