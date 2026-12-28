@@ -31,7 +31,7 @@ const port = 4566;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const started = [];
 const start = (what, args = [], more = {}) => started.push(spawn(what, args, { stdio: "ignore", ...more }));
-if (windows) start(join(process.env.EDGEWEBDRIVER, "msedgedriver.exe"), [`--port=${port}`], { env });
+if (windows) start(join(process.env.EDGEWEBDRIVER, "msedgedriver.exe"), [`--port=${port}`, "--verbose", `--log-path=${join(work, "driver.log")}`], { env });
 else {
   start("Xvfb", [":78", "-screen", "0", "1200x800x24"]);
   await wait(600);
@@ -44,8 +44,8 @@ const wants = windows
 await wait(700);
 
 let session = "", passed = 0, failed = 0;
-async function ask(path, body, method = body === undefined ? "GET" : "POST") {
-  const answer = await fetch(`http://127.0.0.1:${port}/session${session && `/${session}`}${path}`, { method, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+async function ask(path, body, method = body === undefined ? "GET" : "POST", seconds = 15) {
+  const answer = await fetch(`http://127.0.0.1:${port}/session${session && `/${session}`}${path}`, { method, body: body && JSON.stringify(body), signal: AbortSignal.timeout(seconds * 1000) });
   const { value } = await answer.json();
   if (value?.error) throw Error(value.message);
   return value;
@@ -84,16 +84,15 @@ fs.mkdirSync(pictures, { recursive: true });
 const picture = async (name) => fs.writeFileSync(join(pictures, `${name}.png`), Buffer.from(await ask("/screenshot"), "base64"));
 
 async function openWindow() {
-  let why = "";
-  const made = await until(() => ask("", { capabilities: { alwaysMatch: wants } }).catch((e) => ((why = e.message), null)), 30);
-  if (!made) throw Error(`the window doesn't open: ${why}`);
-  session = made.sessionId;
+  // Windows makes a new browser first, which takes long.
+  session = (await ask("", { capabilities: { alwaysMatch: wants } }, "POST", 90)).sessionId;
   await until(() => run("return document.getElementById('tab-pages')?.checkVisibility()"), 10);
   await run("document.getElementById('tab-pages').click()");
 }
 /** Closes everything and says how it went. */
 async function finish() {
   if (session) await ask("", undefined, "DELETE").catch(() => {});
+  else if (windows) console.log(fs.readFileSync(join(work, "driver.log"), "utf8").slice(-6000));
   started.reverse().forEach((s) => s.kill());
   console.log(`${passed} passed, ${failed} failed. Pictures: ${pictures}`);
   process.exit(failed ? 1 : 0);
