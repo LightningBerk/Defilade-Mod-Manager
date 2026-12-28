@@ -69,6 +69,21 @@ func _as_host() -> void:
 	cy.lobby.say("nobody reads this")
 	await t.wait(0.3)
 	t.ok("one player's chat can be hidden", not "nobody reads this" in _chat())
+	# Two change places just as the host presses: what is open afterwards is about whoever sits there now.
+	await t.press("Show their chat")
+	var there: String = bo.lobby.my_seat()
+	for player in [bo, cy]:
+		lobby.seats[at if player == bo else there] = player.number
+	_room()._press_seat(at)
+	var strip: Control = _room()._rows[at].strip
+	for button in strip.get_children().filter(func(b): return "remove" in b.text.to_lower()):
+		button.pressed.emit()
+	t.ok("a press while two change places is about whoever sits there now", _room()._sure == bo.number, "%d, not %d" % [_room()._sure, bo.number])
+	for player in [bo, cy]:
+		lobby.seats[there if player == bo else at] = player.number
+	_room()._let_go_of_all()
+	_room().refresh()
+	await _seat(at)
 	# Removing takes two presses.
 	await t.press("Remove")
 	await t.wait(0.1)
