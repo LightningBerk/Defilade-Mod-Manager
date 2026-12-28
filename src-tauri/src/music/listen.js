@@ -110,7 +110,7 @@ document.addEventListener("DOMContentLoaded", () => {
     [id, then, loading, bar] = [song, ids, true, null];
     radio.draw();
     try {
-      const { gain } = now.songs.get(song);
+      const { gain } = radio.songOf(song);
       const bytes = await invoke("music_listen", { key: radio.key(), song });
       if (id !== song) return; // Another one was pressed since.
       // As loud as the others, with room for what has to be raised.
@@ -147,7 +147,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   radio.listening = () => {
-    const song = now.songs.get(id);
+    const song = radio.songOf(id);
     if (!song) return null;
     if (bar) return bar;
     const place = el("span", "radio-time", "0:00");

@@ -60,9 +60,16 @@ async function until(what, seconds = 6) {
 const check = (name, good, more = "") => { good ? passed++ : failed++; console.log(`${good ? "ok      " : "FAILED  "}${name}${more === "" ? "" : `  [${more}]`}`); };
 const says = (text) => until(() => run("return document.getElementById('radio').innerText.includes(arguments[0])", text));
 const press = async (what) => {
-  const node = await until(() => run("return document.querySelector(arguments[0])?.checkVisibility() ? document.querySelector(arguments[0]) : null", what), 4);
-  if (!node) return check(`there is ${what}`, false);
-  await ask(`/element/${Object.values(node)[0]}/click`, {});
+  for (let n = 0; ; n++) {
+    const node = await until(() => run("return document.querySelector(arguments[0])?.checkVisibility() ? document.querySelector(arguments[0]) : null", what), 4);
+    if (!node) return check(`there is ${what}`, false);
+    try {
+      await ask(`/element/${Object.values(node)[0]}/click`, {});
+      break;
+    } catch (e) {
+      if (n > 3 || !/not found|stale/i.test(e.message)) throw e; // The page was drawn anew in between.
+    }
+  }
   await wait(150);
 };
 const typed = (text) => ask("/actions", { actions: [{ type: "key", id: "keys", actions: [...text].flatMap((value) => [{ type: "keyDown", value }, { type: "keyUp", value }]) }] });

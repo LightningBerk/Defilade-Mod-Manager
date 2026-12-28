@@ -23,6 +23,8 @@ const FRESH: u64 = 15;
 const AHEAD: f64 = 5.0;
 /// Removed stations that are shown, the newest first.
 const MOST_REMOVED: usize = 100;
+/// A station of another mod is called `<mod>/<name>`.
+const MOST_ID: usize = 200;
 
 /// A pasted station before it is added.
 #[derive(Debug, Serialize)]
@@ -106,8 +108,13 @@ impl Store {
         let from = from.ok_or("This station is no longer there.")?.dial;
         let there = all.iter().find(|p| p.id != id && halves(p.dial) == to);
         match there {
-            Some(other) if !swap => return Err(format!("{} is on {dial:.1}.", other.name)),
+            Some(other) if !swap || other.of_the_mod => {
+                return Err(format!("{} is on {dial:.1}.", other.name))
+            }
             Some(other) => self.step(&other.id, &Step::Dial(from))?,
+            None if self.kept().into_iter().any(|d| halves(d) == to) && halves(from) != to => {
+                return Err(format!("{dial:.1} is kept for a station from a mod."));
+            }
             None => {}
         }
         self.step(id, &Step::Dial(to as f64 / 2.0))
@@ -243,7 +250,15 @@ impl Store {
         if !(-AHEAD..=FRESH as f64).contains(&age) {
             return None;
         }
-        let id = |name: &str| Some(text(&state, name, 64)).filter(|id| is_id(id));
+        let all = self.playlists().unwrap_or_default();
+        let is_theirs = |id: &str| {
+            all.iter()
+                .any(|p| p.id == id || p.songs.iter().any(|s| s == id))
+        };
+        let id = |name: &str| {
+            let id = state.get(name).and_then(Value::as_str);
+            id.filter(|id| is_id(id) || is_theirs(id)).map(String::from)
+        };
         let paused = state.get("paused") == Some(&Value::Bool(true));
         let length = number(&state, "length");
         let at = number(&state, "at") + if paused { 0.0 } else { age.max(0.0) };
@@ -260,7 +275,7 @@ impl Store {
             paused,
             at: if length > 0.0 { at.min(length) } else { at },
             length,
-            other: if id("tuned").is_none() && !text(&state, "tuned", 200).is_empty() {
+            other: if id("tuned").is_none() && !text(&state, "tuned", MOST_ID).is_empty() {
                 Some(text(&state, "name", 60))
                     .filter(|name| !name.is_empty())
                     .unwrap_or_else(|| "Another mod's station".into())
@@ -286,7 +301,7 @@ impl Store {
         let written = written.and_then(|t| t.duration_since(UNIX_EPOCH).ok());
         let written = written.map_or(0.0, |t| t.as_secs() as f64);
         let asked = ask.filter(|a| text(a, "do", 8) == "tune" && number(a, "at") >= written);
-        if let Some(tuned) = asked.map(|a| text(&a, "playlist", 64)) {
+        if let Some(tuned) = asked.and_then(|a| Some(a.get("playlist")?.as_str()?.to_string())) {
             let all = self.playlists().unwrap_or_default();
             let station = all.iter().find(|p| p.id == tuned);
             if tuned == AUTO || station.is_some() {
@@ -295,7 +310,7 @@ impl Store {
             }
         }
         let (tuned, dial) = match kept {
-            Some(kept) => (text(&kept, "tuned", 64), number(&kept, "dial")),
+            Some(kept) => (text(&kept, "tuned", MOST_ID), number(&kept, "dial")),
             None => (AUTO.into(), 0.0),
         };
         Parked { tuned, dial }

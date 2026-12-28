@@ -97,6 +97,8 @@
 .station-row > .row:focus-visible { outline-offset: -3px; }
 .station-row .row .number { flex: 0 0 38px; font-weight: 600; color: var(--muted); }
 .station-row .row .station-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.station-row .station-name b, .station-from { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.station-from { font-size: 12px; font-weight: 400; color: var(--muted); }
 .station-row .row > .muted { flex: 0 0 132px; font-size: 12px; color: var(--muted); }
 .station-in { flex: 0 0 236px; display: flex; gap: 12px; }
 #page .station-in > span { display: flex; font-weight: 400; align-items: center; gap: 5px; font-size: 12px; color: var(--text); }

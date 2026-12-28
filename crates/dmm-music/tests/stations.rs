@@ -1,4 +1,5 @@
 use dmm_music::{
+    guests::Guest,
     share,
     stations::{Parked, AMBIENCE, AUTO},
     store::{Step, Store},
@@ -260,4 +261,161 @@ fn hears_what_plays() {
     let ask = t.read("ask.json");
     assert_eq!((&ask["number"], &ask["do"]), (&json!(2), &json!("next")));
     assert!(s.ask("explode", "", "").is_err());
+}
+
+/// The same folders, with mods that bring stations: id, name, what the file says.
+fn with(t: Try, mods: &[(&str, &str, Value)], is_on: bool) -> Try {
+    let guests = mods.iter().map(|(id, name, station)| {
+        let dir = t._dir.path().join("mods").join(id);
+        fs::create_dir_all(dir.join("songs")).unwrap();
+        fs::write(dir.join("songs/one.ogg"), "x").unwrap();
+        let (id, name, station) = (id.to_string(), name.to_string(), station.clone());
+        Guest {
+            id,
+            name,
+            dir,
+            station,
+            is_on,
+        }
+    });
+    let store = Store::new(t._dir.path(), "radio", &t._dir.path().join("mod"));
+    let store = store.with_guests(guests.collect());
+    Try { store, ..t }
+}
+
+#[test]
+fn stations_of_other_mods_stand_beside_the_players_own() {
+    let rock = json!({ "format": 1, "name": "Gravel Rock", "dial": 60.0, "songs": [
+        { "file": "songs/one.ogg", "title": "One", "artist": "Nobody", "seconds": 200.5, "gain": -3 },
+        "songs/two.ogg", 5, { "title": "No file" }, { "file": "../../mod/ambience/low.ogg" },
+    ] });
+    let t = start(&[("aa", "Mine", "", 100.0)]);
+    let own = t.store.new_list("Loud ones", 60.0, &["aa".into()]).unwrap();
+    let t = with(t, &[("rock", "Rock for Radio", rock.clone())], true);
+    let all = t.store.playlists().unwrap();
+    let station = all.iter().find(|p| p.id == "rock/Gravel Rock").unwrap();
+    assert_eq!((station.dial, station.of_the_mod), (60.5, true));
+    assert_eq!(station.from, "Rock for Radio");
+    let songs = t.store.guest_songs();
+    let short = songs
+        .iter()
+        .map(|s| (s.id.as_str(), s.title.as_str(), s.gone));
+    let short: Vec<_> = short.collect();
+    assert_eq!(
+        short,
+        [
+            ("rock/Gravel Rock/0", "One", false),
+            ("rock/Gravel Rock/1", "two", true),
+            ("rock/Gravel Rock/2", "low", true),
+        ]
+    );
+    assert_eq!((songs[0].seconds, songs[0].gain), (200.5, -3.0));
+    assert!(t.store.songs().unwrap().iter().all(|s| s.from.is_empty()));
+    // To be listened to, and only what is in the mod's folder.
+    let file = |n: usize| t.store.file_of(&format!("rock/Gravel Rock/{n}"), false);
+    assert!(file(0).unwrap().ends_with("mods/rock/songs/one.ogg"));
+    assert!((1..5).all(|n| file(n).is_none()));
+    assert!(t.store.file_of("rock/Gravel Rock/0", true).is_none());
+
+    // The player's own never moves because of it, and nothing new comes onto its place.
+    assert_eq!(t.dial(&own), 60.0);
+    let new = t.store.new_list("Another", 60.0, &[]).unwrap();
+    assert_eq!((t.dial("rock/Gravel Rock"), t.dial(&new)), (60.5, 61.0));
+    t.store.move_list(&own, 58.0, false).unwrap();
+    assert_eq!(t.dial("rock/Gravel Rock"), 60.0);
+    for swap in [false, true] {
+        let why = t.store.move_list(&own, 60.0, swap).unwrap_err();
+        assert_eq!(why, "Gravel Rock is on 60.0.");
+    }
+
+    // Nothing changes it, and any line of Auto can have it.
+    let id = "rock/Gravel Rock";
+    assert!(t.store.step(id, &Step::Shuffle(true)).is_err());
+    assert!(t
+        .store
+        .step(id, &Step::Put(vec!["aa".into()], None))
+        .is_err());
+    assert!(t.store.remove_list(id).is_err());
+    t.store.set_line("battle", id).unwrap();
+    assert_eq!(t.store.auto().unwrap()[2], id);
+    t.store.ask("tune", "", id).unwrap();
+    let parked = (id.to_string(), 60.0);
+    let is = t.store.parked();
+    assert_eq!((is.tuned, is.dial), parked);
+    t.write("state.json", json!({ "written": now(), "playlist": id, "tuned": id, "playing": "rock/Gravel Rock/0", "name": "Gravel Rock" }));
+    let plays = t.store.playing().unwrap();
+    assert_eq!((plays.tuned.as_str(), plays.other.as_str()), (id, ""));
+    assert_eq!(plays.song, "rock/Gravel Rock/0");
+
+    // Switched off, Ambience stands in for it. The choice and its place are kept.
+    let t = with(t, &[("rock", "Rock for Radio", rock)], false);
+    assert!(!t.store.playlists().unwrap().iter().any(|p| p.id == id));
+    assert_eq!(t.store.auto().unwrap()[2], AMBIENCE);
+    assert_eq!(t.read("moments.json")["moments"]["battle"]["playlist"], id);
+    assert!(!t.store.playing().unwrap().other.is_empty());
+    assert!(t.store.file_of("rock/Gravel Rock/0", false).is_none());
+    let why = t.store.move_list(&own, 60.0, true).unwrap_err();
+    assert_eq!(why, "60.0 is kept for a station from a mod.");
+}
+
+#[test]
+fn places_of_stations_from_mods_are_the_same_for_everybody() {
+    let on = |name: &str, dial: Value| json!({ "format": 1, "name": name, "dial": dial, "songs": ["songs/one.ogg"] });
+    let t = start(&[]);
+    let own = t.store.new_list("Mine", 30.0, &[]).unwrap();
+    let t = with(
+        t,
+        &[
+            ("z", "Z", on("Same place", json!(66.5))),
+            ("a", "A", on("Same place", json!(66.5))),
+            ("b", "B", on("Anywhere", json!(null))),
+            ("c", "C", on("On the game's", json!(52.1))),
+            ("d", "D", on("On Ambience", json!(45))),
+            ("e", "E", on("Too far", json!(1e300))),
+            ("f", "F", on("Too low", json!(3))),
+            ("g", "G", on("Wrong", json!("66.5"))),
+        ],
+        true,
+    );
+    let dials = [
+        "a/Same place",
+        "z/Same place",
+        "c/On the game's",
+        "d/On Ambience",
+        "e/Too far",
+        "f/Too low",
+        &own,
+        "b/Anywhere",
+        "g/Wrong",
+    ];
+    let dials = dials.map(|id| t.dial(id));
+    assert_eq!(
+        dials,
+        [66.5, 67.0, 53.0, 45.5, 87.5, 31.0, 30.0, 30.5, 31.5]
+    );
+}
+
+#[test]
+fn strange_stations_of_mods_do_no_harm() {
+    let songs = json!(["songs/one.ogg"]);
+    let bad = [
+        json!(null),
+        json!([]),
+        json!({ "name": 5, "songs": songs }),
+        json!({ "name": " \u{202e} ", "songs": songs }),
+        json!({ "name": "No songs", "songs": [] }),
+        json!({ "name": "No songs", "songs": "songs/one.ogg" }),
+        json!({ "name": "No files", "songs": [null, 1, {}, { "file": 3 }] }),
+        json!({ "name": "A mission's", "mission": "Cold Engine", "songs": songs }),
+    ];
+    let mods: Vec<_> = bad.into_iter().map(|b| ("bad", "Bad", b)).collect();
+    let t = with(start(&[]), &mods, true);
+    assert_eq!(t.store.playlists().unwrap().len(), 1);
+
+    let many =
+        json!({ "name": format!("{}\n", "a".repeat(5000)), "songs": vec!["songs/one.ogg"; 5000] });
+    let t = with(t, &[("many", "<b>Many</b>", many)], true);
+    let all = t.store.playlists().unwrap();
+    assert_eq!((all[1].songs.len(), all[1].name.len()), (100, 60));
+    assert_eq!(all[1].id, format!("many/{}", "a".repeat(100)));
 }

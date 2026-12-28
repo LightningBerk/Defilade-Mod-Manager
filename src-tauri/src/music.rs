@@ -6,11 +6,13 @@ pub mod stations;
 use crate::game;
 use dmm_core::{game::Game, mods, order::Key, pages, Result};
 use dmm_music::{
+    guests::Guest,
     stations::Playing,
     store::{Added, Song, Step, Store},
     take_in,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::AtomicBool, atomic::AtomicUsize, atomic::Ordering, Arc, Mutex, MutexGuard,
@@ -93,10 +95,9 @@ pub fn store(game: &Game, key: &Key) -> Result<Store> {
     if !has_music(&pages::read(game, key, false)?) {
         return Err("This mod's page has no songs.".into());
     }
-    let mut all = mods::list(game).into_iter();
-    let found = all
-        .find(|m| Key::of(m) == *key)
-        .ok_or("This mod is gone.")?;
+    let all = mods::list(game);
+    let found = all.iter().find(|m| Key::of(m) == *key);
+    let found = found.ok_or("This mod is gone.")?;
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
     if found.id.is_empty() || !found.id.chars().all(plain) {
         return Err("The id of this mod can't be the name of a folder.".into());
@@ -104,11 +105,24 @@ pub fn store(game: &Game, key: &Key) -> Result<Store> {
     let user_data = game.loader_config.as_deref().and_then(Path::parent);
     let user_data = user_data.filter(|d| d.is_dir());
     let user_data = user_data.ok_or("Start Defilade once, so that its user folder is there.")?;
-    Ok(Store::new(
-        user_data,
-        &found.id,
-        &mods::path_of(game, &found),
-    ))
+    // A file that can't be read is named under its own mod. Of two copies, the one that is on counts.
+    let mut others: Vec<_> = all.iter().filter(|m| m.id != found.id).collect();
+    others.sort_by_key(|m| !m.enabled);
+    let mut known = HashSet::new();
+    let others = others.into_iter();
+    let others = others.filter(|m| m.id.chars().all(plain) && known.insert(&m.id));
+    let guests = others.filter_map(|m| {
+        let dir = mods::path_of(game, m);
+        Some(Guest {
+            station: dmm_core::stations::read(&dir).ok()??,
+            id: m.id.clone(),
+            name: m.name.clone(),
+            is_on: m.enabled,
+            dir,
+        })
+    });
+    let store = Store::new(user_data, &found.id, &mods::path_of(game, found));
+    Ok(store.with_guests(guests.collect()))
 }
 
 #[derive(Serialize)]
@@ -424,6 +438,9 @@ pub fn music_do(app: AppHandle, key: Key, what: Do) -> Result<()> {
 pub fn music_listen(app: AppHandle, key: Key, song: String) -> Result<Response> {
     let file = store(&game(&app)?, &key)?.file_of(&song, false);
     let file = file.ok_or("The file of this song is gone.")?;
+    if file.metadata().map_err(|e| e.to_string())?.len() > take_in::MOST_KEPT as u64 {
+        return Err("This file is too large. Radio doesn't play it either.".into());
+    }
     let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
     take_in::to_wav(bytes).map(Response::new)
 }

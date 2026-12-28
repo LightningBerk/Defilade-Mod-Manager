@@ -1,7 +1,7 @@
 // Made-up songs and stations for the page of Defilade - Radio in the preview (npm run preview).
 // ?state=radio (a few songs), radiofirst (none yet), radionew (none yet, and the mod is off), radiooff (the mod is off), radiogone (three can't play), radiomany (2,000),
 // radiogame (the game runs and plays, on Auto), radiostation (tuned to a station), radiobetween (between
-// two), radioautooff (Auto is switched off), radioolder (the mod has other settings than the page expects), radioother (on a station of another mod), radiomission (a mission steers it), radiofifteen (that many stations). Files that are dropped or chosen come in one after the other:
+// two), radioautooff (Auto is switched off), radioolder (the mod has other settings than the page expects), radioother (on a station of another mod), radiomission (a mission steers it), radiofifteen (that many stations), radiomods (mods bring seven of thirteen). Files that are dropped or chosen come in one after the other:
 //   dragFiles("drop", ["C:/Music/x.mp3"], { x: 500, y: 300 })
 {
   const state = new URLSearchParams(location.search).get("state");
@@ -9,15 +9,28 @@
   const OWN = [["Paper Harbour", "Ina Voss", 254], ["Snow on the Relay", "Ina Voss", 276], ["Slow Water", "Marl & Tobin", 243], ["Harbour Lights Out", "Ina Voss", 231], ["Gravel", "Low Ridge", 218], ["Diesel Hymn", "Low Ridge", 247], ["Hold the Orchard", "Low Ridge", 262], ["Red Lamp", "Ferrow", 225], ["Sixteen Tons of Rain", "Ferrow", 289], ["Loud Neighbours", "Marl & Tobin", 198], ["Letters Unsent", "Ina Voss", 271], ["take 3 final FINAL", "", 187]];
   const shape = (n) => Array.from({ length: 200 }, (_, i) => String.fromCharCode(65 + Math.round(12 + 9 * Math.sin(i / 9 + n) * Math.sin(i / 31) + ((i * 7 + n) % 5)))).join("");
   const today = Math.floor(Date.now() / 1000);
-  const song = (id, title, artist, seconds, more = {}) => ({ id, file: `${title}.mp3`, title, artist, album: "", seconds, gain: 0, shape: shape(title.length), cover: false, skip: false, moment: "", of_the_mod: false, gone: false, damaged: false, added: today, even: true, measured: 0, ...more });
+  const song = (id, title, artist, seconds, more = {}) => ({ id, file: `${title}.mp3`, title, artist, album: "", seconds, gain: 0, shape: shape(title.length), cover: false, skip: false, moment: "", of_the_mod: false, from: "", gone: false, damaged: false, added: today, even: true, measured: 0, ...more });
   let songs = AMBIENCE.map(([title, seconds, moment], i) => song(`ambience-${i}`, title, "", seconds, { of_the_mod: true, moment, added: 0 }));
   const own = OWN.map(([title, artist, seconds], i) => song(`own${i}`, title, artist, seconds, { added: today - i * 40000, gain: (i % 5) * 2 - 4, cover: i % 4 === 0 }));
   if (!["radiofirst", "radionew"].includes(state)) songs.push(...own);
   if (state === "radiogone") Object.assign(own[2], { gone: true }), Object.assign(own[5], { gone: true }), Object.assign(own[7], { damaged: true });
   if (state === "radiomany") for (let i = 0; i < 1980; i++) songs.push(song(`many${i}`, `${OWN[i % 12][0]} ${i}`, OWN[(i * 5) % 12][1], 120 + (i * 37) % 240, { added: today - i * 5000 }));
-  const station = (id, name, dial, list, more = {}) => ({ id, name, about: "", songs: list, shuffle: true, repeat: "all", place: 0, dial, wanted: [], of_the_mod: false, ...more });
+  const station = (id, name, dial, list, more = {}) => ({ id, name, about: "", songs: list, shuffle: true, repeat: "all", place: 0, dial, wanted: [], of_the_mod: false, from: "", ...more });
   let stations = [station("ambience", "Ambience", 45, songs.filter((s) => s.of_the_mod).map((s) => s.id), { of_the_mod: true })];
   if (!["radiofirst", "radionew"].includes(state)) stations.push(station("a1", "Winter road", 49.5, ["own1", "own2", "own3", "own4", "own5", "own6", "own7", "ambience-4"]), station("a2", "Calm evening", 57, ["own0", "own2", "own3"]), station("a3", "Loud ones", 61.5, ["own9", "own5", "w1", "own8", "own7"], { wanted: [{ id: "w1", title: "Roof of Tin", artist: "Ina Voss", seconds: 281 }] }));
+  // What other mods bring, as `guests.rs` gives it.
+  const theirs = [];
+  if (state === "radiomods") {
+    const mods = [["Oldies", 33.5, 8], ["Country", 39, 8], ["Rock", 60, 8], ["Metal", 66.5, 8], ["Synth", 73, 8], ["Hip hop", 80, 10], ["Jazz", 85.5, 10]];
+    mods.forEach(([name, dial, number], n) => {
+      const from = `${name} for Radio`;
+      const ids = Array.from({ length: number }, (_, i) => `radio_${n}/${name}/${i}`);
+      // One mod doesn't say how long its songs are, and one has lost a file.
+      theirs.push(...ids.map((id, i) => song(id, `${name} song ${i + 1}`, i % 3 ? "" : "Nobody", n === 5 ? 0 : 170 + i * 11, { of_the_mod: true, from, shape: "", gone: n === 6 && i === 2 })));
+      stations.push(station(`radio_${n}/${name}`, name, dial, ids, { of_the_mod: true, from }));
+    });
+    ["From Mara", "Night watch", "Downhill"].forEach((name, i) => stations.push(station(`c${i}`, name, [54.5, 63, 70][i], songs.slice(i * 3, i * 3 + 5).map((x) => x.id))));
+  }
   if (state === "radiofifteen") ["Old tapes", "Night watch", "Downhill", "Two trumpets", "From Mara", "Rainy days", "Only piano", "Tank weather", "Last ten minutes", "Sunday", "Not sorted yet"].forEach((name, i) => stations.push(station(`b${i}`, name, [43, 47, 48.5, 51, 53.5, 54.5, 55.5, 58.5, 60, 62.5, 63.5][i], songs.slice(i, i * 2 + 4).map((x) => x.id))));
   if (state === "radiomany") stations[1].songs.push(...songs.filter((s, i) => i % 3 === 0 && !s.of_the_mod && !stations[1].songs.includes(s.id)).map((s) => s.id));
   let removed = [];
@@ -42,6 +55,7 @@
   };
   const put = (id, ids, before = null) => {
     const s = at(stations, id, "station");
+    if (s.of_the_mod) throw "This station came with the mod. Make a copy to change it.";
     s.songs = s.songs.filter((x) => !ids.includes(x));
     const i = before === null ? -1 : s.songs.indexOf(before);
     s.songs.splice(i < 0 ? s.songs.length : i, 0, ...ids);
@@ -129,7 +143,7 @@
   const commands = {
     music: ({ seen }) => {
       const here = (s) => ({ ...s, songs: s.songs.filter((id) => !removed.some((r) => r.id === id)) }); // As `playlists` in store.rs.
-      const all = structuredClone({ songs, removed, stations: { all: stations.map(here), removed: removedStations.map(({ s, ...r }) => r), auto, parked } });
+      const all = structuredClone({ songs, removed, stations: { all: stations.map(here), songs: theirs, kept: stations.filter((s) => s.from).map((s) => s.dial), removed: removedStations.map(({ s, ...r }) => r), auto, parked } });
       const mark = JSON.stringify(all);
       return { mark, all: mark === seen ? null : all, playing: playing() };
     },

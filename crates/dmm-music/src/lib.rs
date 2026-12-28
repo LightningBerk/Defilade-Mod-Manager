@@ -3,6 +3,7 @@
 //! Every sound file is a stranger's: it is only ever read by decoders written in Rust, with a
 //! limit on its size, its length and the time it may take. See docs/music-page-prototype.md.
 
+pub mod guests;
 pub mod loudness;
 pub mod qoa;
 pub mod share;

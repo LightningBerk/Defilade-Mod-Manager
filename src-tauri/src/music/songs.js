@@ -85,7 +85,7 @@ document.addEventListener("DOMContentLoaded", () => {
       node.setAttribute("aria-pressed", id === now.station);
       return node;
     };
-    const stations = [...now.stations.values()].sort((a, b) => a.dial - b.dial);
+    const stations = [...now.stations.values()].filter((s) => !s.from).sort((a, b) => a.dial - b.dial);
     const box = el("div", "radio-chips", chip("", now.songs.size, "All"),
       ...stations.map((s) => chip(s.id, s.songs.filter((x) => now.songs.has(x)).length, el("span", "muted", radio.dial(s)), el("span", "", s.name))),
       (loose.length > 0 || now.station === NONE) && chip(NONE, loose.length, "On no station"));
