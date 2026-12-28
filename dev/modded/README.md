@@ -31,6 +31,7 @@ the game: it shows that our side is right, not how the game reacts. A script wit
 | `whole` | Menu, list, opening a lobby, others who come, match, rematch, leaving, a normal lobby that stays untouched, joining, being removed |
 | `broken` | Lobbies full of nonsense, Steam that refuses or doesn't answer, a host whose PC crashes |
 | `strangers` | People with names nobody can see or that look like ours, a host who changes the label, and lobbies of the game opened right after ours |
+| `drops` | Random evenings: hosts, players and Steam drop at any moment while somebody presses whatever is there. `SEED=21` begins with another one, `EVENINGS=30` plays more |
 | `restless` | A lobby that says something else at every search, and a host who changes the mods in the moment in which the player joins |
 | `two` | Two copies in two programs, one of them killed in between |
 | `unmodded` | Friends without the manager, also as the lobby's owner |
