@@ -10,6 +10,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Modded lobbies pause while an update of the manager is out, or if it couldn't check for one. A message in the game says why and what to do. Defilade's own multiplayer goes on as always.
 - In the download from Nexus Mods, an **Update** button shows how to get a new version and takes you to its page.
 - Join our Discord with the button beside **Play**.
+- Fixed: now and then the manager missed a press on a button, because it redrew its window at that moment.
 
 ## 0.6.1 (2026-12-27)
 
