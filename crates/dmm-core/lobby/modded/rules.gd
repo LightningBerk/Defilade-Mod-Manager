@@ -86,11 +86,17 @@ var _off := {}                       # names in MORE that can't be used
 # texts that Steam tells about it. All of that comes from strangers.
 class Listed extends RefCounted:
 	var read: Callable
+	var long_number := RegEx.create_from_string("[0-9]{10}")
+	var tickets := ""                # its key. Godot finds a number in any text, also one that is too large
 	var seats := {}
 	var lobby := 0
 
+	# Godot writes a line into the log for each number that is far too large, at every look at the list.
 	func rts_data(key: String) -> String:
-		return String(read.call(key)).left(MOST_WORD)
+		var text := String(read.call(key)).left(MOST_WORD)
+		if long_number.search(text) != null or (key == tickets and not text.is_valid_int()):
+			return ""
+		return text
 
 	func map_word() -> String:
 		return rts_data("map")
@@ -821,6 +827,7 @@ func words_of(read: Callable) -> Dictionary:
 		return {"game": "", "mode": "", "rules": ""}
 	var lb := Listed.new()
 	lb.read = read
+	lb.tickets = _rts().KEY_TICKETS
 	var fog := lb.rts_data("fog")
 	var out := _words(lb, int(fog) if fog in ["0", "2"] else 1)
 	out.rules = " · ".join(out.rules)
@@ -863,10 +870,10 @@ func _words(lb, fog: int) -> Dictionary:
 			out.rules.append("%d defenders" % (3 if three else 2))
 	elif game == HUNT and _with("search and destroy teams"):
 		# Five against five until somebody chooses
-		var said := String(lb.rts_data("hlayout")).split(",")
-		var lay := Vector2i(int(said[0]), int(said[1])) if said.size() == 2 else Vector2i(2, 5)
-		if _s["modes/hunt_slots.gd"].LAYOUT_ORDER.has(lay):
-			out.rules.append(String(_s["modes/hunt_slots.gd"].layout_word(lay.x, lay.y)))
+		var said := String(lb.rts_data("hlayout"))
+		for lay: Vector2i in _s["modes/hunt_slots.gd"].LAYOUT_ORDER:
+			if (said if said.contains(",") else "2,5") == "%d,%d" % [lay.x, lay.y]:
+				out.rules.append(String(_s["modes/hunt_slots.gd"].layout_word(lay.x, lay.y)))
 	var bots_key := ""
 	if out.mode != "" and not front:
 		bots_key = _rts().KEY_BOTS

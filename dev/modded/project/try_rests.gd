@@ -50,6 +50,8 @@ func run(main: Node) -> void:
 		await t.key(KEY_ESCAPE)
 		await t.wait(0.1)
 		t.ok("%s: Esc closes it, and the menu is as before" % one[0], not t.companion.page.visible and t.button("Modded multiplayer") != null)
+	say("old", {"newer": {"version": "0.6.3", "site": "nexus", "button": false, "steps": true}})
+	t.ok("the download from Nexus Mods shows the steps", "shows you the steps" in fresh.told().steps[1])
 	say("old", {"newer": {"version": "../../x", "site": "", "button": "yes"}})
 	t.ok("a strange answer is shown harmlessly", "../" not in fresh.told().text)
 	var heard := []

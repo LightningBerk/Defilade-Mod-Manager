@@ -3,6 +3,7 @@
 # of the manager (a test version, see DMM_TEST_NEWER), and a made-up game and Steam. The host's copy plays by itself.
 #   dev/first/run.sh <Godot 4.7.1 editor> <release template> <unpacked DefiladeSE folder> [folder for pictures] [part of a way's name]
 # Linux only. Needs webkit2gtk-driver, xvfb, openbox and wmctrl. DefiladeSE isn't in this repository.
+# SCREEN=3200x2000 GDK_SCALE=2 makes the pictures of the manager twice as sharp.
 # Everything happens in a temporary folder. KEEP=1 leaves it there and says where.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

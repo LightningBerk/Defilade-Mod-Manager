@@ -7,6 +7,7 @@ extends SceneTree
 
 const PARTS := "../../crates/dmm-core/lobby/"
 const STEP := 0.25
+const MANAGER := "0.6.2 0123456789abcdef "
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary
@@ -100,6 +101,7 @@ func _come(id: int, mods) -> void:
 	line.id = id
 	var one := {"playing": false, "consent": Consent.new(), "main": Main.new(), "asking": Asking.new()}
 	one.consent.line = line
+	one.consent.app = MANAGER + "ok"
 	one.asking.consent = one.consent
 	one.asking.line = line
 	one.main._asking = one.asking
@@ -160,6 +162,11 @@ func _play(game: int) -> void:
 	_come(3, _some_mods())
 	_run(2)
 	for turn in 40:
+		if randi() % 20 == 0 and not pcs.is_empty():   # An update came out.
+			pcs[pcs.keys().pick_random()].consent.app = MANAGER + "old"
+		elif randi() % 3 == 0:       # Everybody has it now.
+			for id in pcs:
+				pcs[id].consent.app = MANAGER + "ok"
 		place = "round %d, turn %d" % [game, turn]
 		if pcs.is_empty():           # Nobody with the companion is left.
 			for id in steam.people.keys():
@@ -213,6 +220,9 @@ func _match() -> void:
 	if randi() % 5 == 0 and pcs.size() > 0:   # Somebody turns a mod on or off at the last moment.
 		_set_mods(pcs.keys().pick_random(), _some_mods())
 		all_said = false
+	if randi() % 5 == 0 and pcs.size() > 0:
+		pcs[pcs.keys().pick_random()].consent.app = MANAGER + "old"
+		all_said = false
 	_run([0.5, 6].pick_random())
 	if randi() % 5 == 0 and steam.owner != leads and steam.people.size() > 2:
 		_go(steam.owner)             # Whoever pressed START is gone before the match has begun.
@@ -236,6 +246,12 @@ func _match() -> void:
 	steam.phase = "playing"
 	_run(4)
 	_look(leads, all_said)
+	if randi() % 5 == 0 and pcs.size() > 0:   # In the middle of a match it changes nothing.
+		var before := pcs.values().map(func(o): return o.main._on.keys())
+		pcs[pcs.keys().pick_random()].consent.app = MANAGER + "old"
+		_run(4)
+		if pcs.values().map(func(o): return o.main._on.keys()) != before:
+			_wrong("an update came out, and mods change in the middle of a match")
 	if randi() % 3 == 0:             # Somebody leaves in the middle, perhaps the owner.
 		var id: int = steam.people.keys().filter(func(p): return p != leads).pick_random() if steam.people.size() > 2 else 0
 		if id != 0:
