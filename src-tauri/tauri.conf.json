@@ -17,7 +17,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; media-src blob:; img-src 'self' blob:; object-src 'none'; base-uri 'none'"
     }
   },
   "bundle": {
