@@ -137,13 +137,16 @@
 .station-menu .row:hover:enabled { background: var(--panel); text-decoration: none; }
 .station-menu hr { margin: 6px 0; border: 0; border-top: 1px solid var(--edge); }
 .station-songs { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.station-song { min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 6px; border-bottom: 1px solid var(--faint); position: relative; }
+.station-song { min-height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 6px; border-bottom: 1px solid var(--faint); position: relative; }
+/* Rows out of sight are only laid out once somebody scrolls there: 2,000 songs in half the time.
+   The height has to be right, or the list jumps when it is drawn anew. */
+.station-songs > .station-song { content-visibility: auto; contain-intrinsic-height: 45px; }
 .station-box > .station-song { border-bottom: 0; padding: 5px 12px; }
 .station-song:hover { background: #1f2227; }
 .station-song.on { background: var(--picked); }
 .station-song.off .row { color: var(--off); }
 .station-song.dragged { opacity: .4; }
-.station-song.here::before, .station-songs.end::after { content: ""; position: absolute; left: 0; right: 0; top: -2px; height: 3px; background: var(--accent); z-index: 1; }
+.station-song.here::before, .station-songs.end::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--accent); z-index: 1; }
 .station-songs { position: relative; }
 .station-songs.end::after { top: auto; bottom: -2px; }
 .station-empty.end { border-color: var(--accent); background: var(--picked); }

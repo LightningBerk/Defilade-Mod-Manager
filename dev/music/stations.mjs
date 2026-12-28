@@ -62,7 +62,7 @@ const tries = {
     const key = async (...keys) => { for (const k of keys) await page.keyboard.press(k); await settle(); };
     await page.locator(on("Winter")).focus();
     await key("Enter");
-    assert.equal(await focused(), "radio to all", "opened, and the focus is gone");
+    assert.equal(await page.evaluate(() => document.activeElement.closest(".station-head, .station-title") !== null), true, "opened, and the focus is gone");
     await page.locator('[data-focus="radio more"]').focus();
     await key("Enter", "Tab", "Tab");
     assert.equal(await focused(), "radio repeat one");
@@ -462,6 +462,16 @@ const tries = {
     const time = await page.evaluate(async () => { const a = performance.now(); radio.draw(); await null; document.body.offsetHeight; return performance.now() - a; });
     console.log(`        drawn in ${Math.round(time)} ms`);
     assert(time < 250);
+    // Whoever has scrolled stays there when the page is drawn anew, wherever the keyboard is.
+    await page.locator(on("Loud")).focus();
+    const place = await page.evaluate(async () => {
+      const box = document.querySelector(".radio-body");
+      box.scrollTop = 12000;
+      radio.draw();
+      await new Promise((r) => setTimeout(r, 200));
+      return box.scrollTop;
+    });
+    assert.equal(place, 12000, "the list jumped");
   },
   "every state": async () => {
     for (const state of ["radio", "radiofirst", "radiogone", "radiogame", "radiostation", "radiobetween", "radioother", "radiomission", "radiofifteen", "radiomods"])

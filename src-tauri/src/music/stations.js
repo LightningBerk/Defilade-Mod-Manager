@@ -205,7 +205,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const node = put(el("div", `dial-held${held.taken ? " taken" : ""}`, el("b", "", held.name), el("small", "", at(held.dial))), x(held.dial));
         node.setAttribute("aria-hidden", "true");
       }
-      if (focused) scale.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus();
+      if (focused) scale.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     };
     // Not once more in the same width, or somebody presses on what has just been replaced.
     new ResizeObserver(() => scale.clientWidth !== laid && lay()).observe(scale);

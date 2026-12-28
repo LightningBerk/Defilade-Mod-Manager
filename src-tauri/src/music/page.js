@@ -160,6 +160,8 @@ document.addEventListener("DOMContentLoaded", () => {
     waiting = "";
     if (radio.hold) return; // Whoever holds it draws again afterwards.
     const near = all && nearFocus();
+    const onDial = all && document.activeElement.closest(".station-dial");
+    const scrolled = body.scrollTop;
     keepFocus(() => {
       if (all) {
         const tab = tabs.get(now.tab);
@@ -173,9 +175,10 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       const bar = now.all && (radio.listening() ?? radio.playing());
       fill(foot, bar ? [bar] : []);
-      if (all) radio.layDial?.(); // Its stations have to stand there to get the focus back. Last, because it measures.
+      if (onDial) radio.layDial(); // Its stations have to stand there to get the focus back. Measuring takes time, so only then.
     });
     if (near) near();
+    if (all) body.scrollTop = scrolled; // What gets the focus back may be far up, such as a station on the dial.
     if (all) radio.redrawDesk?.();
   }
   // Where the keyboard goes on when what had the focus is gone. Otherwise it would begin at the top
@@ -199,7 +202,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const next = same && at >= 0 ? [`radio ${AFTER[kind]}`, ...names.slice(at + 1).filter(alike), ...names.slice(0, at).reverse().filter(alike)] : [`radio open ${lastStation}`];
       const heading = body.querySelector(":is(.station-head, .station-title) h3");
       if (heading) heading.tabIndex = -1;
-      (next.map(find).find(Boolean) ?? heading)?.focus();
+      for (const name of next) {
+        const node = find(name);
+        if (node) return node.focus({ preventScroll: true });
+      }
+      heading?.focus({ preventScroll: true });
     };
   }
   let drawnView = "";
