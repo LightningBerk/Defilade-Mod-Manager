@@ -14,6 +14,9 @@ func run(with: Node) -> void:
 	t.hub.line.leave()
 	await t.wait(0.3)
 	await _as_guest()
+	t.hub.line.leave()
+	await t.wait(0.3)
+	await _many_sides()
 
 
 func _room() -> Control:
@@ -120,6 +123,16 @@ func _as_host() -> void:
 	t.hub.open()
 	await t.wait(0.2)
 	t.ok("the menu's button leads back", t.hub.window.page == "room")
+
+
+# Six sides share three armies, and the match tells two of one army apart by their names. So does the room.
+func _many_sides() -> void:
+	await t.host_with(0)
+	t.open_window("room")
+	t.me.lobby.set_rts_data("slay", "6x1")
+	await t.wait(0.4)
+	var armies: Array = _room()._cards.map(func(card): return card.aside.text)
+	t.ok("no two sides have an army of the same name", armies == ["Northerners", "Southerners", "Islanders", "Northerners II", "Southerners II", "Fishermen"], str(armies))
 
 
 func _as_guest() -> void:
