@@ -16,6 +16,7 @@ func run(main: Node) -> void:
 	await _writer_goes()
 	await _reloaded_while_opening()
 	_many_words()
+	_huge_numbers()
 
 
 func _is_normal(what: String) -> void:
@@ -192,3 +193,32 @@ func _many_words() -> void:
 	for near in rules._similar(rows).values():
 		words += near.size()
 	t.ok("a list full of similar words doesn't stand still over a typing mistake", words > 0 and words < 50, "%d words to look for in every lobby" % words)
+
+
+class Counter extends Logger:
+	var lines := 0
+	func _log_error(_f: String, _file: String, _line: int, _code: String, _why: String, _editor: bool, _type: int, _traces: Array[ScriptBacktrace]) -> void:
+		lines += 1
+
+
+# Godot writes a line for each number that is far too large. With a list full of them, looked at again and again, that adds up.
+func _huge_numbers() -> void:
+	var rules = t.hub.window.page_of("room")._panels.settings.rules
+	var count := Counter.new()
+	var nines := "9".repeat(20)
+	var noisy := []
+	OS.add_logger(count)
+	for game: String in rules._games().games():
+		for key: String in rules._all_keys():
+			for text in [nines, nines + "," + nines, nines + "x" + nines, "e1:" + nines]:
+				var before := count.lines
+				rules.words_of(func(k): return game if k == "map" else text if k == key else "")
+				if count.lines > before:
+					noisy.append(key)
+		for text in [nines, nines + "," + nines, nines + ":" + nines, "g1:" + nines]:
+			var before := count.lines
+			t.hub.window.page_of("room")._panels.maps.words_of(func(k): return game if k == "map" else text)
+			if count.lines > before:
+				noisy.append("the map of " + game)
+	OS.remove_logger(count)
+	t.ok("huge numbers in a listed lobby don't fill the log", noisy.is_empty(), str(noisy))
