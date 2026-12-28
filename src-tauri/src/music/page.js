@@ -71,7 +71,7 @@ document.addEventListener("DOMContentLoaded", () => {
   radio.failed = (e) => ((now.problem = String(e)), radio.draw());
 
   /** One small change. Gives what the program answered, or undefined if it failed.
-   *  `undo` makes `{ text, what, command }` of the answer. */
+   *  `undo` makes `{ text, what, command }` of the answer, or `{ text, run }` for more than one step. */
   radio.change = async (what, undo = null, command = "music_do") => {
     try {
       const back = await invoke(command, { key: radio.key(), what });
@@ -163,7 +163,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const typing = document.activeElement;
     if (box.contains(typing) && typing.matches("input:not([type=checkbox], [type=range]), textarea") && typing.value !== typing.defaultValue && !typing.dataset.live) return;
     const scroll = box.scrollTop;
-    box.replaceChildren(...nodes);
+    // What stays isn't taken out for a moment either, or it would lose its place and the focus.
+    for (const old of [...box.childNodes]) if (!nodes.includes(old)) old.remove();
+    nodes.forEach((node, i) => box.childNodes[i] !== node && box.insertBefore(node, box.childNodes[i] ?? null));
     box.scrollTop = scroll;
   }
   root.addEventListener("focusout", (e) => e.target.matches("input, textarea") && setTimeout(radio.draw));
@@ -187,7 +189,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const { undo } = now;
     if (!undo) return [];
     return [el("span", "", undo.text),
-      button("radio undo", "link", () => radio.change(undo.what, null, undo.command), "Undo"),
+      button("radio undo", "link", () => (undo.run ? undo.run() : radio.change(undo.what, null, undo.command)), "Undo"),
       iconButton("radio undo close", "close", "Close", () => (radio.offerUndo(null), radio.draw()))];
   }
 

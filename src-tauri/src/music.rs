@@ -398,17 +398,14 @@ pub fn music_do(app: AppHandle, key: Key, what: Do) -> Result<()> {
     Ok(())
 }
 
-/// A song as bytes that the window can play. `plain` is for what it can't play itself: .qoa
-/// nowhere, and .ogg not on every Mac.
+/// A song as a .wav, whatever it is. No window plays .qoa, not every Mac plays .ogg, and on Linux
+/// one .mp3 in ten didn't start (tried with WebKitGTK 2.52).
 #[tauri::command(async)]
-pub fn music_listen(app: AppHandle, key: Key, song: String, plain: bool) -> Result<Response> {
+pub fn music_listen(app: AppHandle, key: Key, song: String) -> Result<Response> {
     let file = store(&game(&app)?, &key)?.file_of(&song, false);
-    let bytes =
-        std::fs::read(file.ok_or("The file of this song is gone.")?).map_err(|e| e.to_string())?;
-    Ok(Response::new(match plain || bytes.starts_with(b"qoaf") {
-        true => take_in::to_wav(bytes)?,
-        false => bytes,
-    }))
+    let file = file.ok_or("The file of this song is gone.")?;
+    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    take_in::to_wav(bytes).map(Response::new)
 }
 
 #[tauri::command(async)]

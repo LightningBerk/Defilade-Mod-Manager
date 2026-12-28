@@ -33,12 +33,12 @@ let ses="";
 const ask=async(p,b,m=b===undefined?"GET":"POST")=>{const r=await fetch(`http://127.0.0.1:${port}/session${ses&&"/"+ses}${p}`,{method:m,body:b&&JSON.stringify(b),signal:AbortSignal.timeout(20000)});const {value}=await r.json();if(value?.error)throw Error(value.error+": "+value.message);return value};
 const run=(s,...a)=>ask("/execute/sync",{script:s,args:a});
 const later=(s,...a)=>ask("/execute/async",{script:`const done=arguments[arguments.length-1];(async()=>{${s}})().then(done,e=>done("ERR "+e))`,args:a});
-const until=async(f,s=10)=>{const e=Date.now()+s*1000;for(;;){const g=await f().catch(()=>null);if(g||Date.now()>e)return g;await wait(100)}};
+const until=async(f,s=10)=>{const e=Date.now()+s*1000;for(;;){const g=await (async()=>f())().catch(()=>null);if(g||Date.now()>e)return g;await wait(100)}};
 const ok=(w,g,m="")=>console.log((g?"ok      ":"FAILED  ")+w+(m!==""?"  ["+m+"]":""));
 const text=()=>run("return document.getElementById('radio')?.innerText??''");
 const rows=()=>run("return [...document.querySelectorAll('#radio .radio-row[data-id]')].map(r=>[r.dataset.id,r.querySelector('b').innerText])");
 // A real click on a button with this text or this id.
-const press=async t=>{const e=await until(()=>run(`return [...document.querySelectorAll('#radio button, .radio-choice button, dialog[open] button')].find(b=>(b.innerText.trim()===arguments[0]||b.dataset.focus===arguments[0])&&b.checkVisibility()&&!b.disabled)??null`,t),5);if(!e)return ok("button "+t,false,(await text()).slice(0,200));await ask(`/element/${Object.values(e)[0]}/click`,{})};
+const press=async t=>{const e=await until(()=>run(`return [...document.querySelectorAll('#radio button, .radio-choice button, dialog[open] button')].find(b=>(b.innerText.trim()===arguments[0]||b.dataset.focus===arguments[0])&&b.checkVisibility()&&!b.disabled)??null`,t),12);if(!e)return ok("button "+t,false,(await text()).slice(0,200).replace(/\n/g," | "));await ask(`/element/${Object.values(e)[0]}/click`,{})};
 const says=(t,s=5)=>until(async()=>(await text()).includes(t),s);
 const pic=async n=>fs.writeFileSync(`${W}/${n}.png`,Buffer.from(await ask("/screenshot"),"base64"));
 try{
@@ -72,7 +72,7 @@ try{
  const [f,j]=station(); j.name="Changed in game"; j.number++; fs.writeFileSync(f+".x",JSON.stringify(j)); fs.renameSync(f+".x",f); let t=Date.now();
  ok("a change from the game shows up",await says("Changed in game"),Date.now()-t+" ms");
  // hostile ids
- for(const id of ["../../x","a/b",""]) console.log("         id",JSON.stringify(id),"->",await later(`try{await invoke('music_listen',{key:keyOf(currentEntry()),song:arguments[0],plain:false});return 'READ'}catch(e){return String(e)}`,id));
+ for(const id of ["../../x","a/b",""]) console.log("         id",JSON.stringify(id),"->",await later(`try{await invoke('music_listen',{key:keyOf(currentEntry()),song:arguments[0]});return 'READ'}catch(e){return String(e)}`,id));
  await pic("all");
 }catch(e){console.log("STOPPED",e.message)}
 finally{ if(ses)await ask("",undefined,"DELETE").catch(()=>{}); kids.reverse().forEach(k=>k.kill()); }

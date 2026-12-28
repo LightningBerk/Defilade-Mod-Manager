@@ -36,10 +36,17 @@ document.addEventListener("DOMContentLoaded", () => {
       const fresh = [...new Set(all.files.map((f) => f.id).filter((id) => id && !before.has(id)))];
       mine.fresh = fresh;
       if (fresh.length) {
-        radio.offerUndo({ text: `Added ${count(fresh.length, "song")}.`, what: { do: "remove", songs: fresh } });
+        const isNew = all.station && !to?.station;
+        radio.offerUndo({ text: `Added ${count(fresh.length, "song")}.`, run: async () => {
+          if (isNew) await radio.change({ do: "remove", station: all.station }, null, "station_do");
+          await radio.change({ do: "remove", songs: fresh });
+        } });
       }
       mine.busy = false;
+      radio.draw(); // Also when nothing new came of it.
       await radio.read();
+      const on = now.stations.get(mine.station);
+      if (on && now.undo && fresh.length) now.undo.text = `Added ${count(fresh.length, "song")} to ${radio.dial(on)} ${on.name}.`, radio.draw();
       if (sort && fresh.length) radio.sortDesk(fresh);
       else if (mine.station && now.stations.has(mine.station) && now.tab === "stations") radio.go("stations", mine.station);
       // Nothing to look at when everything went well.
@@ -139,6 +146,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const isMod = (paths) => paths?.some((p) => /\.(zip|7z|rar)$/i.test(p));
   let carried = false;
   let target = null;
+  const later = el("div", "radio-drop-later", el("b", "", "Hear them first"), el("span", "", "Let go here, then choose a station for each song."));
   const finish = () => {
     carried = false;
     target = null;
@@ -156,7 +164,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (type !== "drop") {
       const { left, top, width, height } = $("page").getBoundingClientRect();
       Object.assign(drop.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
-      drop.replaceChildren(el("p", "", target.text));
+      drop.replaceChildren(el("p", "", target.text), ...(radio.ownStations().length ? [later] : []));
+      later.classList.toggle("on", Boolean(target.to?.sort));
       drop.hidden = false;
       return true;
     }
@@ -167,6 +176,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   // A tab can say more exactly where, see `drop` in `radio.tab`.
   function placeAt(at) {
+    if (at && later.isConnected && !drop.hidden && at.y >= later.getBoundingClientRect().top) return { to: { sort: true }, text: "Let go to hear them first" };
     const own = at && radio.dropAt?.(at);
     if (own) return own;
     const station = now.stations.get(now.station);
