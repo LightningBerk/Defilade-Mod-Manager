@@ -63,7 +63,7 @@ label.set-line { cursor: pointer; }
 .set-ground > div { position: relative; width: 100%; }
 .set-ground img { display: block; width: 100%; }
 .set-ground.hidden > div { left: 4px; }
-.set-other-key { position: absolute; left: 89.7%; top: 3.6%; width: 5.4%; height: 5.8%; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 700; color: #23305a; background: #d8d0c0; border-radius: 3px; transform: rotate(-2deg); }
+.set-other-key { position: absolute; left: 89.9%; top: 5.4%; width: 5.4%; height: 5.8%; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 700; color: #23305a; background: #d8d0c0; border-radius: 3px; transform: rotate(-2deg); }
 .set-ground.hidden .set-other-key { left: 93%; top: 23%; width: 4%; height: 36%; font-size: 7px; }
 .set-about { padding: 9px 13px 10px; font-size: 12px; }
 .set-about > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 13px; }

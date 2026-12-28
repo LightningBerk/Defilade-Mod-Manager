@@ -1,7 +1,7 @@
 // The settings of Defilade - Radio. They are the mod's own, the same as under F9 in the game, only
 // drawn so that one sees what they do. What this file doesn't know, or can't read, gets a plain row.
 document.addEventListener("DOMContentLoaded", () => {
-  const SIZE_OF_SCREEN = [0.2, 0.332]; // How much of the game's picture the open radio takes at 100 %.
+  const SIZE_OF_SCREEN = [0.195, 0.332]; // How much of the game's picture the open radio takes at 100 %.
   const WAIT_MS = 250; // Arrow keys on a slider come quickly, and each one would go to the game.
   const KNOWN = { auto: "bool", volume: "float", voices: "float", sounds: "float", missions: "choice", size: "float", key: "choice", plain: "bool", slips: "bool", calm: "bool" };
   const MISSIONS = {
