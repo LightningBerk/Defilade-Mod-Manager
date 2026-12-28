@@ -278,6 +278,40 @@ func shuffle(order := []) -> String:
 	return ""
 
 
+## Which seat faces which, both ways, or {} where the sides aren't two of the same size.
+func opposite() -> Dictionary:
+	var all := sides()
+	var out := {}
+	if all.size() == 2 and not all[0].seats.is_empty() and all[0].seats.size() == all[1].seats.size():
+		for i in all[0].seats.size():
+			out[all[0].seats[i].seat] = all[1].seats[i].seat
+			out[all[1].seats[i].seat] = all[0].seats[i].seat
+	return out
+
+
+## Everybody to the other side, for a rematch. `bots` moves those along: move_bots in rules.gd.
+func swap_sides(bots: Callable) -> String:
+	var why := why_no_move()
+	if why != "":
+		return why
+	var lb = _lb()
+	var to := opposite()
+	if to.is_empty() or to.keys().any(func(seat): return not lb.seats.has(seat)):
+		return "These sides can't be swapped."
+	var put_bots: Callable = bots.call(to)
+	var was: Dictionary = lb.seats.duplicate()
+	for seat in to:
+		var id := int(was[seat])
+		lb.seats[to[seat]] = id
+		if lb.members.has(id):
+			lb._honoured[id] = str(lb.members[id].get("want", ""))
+	lb._put("seats", lb._seats_text())
+	put_bots.call()
+	lb._arbitrate()
+	lb.changed.emit()
+	return ""
+
+
 # --- Colours -------------------------------------------------------------------------------------
 
 ## The colours a player can wear: [{"n", "name", "colour", "free", "mine"}], or [] where there are none.

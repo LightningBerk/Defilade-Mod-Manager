@@ -368,10 +368,16 @@ func _row_bots(lb, out: Array) -> void:
 	var now: String = kinds.keys()[0] if kinds.size() == 1 else ""
 	var shown := "None" if held.is_empty() else ("%d, %s" % [held.size(), _text_of(choices, now) if now != "" else "mixed"])
 	var row := _row("bots", "sides", "Bots", now, shown, choices if not held.is_empty() and choices.size() > 1 else [])
-	row.acts = [{"id": "against", "text": "Play against bots"}, {"id": "fill", "text": "Fill every seat"}]
+	var free: bool = not _free_seats(lb).is_empty()
+	if free or not held.is_empty():
+		row.acts.append({"id": "against", "text": "Play against bots"})
+	if free:
+		row.acts.append({"id": "fill", "text": "Fill every seat"})
 	if not held.is_empty():
 		row.acts.append({"id": "none", "text": "No bots"})
-	if _free_seats(lb).is_empty() and not held.is_empty():
+	if not free and held.is_empty():
+		row.note = "Every seat is taken, so there is no room for one."
+	elif not free:
 		row.note = "No seat is free for anybody who joins. Take a bot out to make room."
 	elif held.is_empty():
 		row.note = "An empty seat stays empty."
@@ -555,9 +561,13 @@ func _do(lb, key: String, id: String, r: Dictionary) -> void:
 			var ring: Array = _games().games()
 			_jump(ring.size(), ring.find(r.now), ring.find(id), func(): _games().next_game(lb))
 		"rules":
-			# Legacy has no tickets. A number left behind would come back with the next Conquest.
+			# Legacy has no tickets. A number left behind would come back with the next Conquest. Between Conquest and
+			# supply lines a number of one's own stays, unless it is one that has a button of its own.
+			var had := String(lb.rts_data(_rts().KEY_TICKETS))
 			var n := id.get_slice(":", 1) if id.contains(":") else ""
-			if String(lb.rts_data(_rts().KEY_TICKETS)) != n:
+			if n == "" and (id == "supply" or (id == "conquest" and r.now == "supply" and not int(had) in SHORT_WAYS)):
+				n = had
+			if had != n:
 				lb.set_rts_data(_rts().KEY_TICKETS, n)
 			if r.now != "push" and not _rts().infantry(lb):
 				lb.set_rts_data(_rts().KEY_RULES, id.get_slice(":", 0))
@@ -736,6 +746,19 @@ func _free_seats(lb) -> Array:
 	return lb.seats_now().filter(func(s): return int(lb.seats.get(s, 0)) == 0 and not held.has(s))
 
 
+## For seats.gd, when people change places: takes all bots out and gives back what puts them in again, each on the seat
+## that `to` has for theirs. In between, because the game takes a bot out as soon as somebody sits down there.
+func move_bots(to: Dictionary) -> Callable:
+	var held := {}
+	var now := bots()
+	if now.is_empty():
+		return func(): pass
+	for seat in now:
+		held[to.get(seat, seat)] = now[seat]
+	_put_bots(_lobby(), {})
+	return func(): _put_bots(_lobby(), held)
+
+
 func _put_bots(lb, held: Dictionary) -> void:
 	if _hunt(lb):
 		lb.set_rts_data("ai", ",".join(PackedStringArray(held.keys())))
@@ -871,41 +894,45 @@ func take() -> Dictionary:
 	return out
 
 
-## Set-ups to begin with: [{"id", "name", "words"}]. Only what this version of the game offers.
+## Set-ups to begin with: [{"id", "name", "about", "words"}]. Only what this version of the game offers.
 func picks() -> Array:
 	if problem != "":
 		return []
 	var games := _games()
 	var there: Array = games.games().filter(func(g): return not games.soon_games().has(g))
 	var out := []
-	var add := func(game: String, name: String, more: Dictionary) -> void:
+	var add := func(game: String, name: String, about: String, more: Dictionary) -> void:
 		if there.has(game):
 			var words := {"map": String(games.first_front()) if _is_front(game) else game}
 			words.merge(more)
-			out.append({"id": "%s %d" % [game, out.size()], "name": name, "words": words})
+			out.append({"id": "%s %d" % [game, out.size()], "name": name, "about": about, "words": words})
 	var rts := _rts()
-	var skirmish := func(name: String, rule: String, tickets: String, teams: String, bots_too := false) -> void:
+	var skirmish := func(name: String, about: String, rule: String, tickets: String, teams: String, bots_too := false) -> void:
 		var more := {rts.KEY_RULES: rule, rts.KEY_LAYOUT: teams}
 		if tickets != "":
 			more[rts.KEY_TICKETS] = tickets
 		if bots_too:
 			var kind: String = _s["logistics/rts_seat.gd"].ids()[0]
 			more[rts.KEY_BOTS] = "e1:%s,e2:%s" % [kind, kind]
-		add.call(rts.WORD, name, more)
+		add.call(rts.WORD, name, about, more)
 	if _with("conquest") and not _s["modes/rts_conquest.gd"].off:
-		skirmish.call("Conquest", "conquest", "", "2x2")
-		skirmish.call("Conquest 20", "conquest", "20", "2x2")
-		skirmish.call("Conquest 1000", "conquest", "1000", "2x2")
-	skirmish.call("Legacy", "legacy", "", "2x2")
+		skirmish.call("Conquest", "Hold the flags, with the usual tickets", "conquest", "", "2x2")
+		skirmish.call("Conquest 20", "20 tickets a side: every man counts", "conquest", "20", "2x2")
+		skirmish.call("Conquest 1000", "1000 tickets a side: room for heavy losses", "conquest", "1000", "2x2")
+	skirmish.call("Legacy", "No tickets: take the enemy's base", "legacy", "", "2x2")
 	if _with("bots") and _s["logistics/rts_seat.gd"].on and not _s["logistics/rts_seat.gd"].ids().is_empty():
-		skirmish.call("Two against two bots", "conquest", "", "2x2", true)
-	add.call(String(games.FRONTLINES), "Frontlines", {})
+		skirmish.call("Two against two bots", "You and a friend on one side", "conquest", "", "2x2", true)
+	add.call(String(games.FRONTLINES), "Frontlines", _about(games.FRONTLINES), {})
 	if _with("defend"):
-		add.call(String(_s["modes/front_defend.gd"].LOBBY_WORD), "Defend together",
+		add.call(String(_s["modes/front_defend.gd"].LOBBY_WORD), "Defend together", _about("DEFEND"),
 			{_s["modes/front_infantry.gd"].KEY: "defend"} if _with("frontlines infantry") else {})
 	if _with("infantry"):
-		add.call(String(_s["modes/infantry_mode.gd"].WORD), "Infantry", {rts.KEY_LAYOUT: "2x2"})
+		add.call(String(_s["modes/infantry_mode.gd"].WORD), "Infantry", _about("INFANTRY"), {rts.KEY_LAYOUT: "2x2"})
 	return out
+
+
+static func _about(game: String) -> String:
+	return String(ABOUT.get(game, "")).trim_suffix(".")
 
 
 ## A set-up in one line, such as "Skirmish · Conquest 1000 · 2v2".
