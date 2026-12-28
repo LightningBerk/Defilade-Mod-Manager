@@ -54,7 +54,7 @@ fn add(t: &Try, names: &[&str]) -> Vec<String> {
     let files: Vec<_> = (names.iter().enumerate())
         .map(|(i, n)| wav(&t.from.join(n), i as u32 + 7))
         .collect();
-    let added = t.store.add(&files, &never(), &|_| {}).unwrap();
+    let added = t.store.add(&files, &never(), &|_, _| {}).unwrap();
     added.into_iter().map(|a| a.id.unwrap()).collect()
 }
 
@@ -73,7 +73,7 @@ fn adds_removes_and_puts_back() {
     fs::copy(t.from.join("CON.wav"), t.from.join("other.wav")).unwrap();
     let again = t
         .store
-        .add(&[t.from.join("other.wav")], &never(), &|_| {})
+        .add(&[t.from.join("other.wav")], &never(), &|_, _| {})
         .unwrap();
     assert_eq!(again[0].id.as_ref(), Some(&ids[1]));
     assert!(again[0].why.is_some());
@@ -167,7 +167,7 @@ fn never_writes_over_what_it_cannot_read() {
     assert!(t.store.songs().is_err());
     assert!(t
         .store
-        .add(&[wav(&t.from.join("3.wav"), 99)], &never(), &|_| {})
+        .add(&[wav(&t.from.join("3.wav"), 99)], &never(), &|_, _| {})
         .is_err());
     assert_eq!(fs::read_to_string(&library).unwrap(), "{ half");
     assert!(t.store.mend().unwrap());
@@ -264,4 +264,138 @@ fn no_two_lists_share_a_frequency() {
     dials.dedup();
     assert_eq!(dials.len(), 100 + usize::from(dials.contains(&0)));
     assert!(t.store.new_list("one more", 0.0, &[]).is_err());
+}
+
+#[test]
+fn many_changes_at_once_all_count() {
+    let t = start();
+    let ids = add(&t, &["1.wav", "2.wav", "3.wav", "4.wav"]);
+    let list = t.store.new_list("Night", 0.0, &[]).unwrap();
+    let more: Vec<_> = (0..8)
+        .map(|i| wav(&t.from.join(format!("more {i}.wav")), 40 + i))
+        .collect();
+    std::thread::scope(|s| {
+        s.spawn(|| t.store.add(&more, &never(), &|_, _| {}).unwrap());
+        for id in &ids {
+            let list = &list;
+            let store = &t.store;
+            s.spawn(move || {
+                for n in 0..10 {
+                    store.retitle(id, &format!("{id} {n}"), "x").unwrap();
+                }
+                let put = Step::Put(vec![id.clone()], None);
+                store.step(list, &put).unwrap();
+                store.set_skip(id, true).unwrap();
+                store.set_even(id, false).unwrap();
+            });
+        }
+    });
+    let songs = t.store.songs().unwrap();
+    assert_eq!(songs.len(), 13);
+    for id in &ids {
+        let song = songs.iter().find(|s| s.id == *id).unwrap();
+        assert_eq!(
+            (song.title.clone(), song.skip, song.even),
+            (format!("{id} 9"), true, false)
+        );
+    }
+    assert_eq!(t.store.playlists().unwrap()[1].songs.len(), 4);
+}
+
+#[test]
+fn removes_and_puts_back_many() {
+    let t = start();
+    let ids = add(&t, &["a.wav", "a_.wav", "b.wav"]);
+    let removed = t.store.dir().join("removed");
+    fs::create_dir_all(&removed).unwrap();
+    fs::write(removed.join("a.qoa"), "somebody else's").unwrap();
+    t.store.remove(&ids).unwrap();
+    assert_eq!(t.store.songs().unwrap().len(), 1);
+    assert!(t.store.removed().unwrap().iter().all(|s| !s.gone));
+    // As after a power cut: noted as removed, and one file wasn't moved yet.
+    let songs = t.store.dir().join("songs");
+    fs::rename(removed.join("b.qoa"), songs.join("b.qoa")).unwrap();
+    assert_eq!(t.store.put_back_all(&ids).unwrap(), 3);
+    assert!(t.store.songs().unwrap().iter().all(|s| !s.gone));
+    assert!(t.store.put_back_all(&ids).is_err());
+    assert_eq!(t.store.songs().unwrap().len(), 4);
+}
+
+#[test]
+fn loudness_can_be_left_alone() {
+    let t = start();
+    let id = add(&t, &["a.wav"]).remove(0);
+    let song = || t.store.songs().unwrap().pop().unwrap();
+    let before = song();
+    assert!(before.even && before.gain != 0.0 && before.added > 1_700_000_000);
+    for _ in 0..2 {
+        t.store.set_even(&id, false).unwrap();
+        assert_eq!(
+            (song().gain, song().measured, song().even),
+            (0.0, before.gain, false)
+        );
+    }
+    for _ in 0..2 {
+        t.store.set_even(&id, true).unwrap();
+        assert_eq!(song(), before);
+    }
+}
+
+#[test]
+fn finds_damaged_and_lost_songs_again() {
+    let t = start();
+    let ids = add(&t, &["a.wav", "b.wav", "c.wav", "d.wav"]);
+    let list = t.store.new_list("Night", 0.0, &ids).unwrap();
+    let songs = t.store.dir().join("songs");
+    let song = |id: &str| t.store.songs().unwrap().into_iter().find(|s| s.id == id);
+    let state = |id: &str| song(id).map(|s| (s.gone, s.damaged));
+    let good = fs::read(songs.join("a.qoa")).unwrap();
+
+    fs::write(songs.join("a.qoa"), "nothing").unwrap();
+    // Another song under the same name: it can be played, so it stays.
+    wav(&songs.join("b.qoa"), 70);
+    fs::remove_file(songs.join("c.qoa")).unwrap();
+    fs::remove_file(songs.join("d.qoa")).unwrap();
+    t.store.adopt(&never()).unwrap();
+    assert_eq!(state(&ids[0]), Some((false, true)));
+    assert_eq!(state(&ids[1]), Some((false, false)));
+    assert_eq!(state(&ids[2]), Some((true, false)));
+    // It repairs itself if the right file is back.
+    fs::write(songs.join("a.qoa"), &good).unwrap();
+    t.store.adopt(&never()).unwrap();
+    assert_eq!(state(&ids[0]), Some((false, false)));
+    fs::write(songs.join("a.qoa"), "nothing").unwrap();
+    t.store.adopt(&never()).unwrap();
+
+    // In a folder with other songs.
+    let other = wav(&t.from.join("other.wav"), 90);
+    let files = [other.clone(), t.from.join("a.wav"), t.from.join("c.wav")];
+    assert_eq!(t.store.find_lost(&files, &never()).unwrap(), 2);
+    assert_eq!(t.store.songs().unwrap().len(), 5);
+    assert_eq!(state(&ids[0]), Some((false, false)));
+    assert_eq!(fs::read(songs.join("a.qoa")).unwrap(), good);
+    assert_eq!(state(&ids[2]), Some((false, false)));
+
+    // A different file takes the place of the last one.
+    t.store.retitle(&ids[3], "Mine", "Me").unwrap();
+    t.store.set_skip(&ids[3], true).unwrap();
+    assert!(t.store.replace(&ids[0], &other, &never()).is_err());
+    let new = t.store.replace(&ids[3], &other, &never()).unwrap();
+    assert_eq!(song(&ids[3]), None);
+    let now = song(&new).unwrap();
+    assert_eq!((&*now.title, &*now.artist, now.skip), ("Mine", "Me", true));
+    let lists = t.store.playlists().unwrap();
+    let lists = lists.iter().find(|p| p.id == list).unwrap();
+    assert_eq!(
+        lists.songs,
+        [&ids[0], &ids[1], &ids[2], &new].map(String::clone)
+    );
+
+    // The same file simply brings it back.
+    fs::remove_file(songs.join("a.qoa")).unwrap();
+    let same = t.store.replace(&ids[0], &t.from.join("a.wav"), &never());
+    assert_eq!(
+        (same.unwrap(), state(&ids[0])),
+        (ids[0].clone(), Some((false, false)))
+    );
 }

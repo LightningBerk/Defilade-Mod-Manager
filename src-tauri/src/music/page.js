@@ -44,7 +44,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // ---- For the other files ----
 
   /** `about` is a line beside the title, `tools` buttons beside the tabs, `side` a panel at the right. */
-  radio.tab = (name, { title, draw, about, tools, side, drop }) => tabs.set(name, { title, draw, about, tools, side, drop });
+  radio.tab = (name, parts) => tabs.set(name, parts);
   /** Something that opens at the side over whatever the tab has there. */
   radio.panel = (name, draw) => panels.set(name, draw);
   radio.openPanel = (name) => ((now.panel = name), radio.draw());
@@ -152,6 +152,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const bar = now.all && (radio.listening() ?? radio.playing());
       fill(foot, bar ? [bar] : []);
     });
+    if (all) radio.redrawDesk?.();
   }
   // What somebody is typing stays, and so does everything that is the same node as before.
   function fill(box, nodes) {

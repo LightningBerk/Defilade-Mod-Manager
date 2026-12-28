@@ -20,7 +20,7 @@ pub struct Stations {
     /// The station of each line, in the order of a match. Nothing for silence.
     auto: [String; 4],
     /// Null while the game is closed.
-    playing: Option<Playing>,
+    pub playing: Option<Playing>,
     parked: Parked,
 }
 

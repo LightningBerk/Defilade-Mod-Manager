@@ -11,11 +11,13 @@ use crate::{
 };
 use serde::Serialize;
 use serde_json::{json, Map, Value};
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicBool, atomic::AtomicU32, atomic::Ordering, Arc};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MOST_SONGS: usize = 2000;
@@ -48,6 +50,13 @@ pub struct Song {
     pub of_the_mod: bool,
     /// Its file is no longer there.
     pub gone: bool,
+    /// Its file was changed since, and can't be played.
+    pub damaged: bool,
+    /// When it was added, in seconds since 1970. 0 if nobody noted it.
+    pub added: u64,
+    /// Made as loud as the others. If not, `measured` is the gain that would do it.
+    pub even: bool,
+    pub measured: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -99,6 +108,28 @@ pub struct Added {
     pub why: Option<String>,
 }
 
+/// Held while something is read, changed and written, by one thread at a time in this program.
+/// Who holds it may ask for it again, so every change here can use the others.
+pub(crate) struct Turn(Option<MutexGuard<'static, ()>>);
+
+static TURN: Mutex<()> = Mutex::new(());
+thread_local!(static HELD: Cell<u32> = const { Cell::new(0) });
+
+pub(crate) fn turn() -> Turn {
+    let first = HELD.get() == 0;
+    // A panic in between leaves whole files, so there is nothing to fear from it.
+    let guard = first.then(|| TURN.lock().unwrap_or_else(|e| e.into_inner()));
+    HELD.set(HELD.get() + 1);
+    Turn(guard)
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        HELD.set(HELD.get() - 1);
+        self.0.take();
+    }
+}
+
 pub struct Store {
     pub(crate) dir: PathBuf,
     /// The songs that come with the mod.
@@ -132,6 +163,7 @@ impl Store {
     /// Puts a library that can't be read aside and goes back to its copy. The songs are
     /// all still there, and `adopt` finds those that the copy doesn't know.
     pub fn mend(&self) -> Result<bool> {
+        let _turn = turn();
         let file = self.dir.join(LIBRARY);
         if read_json(&file).is_ok() {
             return Ok(false);
@@ -144,6 +176,7 @@ impl Store {
     }
 
     fn change_library<T>(&self, change: impl FnOnce(&mut Map<String, Value>) -> T) -> Result<T> {
+        let _turn = turn();
         let file = self.dir.join(LIBRARY);
         let mut json = self.library()?;
         let before = json.clone();
@@ -184,12 +217,12 @@ impl Store {
         is_file(&path).then_some(path)
     }
 
-    /// Adds files, several at a time. `tell` hears of each one as it is done.
+    /// Adds files, several at a time. `tell` hears of each one as it is done, with its place in `files`.
     pub fn add(
         &self,
         files: &[PathBuf],
         stop: &Arc<AtomicBool>,
-        tell: &(dyn Fn(&Added) + Sync),
+        tell: &(dyn Fn(usize, &Added) + Sync),
     ) -> Result<Vec<Added>> {
         self.library()?; // Not one song is copied if it couldn't be noted.
         fs::create_dir_all(self.dir.join("songs")).map_err(said)?;
@@ -229,7 +262,7 @@ impl Store {
                         why: Some(why),
                     },
                 };
-                tell(&added);
+                tell(i, &added);
                 out.push((i, added));
             }
         });
@@ -240,6 +273,7 @@ impl Store {
 
     /// The id, and whether it is new.
     fn keep(&self, taken: Taken, stem: &str) -> Result<(String, bool)> {
+        let _turn = turn();
         let known = self.library()?;
         if entries(&known, "removed")
             .iter()
@@ -252,11 +286,15 @@ impl Store {
             .iter()
             .find(|s| s.id == taken.id)
         {
-            if !song.gone {
+            if !song.gone && !song.damaged {
                 return Ok((taken.id, false));
             }
-            // Its file was lost, and here it is again.
+            // Its file was lost or damaged, and here it is again.
             write(&self.dir.join("songs").join(&song.file), &taken.data)?;
+            self.change_song(&taken.id, |s| {
+                s["size"] = taken.data.len().into();
+                s["damaged"] = false.into();
+            })?;
             return Ok((taken.id, true));
         }
         if entries(&known, "songs").len() >= MOST_SONGS {
@@ -269,6 +307,7 @@ impl Store {
     }
 
     fn note(&self, taken: Taken, file: String) -> Result<(String, bool)> {
+        let _turn = turn();
         let cover = taken.cover.is_some_and(|c| {
             let covers = self.dir.join("covers");
             fs::create_dir_all(&covers).is_ok()
@@ -277,7 +316,9 @@ impl Store {
         let song = json!({
             "id": taken.id, "file": file, "kind": taken.kind, "title": taken.title,
             "artist": taken.artist, "album": taken.album, "seconds": taken.seconds,
-            "gain": taken.gain, "shape": taken.shape, "cover": cover,
+            "gain": taken.gain, "shape": taken.shape, "cover": cover, "added": now(),
+            // Of the file here, and of the one it was made from.
+            "size": size_of(&self.dir.join("songs").join(&file)), "given": taken.given,
         });
         self.change_library(|l| list_mut(l, "songs").push(song))?;
         Ok((taken.id, true))
@@ -293,6 +334,7 @@ impl Store {
         let noted: HashSet<String> = all
             .filter_map(|s| Some(s["file"].as_str()?.to_lowercase()))
             .collect();
+        self.look_again(stop)?;
         let mut out = Vec::new();
         for entry in fs::read_dir(&songs)
             .into_iter()
@@ -352,34 +394,193 @@ impl Store {
         Ok(name)
     }
 
+    /// Looks through the songs whose files have another size than they should.
+    fn look_again(&self, stop: &Arc<AtomicBool>) -> Result<()> {
+        let songs = self.dir.join("songs");
+        let known = self.library()?;
+        for song in entries(&known, "songs") {
+            let (Some(id), Some(file)) = (song["id"].as_str(), song["file"].as_str()) else {
+                continue;
+            };
+            if !is_id(id) || !fits(file) || !is_file(&songs.join(file)) {
+                continue;
+            }
+            let path = songs.join(file);
+            let size = size_of(&path);
+            if song["size"].as_f64() == Some(size as f64) {
+                continue;
+            }
+            if song["size"].is_null() {
+                // From before anybody noted sizes.
+                self.change_song(id, |s| s["size"] = size.into())?;
+                continue;
+            }
+            let taken = take_in::from_file(&path, stop);
+            // Neither says anything about the song.
+            if stop.load(Ordering::Relaxed) || fs::File::open(&path).is_err() {
+                continue;
+            }
+            let _turn = turn();
+            let Ok(taken) = taken else {
+                self.change_song(id, |s| {
+                    s["size"] = size.into();
+                    s["damaged"] = true.into();
+                })?;
+                continue;
+            };
+            let mut name = file.to_string();
+            if song["kind"] == taken.kind {
+                write(&path, &taken.data)?;
+            } else {
+                let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+                name = free(&songs, &format!("{stem}.{}", taken.kind));
+                write(&songs.join(&name), &taken.data)?;
+                self.put_away(&path, "")?;
+            }
+            // The player's titles stay, and so does the id that the playlists know.
+            self.change_song(id, |s| {
+                let gain = if s["even"] == false {
+                    "measured"
+                } else {
+                    "gain"
+                };
+                s[gain] = taken.gain.into();
+                s["file"] = name.into();
+                s["kind"] = taken.kind.into();
+                s["seconds"] = taken.seconds.into();
+                s["shape"] = taken.shape.into();
+                s["size"] = taken.data.len().into();
+                s["damaged"] = false.into();
+            })?;
+        }
+        Ok(())
+    }
+
+    fn lost(&self) -> Result<Vec<Song>> {
+        let all = songs_in(&self.library()?, &self.dir.join("songs"), false);
+        Ok(all.into_iter().filter(|s| s.gone || s.damaged).collect())
+    }
+
+    /// Another file for a song whose own is lost or damaged. If it is a different one, it takes
+    /// the old one's place everywhere, under the names that the player knows. Gives back its id.
+    pub fn replace(&self, id: &str, path: &Path, stop: &Arc<AtomicBool>) -> Result<String> {
+        let taken = take_in::from_file(path, stop)?;
+        let _turn = turn();
+        let mut lost = self.lost()?.into_iter();
+        let old = lost.find(|s| s.id == id);
+        let old = old.ok_or("This song isn't missing any more.")?;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let (new, is_new) = self.keep(taken, &stem)?;
+        if new == id {
+            return Ok(new);
+        }
+        if is_new {
+            self.change_song(&new, |s| {
+                s["title"] = old.title.into();
+                s["artist"] = old.artist.into();
+                s["added"] = old.added.into();
+            })?;
+        }
+        for list in self.playlists()?.iter().filter(|p| !p.of_the_mod) {
+            if list.songs.iter().any(|s| s == id) {
+                self.step(&list.id, &Step::Found(id.into(), new.clone()))?;
+            }
+        }
+        let moments = read_json(&self.dir.join(MOMENTS))?.unwrap_or_default();
+        if entries(&moments, "skip").iter().any(|s| s == id) {
+            self.set_skip(id, false)?;
+            self.set_skip(&new, true)?;
+        }
+        self.change_library(|l| list_mut(l, "songs").retain(|s| s["id"] != *id))?;
+        let file = self.dir.join("songs").join(&old.file);
+        if is_file(&file) {
+            self.put_away(&file, "")?;
+        }
+        let _ = fs::remove_file(self.dir.join("covers").join(format!("{id}.png")));
+        Ok(new)
+    }
+
+    /// Looks among these files for the songs that are lost or damaged, and adds nothing else.
+    /// Gives back how many it found.
+    pub fn find_lost(&self, files: &[PathBuf], stop: &Arc<AtomicBool>) -> Result<usize> {
+        let mut lost: HashSet<String> = self.lost()?.into_iter().map(|s| s.id).collect();
+        let all = lost.len();
+        let library = self.library()?;
+        let sizes = entries(&library, "songs").iter();
+        let sizes: Option<HashSet<u64>> = sizes
+            .filter(|s| s["id"].as_str().is_some_and(|id| lost.contains(id)))
+            .map(|s| s["given"].as_u64())
+            .collect();
+        for file in files {
+            if lost.is_empty() || stop.load(Ordering::Relaxed) {
+                break;
+            }
+            // A whole music collection would take minutes to read, sizes take a moment. Not every
+            // song has one noted.
+            let size = fs::metadata(file).map_or(0, |m| m.len());
+            let fitting = sizes.as_ref().is_none_or(|all| all.contains(&size));
+            if !fitting || size == 0 || size > take_in::MOST_BYTES {
+                continue;
+            }
+            let id = fs::read(file).map(|bytes| take_in::id_of(&bytes));
+            if !id.is_ok_and(|id| lost.contains(&id)) {
+                continue;
+            }
+            if let Ok(taken) = take_in::from_file(file, stop) {
+                lost.remove(&self.keep(taken, "Song")?.0);
+            }
+        }
+        Ok(all - lost.len())
+    }
+
+    /// Whether a song is made as loud as the others. The mod only ever sees the gain.
+    pub fn set_even(&self, id: &str, even: bool) -> Result<()> {
+        self.change_song(id, |s| {
+            if even == (s["even"] != false) {
+                return;
+            }
+            if even {
+                s["gain"] = s["measured"].take();
+                let song = s.as_object_mut();
+                song.map(|s| (s.shift_remove("even"), s.shift_remove("measured")));
+            } else {
+                s["measured"] = s["gain"].take();
+                s["gain"] = 0.into();
+                s["even"] = false.into();
+            }
+        })
+    }
+
     /// They can be put back until the player empties what was removed. Playlists keep their
     /// place in them.
     pub fn remove(&self, ids: &[String]) -> Result<()> {
-        let gone = self.change_library(|l| {
-            let (gone, stay): (Vec<Value>, Vec<Value>) = std::mem::take(list_mut(l, "songs"))
+        let _turn = turn();
+        let removed = self.dir.join("removed");
+        let songs = self.dir.join("songs");
+        let mut moves: Vec<(PathBuf, String)> = Vec::new();
+        self.change_library(|l| {
+            let (mut gone, stay): (Vec<Value>, Vec<Value>) = std::mem::take(list_mut(l, "songs"))
                 .into_iter()
                 .partition(|s| ids.iter().any(|i| s["id"] == **i));
+            for song in &mut gone {
+                let file = song["file"].as_str().unwrap_or_default();
+                if !fits(file) || !is_file(&songs.join(file)) {
+                    continue;
+                }
+                let from = songs.join(file);
+                let is_free = |n: &str| moves.iter().all(|(_, m)| !m.eq_ignore_ascii_case(n));
+                let name = free_but(&removed, file, is_free);
+                song["kept_as"] = name.clone().into();
+                moves.push((from, name));
+            }
             *list_mut(l, "songs") = stay;
-            list_mut(l, "removed").extend(gone.iter().cloned());
-            gone
+            list_mut(l, "removed").extend(gone);
         })?;
         // Only now, so that a power cut in between leaves nothing in the library without a file.
-        for song in gone {
-            let file = song["file"].as_str().unwrap_or_default();
-            let path = self.dir.join("songs").join(file);
-            if !fits(file) || !is_file(&path) {
-                continue;
-            }
-            if let Ok(name) = self.put_away(&path, "") {
-                self.change_library(|l| {
-                    for s in list_mut(l, "removed")
-                        .iter_mut()
-                        .filter(|s| s["id"] == song["id"])
-                    {
-                        s["kept_as"] = name.clone().into();
-                    }
-                })?;
-            }
+        // One that doesn't move is still found where it was.
+        fs::create_dir_all(&removed).map_err(said)?;
+        for (from, name) in moves {
+            let _ = fs::rename(from, removed.join(name));
         }
         Ok(())
     }
@@ -400,28 +601,54 @@ impl Store {
     }
 
     pub fn put_back(&self, id: &str) -> Result<()> {
+        self.put_back_all(&[id.into()]).map(|_| ())
+    }
+
+    /// Gives back how many it were. An error only if there was none.
+    pub fn put_back_all(&self, ids: &[String]) -> Result<usize> {
+        let _turn = turn();
         let library = self.library()?;
-        let song = entries(&library, "removed").iter().find(|s| s["id"] == *id);
-        let mut song = song
-            .ok_or("This song isn't among the removed ones any more.")?
-            .clone();
         let songs = self.dir.join("songs");
-        if let Some(kept) = song["kept_as"].as_str().filter(|k| fits(k)) {
-            let from = self.dir.join("removed").join(kept);
-            let wanted = song["file"].as_str().filter(|f| fits(f)).unwrap_or(kept);
-            let file = free(&songs, wanted);
-            fs::rename(from, songs.join(&file)).map_err(|_| "The file of this song is gone.")?;
-            song["file"] = file.into();
+        fs::create_dir_all(&songs).map_err(said)?;
+        let mut why = "This song isn't among the removed ones any more.";
+        let mut back = Vec::new();
+        for song in entries(&library, "removed") {
+            if !ids.iter().any(|id| song["id"] == **id) {
+                continue;
+            }
+            let mut song = song.clone();
+            let own = song["file"].as_str().filter(|f| fits(f));
+            if let Some(kept) = song["kept_as"].as_str().filter(|k| fits(k)) {
+                let from = self.dir.join("removed").join(kept);
+                let file = own.unwrap_or(kept);
+                if is_file(&from) {
+                    let file = free(&songs, file);
+                    if fs::rename(from, songs.join(&file)).is_err() {
+                        why = "The file of this song can't be moved.";
+                        continue;
+                    }
+                    song["file"] = file.into();
+                } else if !is_file(&songs.join(file)) {
+                    why = "The file of this song is gone.";
+                    continue;
+                }
+            }
+            song.as_object_mut().map(|s| s.shift_remove("kept_as"));
+            back.push(song);
         }
-        song.as_object_mut().map(|s| s.shift_remove("kept_as"));
+        if back.is_empty() {
+            return Err(why.into());
+        }
         self.change_library(|l| {
-            list_mut(l, "removed").retain(|s| s["id"] != *id);
-            list_mut(l, "songs").push(song);
-        })
+            list_mut(l, "removed").retain(|s| back.iter().all(|b| b["id"] != s["id"]));
+            list_mut(l, "songs").extend(back.iter().cloned());
+        })?;
+        Ok(back.len())
     }
 
     /// Deletes what was removed, for good. The only place that deletes a song.
     pub fn empty_removed(&self) -> Result<()> {
+        let _turn = turn();
         let gone = self.change_library(|l| std::mem::take(list_mut(l, "removed")))?;
         let removed = self.dir.join("removed");
         // `remove_dir_all` doesn't follow links.
@@ -535,6 +762,7 @@ impl Store {
         songs: &[String],
         wanted: Map<String, Value>,
     ) -> Result<String> {
+        let _turn = turn();
         let all = self.playlists()?;
         if all.iter().filter(|p| !p.of_the_mod).count() >= MOST_LISTS {
             return Err(format!("There can be up to {MOST_LISTS} stations."));
@@ -591,6 +819,7 @@ impl Store {
 
     /// Does one step on what the file holds at this moment.
     pub fn step(&self, id: &str, step: &Step) -> Result<()> {
+        let _turn = turn();
         let file = self.list_file(id)?;
         let mut json = read_json(&file)?.ok_or("This station is no longer there.")?;
         let before = json.clone();
@@ -603,6 +832,7 @@ impl Store {
 
     /// Gives back what `put_back_list` needs.
     pub fn remove_list(&self, id: &str) -> Result<String> {
+        let _turn = turn();
         let file = self.list_file(id)?;
         if !is_file(&file) {
             return Err("This station is no longer there.".into());
@@ -616,6 +846,7 @@ impl Store {
     }
 
     pub fn put_back_list(&self, kept: &str) -> Result<()> {
+        let _turn = turn();
         let id = kept
             .split('.')
             .next()
@@ -635,6 +866,7 @@ impl Store {
         &self,
         change: impl FnOnce(&mut Map<String, Value>),
     ) -> Result<()> {
+        let _turn = turn();
         let file = self.dir.join(MOMENTS);
         let mut json = read_json(&file)?.unwrap_or_else(|| {
             let new = json!({ "format": 1, "number": 0, "moments": {}, "skip": [] });
@@ -739,6 +971,13 @@ fn songs_in(json: &Map<String, Value>, dir: &Path, of_the_mod: bool) -> Vec<Song
                 text("moment", 8)
             } else {
                 String::new()
+            },
+            damaged: s["damaged"] == true,
+            added: number("added").max(0.0) as u64,
+            even: s["even"] != false,
+            measured: match s["even"] == false {
+                true => number("measured").clamp(-24.0, 12.0),
+                false => number("gain").clamp(-24.0, 12.0),
             },
             id,
             file,
@@ -864,12 +1103,21 @@ fn fit_name(stem: &str) -> String {
 
 /// "Song (2).mp3" if there is a "Song.mp3".
 fn free(dir: &Path, name: &str) -> String {
+    free_but(dir, name, |_| true)
+}
+
+/// The same, and `also` has to agree.
+fn free_but(dir: &Path, name: &str, also: impl Fn(&str) -> bool) -> String {
     let (stem, ending) = name.rsplit_once('.').unwrap_or((name, ""));
     let names = (2..).map(|n| format!("{stem} ({n}).{ending}"));
     let mut names = std::iter::once(name.to_string()).chain(names);
     names
-        .find(|n| dir.join(n).symlink_metadata().is_err())
+        .find(|n| also(n) && dir.join(n).symlink_metadata().is_err())
         .unwrap_or_default()
+}
+
+fn size_of(path: &Path) -> u64 {
+    path.symlink_metadata().map_or(0, |m| m.len())
 }
 
 pub(crate) fn is_file(path: &Path) -> bool {

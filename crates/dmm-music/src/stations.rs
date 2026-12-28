@@ -91,6 +91,7 @@ impl Store {
     /// Puts a station on another place. If one is there already, both change places with
     /// `swap`, and otherwise nothing happens.
     pub fn move_list(&self, id: &str, dial: f64, swap: bool) -> Result<()> {
+        let _turn = turn();
         self.list_file(id)?;
         let to = halves(dial);
         if !DIAL.contains(&to) || TAKEN.contains(&to) {
@@ -135,6 +136,7 @@ impl Store {
         dial: f64,
         chosen: &HashMap<usize, String>,
     ) -> Result<String> {
+        let _turn = turn();
         let pasted = self.look_at_text(text)?;
         let mut wanted = Map::new();
         let mut ids = Vec::new();
@@ -199,6 +201,7 @@ impl Store {
 
     /// `station` may be empty for silence.
     pub fn set_line(&self, line: &str, station: &str) -> Result<()> {
+        let _turn = turn();
         if !LINES.contains(&line) {
             return Err("Auto has no such line.".into());
         }
@@ -215,6 +218,7 @@ impl Store {
 
     /// Asks the radio in the running game for something.
     pub fn ask(&self, what: &str, song: &str, station: &str) -> Result<()> {
+        let _turn = turn();
         if !["play", "pause", "resume", "next", "back", "tune"].contains(&what) {
             return Err("The radio can't do that.".into());
         }
