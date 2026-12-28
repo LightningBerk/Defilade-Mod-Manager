@@ -39,7 +39,7 @@ else {
   start("WebKitWebDriver", [`--port=${port}`], { env });
 }
 const wants = windows
-  ? { browserName: "webview2", "ms:edgeOptions": { binary: program, args: [], webviewOptions: {} } }
+  ? { browserName: "webview2", "ms:edgeOptions": { debuggerAddress: "127.0.0.1:9222" } }
   : { "webkitgtk:browserOptions": { binary: program } };
 await wait(700);
 
@@ -83,8 +83,23 @@ const pictures = process.env.PICTURES || work;
 fs.mkdirSync(pictures, { recursive: true });
 const picture = async (name) => fs.writeFileSync(join(pictures, `${name}.png`), Buffer.from(await ask("/screenshot"), "base64"));
 
+// The driver of Windows waits for a file that the window's browser never writes (seen on GitHub, December 2026). So the window is
+// started here, with a door of its own, and the driver goes in there.
+async function openOnWindows() {
+  const told = [];
+  const own = spawn(program, [], { env: { ...env, WEBVIEW2_USER_DATA_FOLDER: join(work, "webview"), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" } });
+  started.push(own);
+  for (const from of [own.stdout, own.stderr]) from.on("data", (text) => told.push(text));
+  own.on("exit", (code) => told.push(`it ended with ${code}\n`));
+  const pages = await until(async () => (await (await fetch("http://127.0.0.1:9222/json", { signal: AbortSignal.timeout(2000) })).json()).length, 60);
+  if (pages) return;
+  console.log(`The window can't be reached. It said: ${told.join("")}`);
+  console.log(spawnSync("powershell", ["-Command", "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'defilade|webview' } | Format-List Name, CommandLine"], { encoding: "utf8" }).stdout);
+}
+
 async function openWindow() {
-  // Windows makes a new browser first, which takes long.
+  if (windows) await openOnWindows();
+  // Windows takes long for its first one.
   session = (await ask("", { capabilities: { alwaysMatch: wants } }, "POST", 90)).sessionId;
   await until(() => run("return document.getElementById('tab-pages')?.checkVisibility()"), 10);
   await run("document.getElementById('tab-pages').click()");
