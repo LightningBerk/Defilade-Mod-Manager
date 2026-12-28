@@ -2566,6 +2566,7 @@ $("manager-update").onclick = updateManager;
 $("check-updates").onchange = (e) => run(() => invoke("set_check_updates", { on: e.target.checked }));
 $("splash").onchange = (e) => run(() => invoke("set_splash", { on: e.target.checked }));
 $("open").onclick = () => run(() => invoke("open_mods"));
+$("discord").onclick = () => run(() => invoke("open_discord"));
 $("filter").oninput = drawTable;
 $("all-on").onchange = async () => {
   const mods = listedMods();

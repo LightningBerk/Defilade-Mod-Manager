@@ -26,6 +26,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Tells you when a newer version of the manager is out, installs it when you press **Update**, and shows what changed in each version.
 - Lists your scenarios for The Scenario Box, turns on what one needs and starts the game with it chosen, and shows the open lobbies the game saw last.
 - Has a developer mode for people who make mods, with a live log, a check for mistakes in scripts, and a search through what mods can use in the game.
+- Has a button beside **Play** that opens the invite to our Discord in your browser.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
 
