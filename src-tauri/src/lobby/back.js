@@ -1,5 +1,3 @@
-// dmm-lobby-mods-not-for-release
-//
 // Closes the game and comes back to the same lobby with the host's preset, for what can't be
 // loaded into a running game. A row in the window with a lobby's mods (ui/missing.js) begins it.
 // From then on a bar in the main window says where the player stands and what they can do, until

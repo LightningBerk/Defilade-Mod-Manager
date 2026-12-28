@@ -1,6 +1,4 @@
 extends CanvasLayer
-# dmm-lobby-mods-not-for-release
-#
 # The pop-up that asks, and the small button that opens it again. It decides nothing: `consent`
 # says what there is to show, and `answered` says what the player pressed. Everything that comes
 # from others goes into plain labels, never into a RichTextLabel, whose tags can load files.
@@ -38,7 +36,26 @@ const KIND := {
 	"everyone": ["Needed by everyone", "Works only if every player has the same version."],
 	"never": ["Not for online", "Its author keeps it out of online matches."],
 	"reload": ["Off for now", "A player's game has to load it again first, with Reload Mods in the F9 menu."],
-	"": ["Not tested online", "Nobody has said whether it works online."],
+	"": ["Not tested online", "Its author hasn't said whether it works online. Take it as never tried there."],
+}
+## Goes away once modded lobbies have been played by enough people, see docs/lobby-consent.md.
+const EXPERIMENTAL := " This is experimental: it has hardly been tried between real players yet, so a match may go wrong."
+## What keeps somebody's manager from counting (`app_problem` in consent.gd). A copy that was changed on purpose can say
+## anything, so these texts claim nothing about anybody.
+const APPS := {
+	"old": "has a mod manager that needs an update. Nobody can agree until then.",
+	"older": "has an older version of the mod manager. Nobody can agree until they update it.",
+	"newer": "has a newer version of the mod manager. Update yours, then you can agree.",
+	"unsure": "has a mod manager that couldn't check for updates. Nobody can agree until it has.",
+	"changed": "has a mod manager whose files in the game were changed. Nobody can agree until they start the game from it again.",
+	"other": "has a mod manager that isn't built like yours, although the version is the same. One of the two isn't the published one, so nobody can agree.",
+	"silent": "has a mod manager that doesn't say its version. Nobody can agree until they update it.",
+}
+const APPS_ME := {
+	"old": "need an update of the mod manager first. Nobody can agree until then.",
+	"unsure": "have a mod manager that couldn't check for updates. Nobody can agree until it has.",
+	"changed": "have a mod manager whose files in the game were changed. Close Defilade and press Play in the manager.",
+	"silent": "have a mod manager that doesn't say its version",
 }
 ## Parts of mods that need more words. They are ours and not the host's, so that everybody reads the same.
 const ABOUT := {
@@ -559,9 +576,9 @@ func _fill() -> void:
 	elif said != false and consent.state() == "no" and consent.i_lead():
 		_about.text = "Somebody would rather play without them, so they stay off. You can start as usual. If it is only about one of them, turn that one off with %s: then they are asked about the rest." % OS.get_keycode_string(menu_key)
 	elif asks:
-		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer holds for every match in this lobby, also when others join, as long as the mods stay the same."
+		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer holds for every match in this lobby, also when others join, as long as the mods stay the same." + EXPERIMENTAL
 	elif people.size() == 1:
-		_about.text = "Nobody else is here yet. Whoever joins sees this list, and everyone is asked. If you want other mods, change them before anybody joins: after that, everyone is asked again."
+		_about.text = "Nobody else is here yet. Whoever joins sees this list, and everyone is asked. If you want other mods, change them before anybody joins: after that, everyone is asked again." + EXPERIMENTAL
 	elif consent.kept_off():
 		_about.text = "They stay off as the lobby is set now, so nobody is asked. Everyone can play as usual."
 	else:
@@ -781,6 +798,8 @@ func _line(p: Dictionary) -> Dictionary:
 		colour = WARN
 		if p.why == "many":
 			text = "%s too many mods on to show them all, so nobody can agree to them. Fewer mods would help." % ("have" if p.me else "has")
+		elif p.why.begins_with("app "):
+			text = APPS_ME[p.why.trim_prefix("app ")] if p.me else APPS[p.why.trim_prefix("app ")]
 		elif p.why == "newer":
 			text = "has a newer version of the mod manager. Update yours, then you can agree."
 		elif p.why == "older":

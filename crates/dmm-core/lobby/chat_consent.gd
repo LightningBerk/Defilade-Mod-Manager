@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # Asks players without the manager in the lobby's chat whether they consent to the mods, reads their answers
 # and confirms them. It knows neither the game nor Steam: `asking.gd` passes people, questions and lines in, sends
 # what `say` hands out, and calls `tick`. It runs on one PC of the lobby only, so the question comes once.
@@ -643,8 +641,8 @@ func _ask(ids: Array) -> void:
 		_put("asked", [] if all else ids, "%s mods have changed. Do you consent to %%s? Type [Y] or [N]." % (" The" if all else ": the"), ids,
 			new + _mods.filter(func(m: String) -> bool: return not m in new))
 		return
-	var fits := ", ".join(PackedStringArray(_mods)).length() <= LONGEST - TAG.length() - 45
-	_put("ask", [], " This is a modded lobby. Mods to agree on: %s." if fits else " This is a modded lobby. Mods to agree on: %s. Type MODS to see all.", ids)
+	var fits := ", ".join(PackedStringArray(_mods)).length() <= LONGEST - TAG.length() - 51
+	_put("ask", [], " Modded lobby (experimental). Mods to agree on: %s." if fits else " Modded lobby (experimental). Mods to agree on: %s. Type MODS to see all.", ids)
 	_tell(_mods, ids)
 	_put("ask", [], " They can change this battle for everyone. Nothing is installed on your PC." if _in_battle
 		else " They are meant to change only what their owners see. Nothing is installed on your PC.", ids)

@@ -12,7 +12,10 @@ func run(with) -> void:
 	t.open_window("create")
 	await t.wait(0.2)
 	t.press_row("Conquest 20")
-	await t.press("Create")
+	await t.key(KEY_ENTER)
+	t.ok("Enter right after the page came opens nothing", t.me.lobby.lobby == 0 and t.hub.window.page == "create")
+	await t.wait(0.7)
+	await t.key(KEY_ENTER)
 	await t.until(func(): return t.me.lobby.lobby != 0 and t.hub.window.page == "room")
 	set = t.hub.panel("settings")
 	var lb = t.me.lobby
@@ -23,6 +26,17 @@ func run(with) -> void:
 		await t.until(func(): return one.lobby.lobby != 0)
 		guests.append(one)
 	await t.until(func(): return lb.seat_of(guests[2].number) != "")
+	# Too few seats for a moment, and enough again.
+	await t.press("1v1")
+	t.ok("who lost a seat is said", await t.until(func(): return "no seat any more" in t.words()), t.words().right(300))
+	await t.press("2v2")
+	t.ok("and no longer once everybody sits", await t.until(func(): return not "no seat any more" in t.words(), 3.0) and guests.all(func(one): return lb.seat_of(one.number) != ""), t.words().right(300))
+	set._lines.fog.fold.pressed.emit()
+	await t.wait(0.1)
+	var opened: String = set._open
+	await t.key(KEY_ESCAPE)
+	await t.wait(0.1)
+	t.ok("Esc closes an opened row first", opened == "fog" and set._open == "" and t.hub.window.page == "room")
 	await _match("first", "Conquest 20", guests)
 	t.ok("after it: who was ready still is, and it says so", "still ready" in t.words(), t.words().left(300))
 

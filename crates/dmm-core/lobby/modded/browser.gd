@@ -1,6 +1,4 @@
 extends Control
-# dmm-lobby-mods-not-for-release
-#
 # The page with the list of modded lobbies: search, filters, order, and beside the list what the chosen lobby plays and
 # which mods its host lists. What it shows and in which order is decided in browser_rules.gd, and
 # browser_search.gd asks Steam. All texts in a row come from strangers and only ever go into labels.
@@ -8,6 +6,8 @@ extends Control
 
 const AGAIN := 10.0                  # seconds between two looks while the page is open
 const AWAY := 60.0                    # and while the player is in another window, waiting for somebody to host
+const STILL := 30.0                   # a pointer that hasn't moved for so long isn't aiming at a line
+const KEPT := 30                      # lines at most for lobbies that went away under the pointer
 const SLOW := 4.0                    # so long until it says that Steam takes its time
 const SIDE := 400.0                  # width of what is told about the chosen lobby
 const NARROW := 1180.0               # a page less wide than this gives that part less room
@@ -37,6 +37,8 @@ var _chosen := 0
 var _picked := false                 # a lobby was chosen, or the player searched, since the page was opened
 var _watched := 0                    # the lobby that the page before joining is about
 var _open := false
+var _pointer := Vector2.INF            # where it was in the last frame
+var _still := STILL                   # seconds since it moved
 var _ever := false                   # an answer has come since the page was opened
 var _trouble := ""
 var _cut := false                    # Steam has no connection
@@ -92,6 +94,8 @@ func title() -> String:
 
 func opened(_arg = null) -> void:
 	_open = true
+	_pointer = Vector2.INF
+	_still = STILL
 	_watched = 0
 	_search.stop()
 	_ever = false
@@ -150,7 +154,9 @@ func foot() -> Array:
 	# After a failure the way on is to ask again, not to host for nobody.
 	return [
 		{"text": "Refresh", "press": _look_now.bind(true), "main": _trouble != "" and (r.is_empty() or _cut), "off": ""},
-		{"text": "Host a lobby", "press": func(): _hub.window.go("create"), "main": _shown.is_empty() and _trouble == "", "off": why},
+		{"text": "Host a lobby", "press": func(): _hub.window.go("create"), "main": _rows.is_empty() and _trouble == "", "off": why},
+		# Whoever sees nothing because of a filter or a typing mistake wants the list back.
+		{"text": "Show all", "press": _show_all, "main": _trouble == "", "off": ""} if _shown.is_empty() and not _rows.is_empty() else
 		{"text": "Joining ..." if _hub.line.joining() != 0 else "Join", "press": _join, "main": not r.is_empty() and not _cut, "off": why if why != "" else bar},
 	]
 
@@ -160,6 +166,9 @@ func _process(delta: float) -> void:
 		return
 	if _blinked and _is_here.call():
 		_blinked = false
+	var pointer := get_global_mouse_position()
+	_still = 0.0 if pointer != _pointer and _pointer != Vector2.INF else _still + delta
+	_pointer = pointer
 	_search.tick()
 	if _hub.line.joining() != _on_the_way:
 		_on_the_way = _hub.line.joining()
@@ -197,7 +206,7 @@ func _on_found(rows: Array) -> void:
 	_ever = true
 	_trouble = ""
 	var was_empty := not first and _shown.is_empty()
-	_rows = rows
+	_rows = rows + _gone_ones(rows)
 	# Nobody has aimed at a line yet when the page was only just opened, so the order from the last time doesn't count.
 	_fill(first)
 	_choose_best(first)
@@ -206,6 +215,23 @@ func _on_found(rows: Array) -> void:
 		_blinked = true
 		get_window().request_attention()
 		called += 1
+
+
+# While the pointer is over the list, a lobby that went away keeps its line, or all lines below would move up under it in
+# the moment of a click. The lines go with the first look after the pointer has left.
+func _gone_ones(rows: Array) -> Array:
+	if not _is_pointed_at():
+		return []
+	var here := {}
+	for r in rows:
+		here[r.id] = true
+	var out := []
+	for r in _shown:
+		if not here.has(r.id) and out.size() < KEPT:
+			var old: Dictionary = r.duplicate()
+			old.gone = true
+			out.append(old)
+	return out
 
 
 # Whoever comes here to play should only have to press what stands out, and not open one more lobby where nobody is. So
@@ -292,6 +318,7 @@ func _tick(name: String) -> void:
 func _changed_filters() -> void:
 	_picked = true
 	_keep()
+	_rows = _rows.filter(func(r): return not r.gone)
 	_fill(true)
 	_choose_first()
 
@@ -342,7 +369,9 @@ func _read_kept() -> Variant:
 func _fill(anew := false) -> void:
 	var rows: Array = _rules.shown(_rows)
 	if not anew and _is_pointed_at():
-		rows = _rules.held(rows, _shown.map(func(r): return r.id))
+		# Also those that no longer fit the filters, because their battle has begun. Their line says so.
+		var was: Array = _shown.map(func(r): return r.id)
+		rows = _rules.held(rows + _rows.filter(func(r): return r.id in was and not rows.has(r)), was)
 	_shown = rows
 	var here := {}
 	for r in rows:
@@ -407,7 +436,7 @@ func _put_lines() -> void:
 
 
 func _is_pointed_at() -> bool:
-	return _scroll.is_visible_in_tree() and _scroll.get_global_rect().has_point(_scroll.get_global_mouse_position())
+	return _still < STILL and _scroll.is_visible_in_tree() and _scroll.get_global_rect().has_point(_scroll.get_global_mouse_position())
 
 
 func _focused_line() -> int:
@@ -424,6 +453,7 @@ func _place_in(id: int) -> int:
 func _say_count() -> void:
 	var slow: bool = _search.searching and Time.get_ticks_msec() - _search.asked_at > SLOW * 1000.0
 	var hidden := _rows.size() - _shown.size()
+	var gone := _shown.filter(func(r): return r.gone).size()
 	var text := ""
 	if slow:
 		text = "Steam takes its time ..."
@@ -432,12 +462,12 @@ func _say_count() -> void:
 	elif _trouble != "" and not _rows.is_empty():
 		text = _trouble + " This list may be out of date."
 	elif not _rows.is_empty():
-		text = _many(_shown.size(), "lobby", "lobbies") + (", %d hidden by your filters" % hidden if hidden > 0 else "")
+		text = ("Nothing with exactly these words. Similar: " if not _rules.guessed.is_empty() else "") + _many(_shown.size() - gone, "lobby", "lobbies") + (", %d hidden by your filters" % hidden if hidden > 0 else "")
 		if _search.is_cut:
 			text += ". There are more than Steam lists at once"
 	if _count.text != text:
 		_count.text = text
-	_all.visible = hidden > 0
+	_all.visible = hidden > 0 and not _shown.is_empty()   # with nothing to show it is at the foot
 
 
 func _say_empty() -> void:
@@ -452,6 +482,8 @@ func _say_empty() -> void:
 	elif not _rows.is_empty():
 		head = "No lobby fits your filters"
 		more = "%s hidden. Show all brings them back." % ("One is" if _rows.size() == 1 else "%d are" % _rows.size())
+		if _rules.typed.strip_edges() != "" and _mods.visible:
+			more += " Looking for a mod? \"Mod\" at the top lists those that are being used."
 	elif _trouble != "":
 		head = "The list can't be shown"
 		more = _trouble + (" The list comes back by itself." if _cut else "")
@@ -582,6 +614,8 @@ static func _join_words(words: Array) -> String:
 
 
 func _state_word(r: Dictionary) -> String:
+	if r.gone:
+		return "gone"
 	if r.removed:
 		return "removed"
 	if not r.same_game:
@@ -670,7 +704,7 @@ func _show_side() -> void:
 	_fact("Rules", r.rules)
 	_fact("Map", _join_words([r.map, r.detail]))
 	_fact("Players", ("%d of %d places taken" % [r.people, r.places]) if r.places > 0 else str(r.people))
-	_fact("Now", {"open": "Waiting for players", "starting": "Starting", "ready": "Starting", "playing": "In battle"}[r.state])
+	_fact("Now", "" if r.gone else {"open": "Waiting for players", "starting": "Starting", "ready": "Starting", "playing": "In battle"}[r.state])
 	_fact("Friend", ", ".join(r.friends.slice(0, 4)) + (" and %d more" % (r.friends.size() - 4) if r.friends.size() > 4 else ""))
 	_fact("Entry", "Asks for a password" if r.locked else "")
 	_side_picture(r, about)
@@ -757,7 +791,8 @@ func _side_mods(r: Dictionary, same_lobby: bool) -> void:
 	if r.note != "":
 		_side_box.add_child(_look.paragraph(r.note, 5, 14, _look.WARN, 560))
 		_side_box.add_child(_look.gap(6))
-	_side_box.add_child(_look.paragraph(_what_comes(r), 3, 14, _fit_words(r)[1], 560))
+	if not r.gone:
+		_side_box.add_child(_look.paragraph(_what_comes(r), 3, 14, _fit_words(r)[1], 560))
 	_side_box.add_child(_look.gap(4))
 	if not same_lobby:
 		_view.start_over()

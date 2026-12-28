@@ -3,7 +3,7 @@
 //! They inform and never stop anybody. What the author says in `mod.json` counts first. Where
 //! nobody has said anything, the tag says so, because not finding a limit proves nothing.
 //! A mod with scenarios for The Scenario Box has a tag that says so.
-//! What a development build can do about a limit is added outside of this file.
+//! What an agreed lobby can do about a limit is added outside of this file.
 
 use crate::{
     game::{Build, Game},

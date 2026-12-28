@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tries mods in agreed lobbies (crates/dmm-core/lobby, only in development builds) with three
+# Tries mods in agreed lobbies (crates/dmm-core/lobby) with three
 # copies of a made-up game on this PC, in a release build of Godot like the game's own, with DefiladeSE:
 # First a match by address, then one from a normal lobby whose battle runs in a process of its own.
 #   dev/lobby/run.sh <Godot 4.7.1 editor> <release template> <unpacked DefiladeSE folder>

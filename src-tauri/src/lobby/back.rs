@@ -1,5 +1,3 @@
-//! dmm-lobby-mods-not-for-release
-//!
 //! Closing the game and coming back to the same lobby with the host's mods. In two steps, because
 //! some mods can only be added while the game is closed. `back.js` shows where the player stands.
 

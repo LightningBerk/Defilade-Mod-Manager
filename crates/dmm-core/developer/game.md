@@ -669,7 +669,9 @@ Without them it says that nobody knows, so write them once you have tried it, an
 
 - `battle_process` is read by DefiladeSE 1.3.0 and newer. One mod that is on without `"works"` keeps all solo battles in one
   process, unless the player decides otherwise in the F9 menu. **[mods]** That is a limit and no fault.
-- `lobby_mods` is read by the manager only. It switches nothing on or off, so keep asking `api.is_online_mp()`.
+- `lobby_mods` is read by the manager only. From 0.6.2 on it can ask everybody in a lobby whether mods may be on (experimental).
+  After everybody's yes, `api.is_online_mp()` answers "not online" to the mods they agreed to, and the truth again as soon as that no
+  longer holds. So keep asking, each time. The guide: https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/main/docs/lobby-mods-for-authors.md
 
 ## Ways to change the game, safest first
 

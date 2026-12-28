@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # Colours, type and the few shapes that all pages of Modded Multiplayer share. The colours and the font are
 # read from the running game, so that ours stand beside its menu without looking foreign. If an update takes
 # them away, the values here are used. Everything is drawn by us. Most of this comes from The Scenario Box.

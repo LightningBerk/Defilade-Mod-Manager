@@ -13,7 +13,7 @@ const DOOR := preload("res://scripts/core/lobby_door.gd")
 const QUICK := preload("res://scripts/core/quick_match.gd")
 const STAMP := preload("res://scripts/core/build_stamp.gd")
 const GAMES := preload("res://scripts/core/lobby_games.gd")
-const SEATS: Array[String] = ["w1", "w2", "e1", "e2", "w3", "e3", "w4", "e4", "w5", "e5", "x1", "x2", "y1", "y2"]
+const SEATS: Array[String] = ["w1", "w2", "e1", "e2", "w3", "e3", "w4", "e4", "w5", "e5", "x1", "x2", "y1", "y2", "z1", "v1"]
 const KEY_FRONT_SEATS := "flay"
 const MAX_MEMBERS := 4
 const KEPT_LINES := 8
@@ -313,7 +313,7 @@ func my_seat() -> String:
 
 
 static func side_of(seat: String) -> int:
-	return maxi("wexy".find(seat.left(1)), 0)
+	return maxi("wexyzv".find(seat.left(1)), 0)
 
 
 static func force_of(seat: String) -> int:
@@ -392,7 +392,7 @@ func rts() -> bool:
 
 
 func front_game() -> bool:
-	return not rts()
+	return not rts() and map_word() != GAMES.CITY.WORD
 
 
 func sandbox() -> bool:
