@@ -56,6 +56,27 @@ const tries = {
     await undo();
     assert.equal((await station("a3")).dial, 61.5);
   },
+  "with the keyboard alone": async () => {
+    await open("radio");
+    const focused = () => page.evaluate(() => document.activeElement.dataset.focus ?? "");
+    const key = async (...keys) => { for (const k of keys) await page.keyboard.press(k); await settle(); };
+    await page.locator(on("Winter")).focus();
+    await key("Enter");
+    assert.equal(await focused(), "radio to all", "opened, and the focus is gone");
+    await page.locator('[data-focus="radio more"]').focus();
+    await key("Enter", "Tab", "Tab");
+    assert.equal(await focused(), "radio repeat one");
+    await key("Escape");
+    assert.equal(await page.locator(".station-menu").count(), 0);
+    assert.equal(await focused(), "radio more");
+    await key("Enter", ...Array(6).fill("Tab"), "Enter");
+    assert.equal((await data()).stations.some((s) => s.id === "a1"), false, "it is still on the dial");
+    await undo();
+    await drag(await middle(on("Loud")), await middle(on("Winter")));
+    await key("Tab", "Enter");
+    assert.equal(await page.locator(".station-ask").count(), 0, "the question took no key");
+    assert.notEqual((await station("a3")).dial, 61.5);
+  },
   "a station is let go on another": async () => {
     await open("radio");
     const onto = async () => drag(await middle(on("Loud")), await middle(on("Winter")));

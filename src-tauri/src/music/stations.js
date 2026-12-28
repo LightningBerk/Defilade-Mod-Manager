@@ -69,7 +69,11 @@ document.addEventListener("DOMContentLoaded", () => {
   function openStation(id) {
     show("");
     radio.go("stations", id);
-    later(() => document.querySelector(".station-dial")?.scrollIntoView({ block: "nearest" }));
+    later(() => {
+      document.querySelector(".station-dial")?.scrollIntoView({ block: "nearest" });
+      // What was pressed is gone, and with the keyboard one would begin again at the top of the window.
+      if (document.activeElement === document.body) document.querySelector('[data-focus="radio to all"]')?.focus({ preventScroll: true });
+    });
   }
 
   // ---- Places on the dial ----
@@ -307,7 +311,8 @@ document.addEventListener("DOMContentLoaded", () => {
       press("leave", "bare", close, `Leave it at ${at(station.dial)}`));
     box.setAttribute("role", "dialog");
     box.setAttribute("aria-label", `${other.name} is on ${at(dial)}`);
-    box.onkeydown = (e) => e.key === "Escape" && (e.stopPropagation(), close());
+    // In braces: a handler that gives back false swallows the key, also Tab and Enter.
+    box.onkeydown = (e) => { if (e.key === "Escape") (e.stopPropagation(), close()); };
     if (!box.contains(document.activeElement)) requestAnimationFrame(() => box.isConnected && !box.contains(document.activeElement) && box.querySelector("button").focus());
     return el("div", "station-over", box);
   }

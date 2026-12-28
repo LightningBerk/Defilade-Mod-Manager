@@ -166,7 +166,6 @@ document.addEventListener("DOMContentLoaded", () => {
         fill(head, headOf(tab));
         fill(alert, alertOf());
         fill(body, now.all || tab.always ? tab.draw() : now.problem ? [] : [el("p", "muted radio-wait", "Reading your songs…")]);
-        radio.layDial?.(); // Its stations have to stand there to get the focus back.
         const panel = now.all && (panels.get(now.panel)?.() ?? tab.side?.());
         fill(side, panel ? [panel] : []);
         root.classList.toggle("with-side", Boolean(panel));
@@ -174,6 +173,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       const bar = now.all && (radio.listening() ?? radio.playing());
       fill(foot, bar ? [bar] : []);
+      if (all) radio.layDial?.(); // Its stations have to stand there to get the focus back. Last, because it measures.
     });
     if (near) near();
     if (all) radio.redrawDesk?.();
