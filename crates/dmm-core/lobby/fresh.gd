@@ -11,7 +11,7 @@ const EVERY_MS := 500
 ## Seconds that a check counts. The manager repeats it about every 20 minutes while it is open.
 const COUNTS := 3600.0
 ## Seconds after the game's start, or after "Try again", in which no answer only means that it is on its way.
-const WAIT := 15.0
+const WAIT := 35.0
 const MOST_BYTES := 4096
 
 ## "ok", "old" (an update is out), "unsure" (the check got no answer), "off" (the player turned checks off), "changed"
@@ -84,7 +84,7 @@ func again() -> void:
 
 ## What the others in a lobby get to read. See `app_problem` in consent.gd.
 func mark() -> String:
-	return "%s %s %s" % [version, _print, state if state in ["ok", "old", "changed"] else "unsure"]
+	return "%s %s %s" % [version, _print, state if state in ["ok", "old", "changed", "checking"] else "unsure"]
 
 
 ## In a few words, for where a whole page would be too much. "" if nothing is wrong.

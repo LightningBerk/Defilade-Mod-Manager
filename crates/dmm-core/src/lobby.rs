@@ -142,6 +142,13 @@ pub(crate) fn helper() -> Helper {
     }
 }
 
+/// Whether all of our scripts are there as we wrote them. Other files don't matter: nothing loads them.
+pub(crate) fn has_our_scripts(dir: &Path) -> bool {
+    PARTS
+        .iter()
+        .all(|(name, text)| fs::read_to_string(dir.join(name)).is_ok_and(|s| s == *text))
+}
+
 /// True only for exactly what we wrote. Anything else with this name has to stay visible.
 pub(crate) fn is_ours(dir: &Path) -> bool {
     let known = |e: fs::DirEntry| {
@@ -151,9 +158,7 @@ pub(crate) fn is_ours(dir: &Path) -> bool {
     };
     dir.file_name().is_some_and(|n| n == FOLDER)
         && fs::read_dir(dir).is_ok_and(|mut d| d.all(|e| e.is_ok_and(known)))
-        && PARTS
-            .iter()
-            .all(|(name, text)| fs::read_to_string(dir.join(name)).is_ok_and(|s| s == *text))
+        && has_our_scripts(dir)
         && read_json(&dir.join("mod.json"))
             .is_ok_and(|m| crate::leftovers::same_manifest(&m, &manifest()))
 }

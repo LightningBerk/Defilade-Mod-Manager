@@ -392,7 +392,7 @@ func rts() -> bool:
 
 
 func front_game() -> bool:
-	return not rts()
+	return not rts() and map_word() != GAMES.CITY.WORD
 
 
 func sandbox() -> bool:
