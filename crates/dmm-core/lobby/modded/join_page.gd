@@ -242,7 +242,7 @@ func _what_it_means() -> String:
 	var now := _state_of_lobby()
 	# The choice that the buttons at the foot give, before what comes of it.
 	if now == "" and not _is_gone and _sent == "" and _short() > 0 and _can_hand_over():
-		now = "Get the mods first, or join without them."
+		now = "Get the mod first, or join without it." if _short() == 1 else "Get the mods first, or join without them."
 	return now + " " + _about_mods() if now != "" and not _is_gone else _about_mods()
 
 
@@ -304,7 +304,7 @@ func _what_to_do() -> String:
 		return "%s already on this PC. Press %s: the list of mods there turns %s on, or says why %s couldn't start." % ["It is" if _short() == 1 else "They are", _menu_key(), "it" if _short() == 1 else "them", "it" if _short() == 1 else "they"]
 	if _sent == "":
 		var first := "This lobby asks for a password. Make sure that you know it before you get the mods. " if _lobby.get("locked") == true else ""
-		return first.strip_edges() if _can_hand_over() else first + "Defilade Mod Management can get them for you. Start Defilade with Play there."
+		return first.strip_edges() if _can_hand_over() else first + "Defilade Mod Management can get %s for you. Start Defilade with Play there." % ("it" if _fit.rows.filter(_is_for_manager).size() == 1 else "them")
 	if _has_changed():
 		return "The mods of this lobby have changed since. Send the new list to Defilade Mod Management. What you have already got stays."
 	var mac := OS.get_name() == "macOS"
