@@ -250,8 +250,27 @@ jobs:
         with:
           components: clippy
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
       - run: cargo test --locked -p dmm-music
       - run: cargo clippy --locked --workspace --all-targets --features music -- -D warnings
+      # In a real window, with real files and a made-up game.
+      - name: Try the page
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        env:
+          PICTURES: ${{ runner.temp }}/radio-pictures
+        run: |
+          choco install ffmpeg --no-progress -y > /dev/null
+          cargo build --locked -p defilade-mod-manager --features music
+          node dev/music/window.mjs target/debug/defilade-mod-manager.exe
+          node dev/music/stations-window.mjs target/debug/defilade-mod-manager.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && matrix.os == 'windows-latest'
+        with:
+          name: pictures-of-radio-windows
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/radio-pictures/*.png
       - run: npm ci
         if: matrix.os == 'windows-latest'
       - run: npx tauri build --no-bundle -- --locked --features music
@@ -262,22 +281,6 @@ jobs:
           name: test-with-radio-windows
           if-no-files-found: error
           path: target/release/defilade-mod-manager.exe
-      # In a real window, with real files and a made-up game.
-      - name: Try the page
-        if: matrix.os == 'windows-latest'
-        shell: bash
-        env:
-          PICTURES: ${{ runner.temp }}/radio-pictures
-        run: |
-          choco install ffmpeg --no-progress -y > /dev/null
-          node dev/music/window.mjs target/release/defilade-mod-manager.exe
-          node dev/music/stations-window.mjs target/release/defilade-mod-manager.exe
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && matrix.os == 'windows-latest'
-        with:
-          name: pictures-of-radio-windows
-          if-no-files-found: ignore
-          path: ${{ runner.temp }}/radio-pictures/*.png
 
   # Only people who can edit the repository see a draft. Publishing it is done by hand.
   draft-release:
