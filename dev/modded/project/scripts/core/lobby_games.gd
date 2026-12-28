@@ -58,9 +58,10 @@ static func map_name(lobby) -> String:
 
 static func seats_of(lobby) -> Array[String]:
 	var lay := Vector2i(2, lobby.front_seats())
-	if lobby.rts():
+	if not lobby.front_game():
 		lay = RTS.layout(lobby)
-	return RTS.PLACES.seats(lay.x, lay.y)
+	# Defend has one side only
+	return RTS.PLACES.seats(1 if shown(lobby) == DEFEND.LOBBY_WORD else lay.x, lay.y)
 
 # --- The map -------------------------------------------------------------------------------------
 

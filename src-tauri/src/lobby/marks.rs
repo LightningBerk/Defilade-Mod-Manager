@@ -1,7 +1,5 @@
-//! dmm-lobby-mods-not-for-release
-//!
 //! Adds to the tags in the list of mods what an agreed lobby can do about a limit. The texts are
-//! here and not in `tags.rs`, because they promise something that only development builds do.
+//! here and not in `tags.rs`, because they promise something that only the feature `lobby-mods` does.
 
 use dmm_core::{
     game::Game,

@@ -1,10 +1,9 @@
 extends HBoxContainer
-# dmm-lobby-mods-not-for-release
-#
 # Page: opens a lobby. It only asks what has to be known before others can see it: a name, who can come in, and with which
 # set-up it begins. Everything can still be changed in the room.
 
 const MOST_TITLE := 40
+const TOO_SOON := 600                # the second half of a double press on "Host a lobby"
 const MOST_PASSWORD := 24            # the game's own limit
 
 var _hub
@@ -19,6 +18,7 @@ var _rows := {}                      # id -> Button
 var _mods: VBoxContainer
 var _mods_shown := ""
 var _chosen := ""
+var _opened_at := 0
 var _all := []                       # [{"id", "name", "says", "words", "group", "saved"}]
 
 
@@ -56,14 +56,14 @@ func setup(hub) -> void:
 	beside.add_child(right)
 	_title = _look.field("For example: Friday night, no rush", MOST_TITLE)
 	_title.text_submitted.connect(func(_t): _create())
-	right.add_child(_block("Name of the lobby", _title, "Everybody sees it in the list. Without one, your own name stands there."))
+	right.add_child(_block("Name of the lobby", _title, "Without one, the list shows your own name."))
 	_who = _look.choice([[true, "Everybody"], [false, "Friends and invited"]], true, _choose_who)
 	var who := _block("Who can find it", _who, " ")
 	_who_note = who.get_child(-1)
 	right.add_child(who)
 	_password = _look.field("None", MOST_PASSWORD)
 	_password.text_submitted.connect(func(_t): _create())
-	right.add_child(_block("Password", _password, "Whoever comes in has to know it. Take one that you use nowhere else."))
+	right.add_child(_block("Password", _password, "Take one that you use nowhere else."))
 	_mods = _look.column(6)
 	right.add_child(_mods)
 
@@ -77,6 +77,7 @@ func _block(text: String, what: Control, note: String) -> VBoxContainer:
 
 
 func opened(_arg) -> void:
+	_opened_at = Time.get_ticks_msec()
 	var before: Dictionary = _settings().setups.begin()
 	if _title.text == "":
 		_title.text = before.title
@@ -178,8 +179,8 @@ func _settings() -> Control:
 func _choose_who(public: bool) -> void:
 	_public = public
 	# Everything else can be changed in the room. The game has nothing for this one.
-	_who_note.text = ("It stands in the list of Modded Multiplayer." if public \
-		else "It stands in no list. Friends can join you from Steam's friends list, and you can invite others.") + " This stays as long as the lobby is open."
+	_who_note.text = ("Anybody finds it in the list." if public \
+		else "Strangers don't find it. Your Steam friends see it in the list and can join, and so can friends of others in it. You can invite anybody.") + " This can't be changed later."
 
 
 # What there is to begin with. The first is chosen: the last match, if there was one.
@@ -211,7 +212,13 @@ func _read() -> void:
 		b.add_child(inside)
 		b.pressed.connect(_choose.bind(one.id))
 		b.gui_input.connect(func(event) -> void:
+			if Time.get_ticks_msec() - _opened_at < TOO_SOON:
+				return                     # it was meant for the page before
 			if event is InputEventMouseButton and event.double_click and event.button_index == MOUSE_BUTTON_LEFT:
+				_create()
+			# As in the list of lobbies: Enter on the one that is chosen goes on
+			elif one.id == _chosen and event.is_action_pressed("ui_accept"):
+				b.accept_event()
 				_create())
 		_list.add_child(b)
 		_rows[one.id] = b

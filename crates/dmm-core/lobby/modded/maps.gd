@@ -1,6 +1,4 @@
 extends MarginContainer
-# dmm-lobby-mods-not-for-release
-#
 # The room's panel for the map: which one, how large, what the map generator puts on it, its code, several to compare,
 # and those a player keeps. For everybody but the lobby's owner it only shows.
 #

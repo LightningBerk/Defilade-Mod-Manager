@@ -1,6 +1,6 @@
 # Modded Multiplayer
 
-**In development and in no release** (`lobby-mods`). A menu of its own beside MULTIPLAYER in Defilade's main menu: a list of lobbies that says which mods each one runs, and a lobby page for the game's normal modes. It isn't The Scenario Box's list of lobbies. Tried outside the game only (December 2026).
+**Experimental, from 0.6.2 on** (feature `lobby-mods`), and off until the player turns it on. A menu of its own beside MULTIPLAYER in Defilade's main menu: a list of lobbies that says which mods each one runs, and a lobby page for the game's normal modes. It isn't The Scenario Box's list of lobbies. Tried outside the game only, never with real Steam or a second player (December 2026).
 
 ## The idea
 
@@ -46,6 +46,8 @@ Mods that a player keeps to themselves are never in it, so no text may say that 
 ## The list
 
 - With more lobbies than Steam gives for one question (100), it asks once more, only for those that can be joined. One after the other, through the game's own queue, and never while the player is joining.
+- The search forgives one wrong letter in a word that no lobby has, and says so. "40k" finds "40,000". What only the filters hide isn't guessed.
+- While the pointer is over the list and has moved in the last 30 seconds, no line changes its place. A lobby that went away or no longer fits the filters keeps its line until then and says so.
 - Lobbies with a Steam friend in them stand first, also those that are only for friends. They carry a framed mark, because a stranger can write "friend" into a name. Who that is comes from the player's own Steam (`getFriendGamePlayed`), never from a lobby, and nothing about it goes anywhere. Tried with a made-up Steam only.
 - The numbers beside mods and games count what the other filters leave, so no choice there leads to an empty list.
 - A line names those mods first that were searched for, then those that are missing here.
@@ -65,6 +67,7 @@ The manager's window leads there by "Modded lobbies" at its foot (`src-tauri/src
 - People before bots: when a change takes seats away, bots go first. Whoever loses a seat all the same is named to the host.
 - Swap sides moves everybody to the seat across, bots included. The game takes a bot out as soon as a person sits down there, so all bots leave first and come back after the people.
 - Ready counts for the side it was pressed on. Whoever is moved to the other side by somebody else has to press it again. Players without the manager stay ready, because only their own game can change that.
+- Search and Destroy has team sizes of its own, from the game's list of them (`hunt_slots.gd`). Its armies are still chosen on the game's own lobby page.
 - Who can find a lobby is settled when it opens. The game has no way to change it later.
 
 ## Trying it

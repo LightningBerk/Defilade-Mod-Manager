@@ -38,7 +38,8 @@ func run(t: Node) -> void:
 	t.ok("each can be joined from the page", stuck.is_empty(), str(stuck))
 	t.ok("nothing sticks out", wide.is_empty(), str(wide))
 	# Somebody who hasn't started the game with Play has nobody to get the mods from.
-	row = rows[0].duplicate()
+	# Not one with another version of the game: Join is off there. Which lobby comes first is chance.
+	row = rows.filter(func(one): return one.same_game != false and one.removed != true)[0].duplicate()
 	row.merge({"mods": WORLD.mods([0]), "more": 0, "found": {}}, true)
 	t.hub.window.go("join", row)
 	await t.wait(0.1)

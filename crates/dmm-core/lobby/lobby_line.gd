@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # The only file here that touches the game's lobby. It reads who is there, and reads and writes
 # short texts that Steam keeps beside each player. It never searches, opens, joins or leaves, never
 # writes the lobby's own data and opens no connection. Who gets in stays the game's business.
@@ -80,7 +78,7 @@ func let_go() -> void:
 	if is_instance_valid(_link) and _link.lobby_message.is_connected(_on_message):
 		_link.lobby_message.disconnect(_on_message)
 	if is_instance_valid(_lb) and int(_lb.lobby) != 0:
-		for key in ["dmm", "dmm_mods", "dmm_said", "dmm_chat", "dmm_back", "dmm_use", "dmm_host", "dmm_se", "dmm_set"]:
+		for key in ["dmm", "dmm_mods", "dmm_said", "dmm_chat", "dmm_back", "dmm_use", "dmm_host", "dmm_se", "dmm_set", "dmm_app"]:
 			set_mark(key, "")
 	_lb = null
 	_link = null

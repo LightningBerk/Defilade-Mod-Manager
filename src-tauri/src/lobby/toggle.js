@@ -1,7 +1,5 @@
-// dmm-lobby-mods-not-for-release
-//
-// The switch "Allow Multiplayer Mods" under Options. Not in `ui`, because everything there goes
-// into the programs for players. A development build adds this to the page itself.
+// The switch "Allow Multiplayer Mods" under Options. It is added to the page from here, so that a
+// build without the feature has nothing of it.
 addEventListener("DOMContentLoaded", async () => {
   const before = document.getElementById("choose")?.previousElementSibling?.previousElementSibling;
   if (!before) return; // The picture shown while the game starts.
@@ -12,7 +10,8 @@ addEventListener("DOMContentLoaded", async () => {
     return node;
   };
   const box = make("input", { type: "checkbox", id: "lobby-mods" });
-  const note = make("small", { textContent: "Adds Modded Multiplayer to Defilade's main menu, where you find and host lobbies with mods. In a match where everyone agreed, mods that hold back online run as in single player. Everyone is asked in the game's lobby. Two copies on this PC count as agreed. Counts from the next Play. If you host, turn your mods on before you open the lobby: some only start with the game, and a lobby closes if you leave it while nobody else is in it." });
+  const note = make("small", { textContent: "Adds Modded Multiplayer to Defilade's main menu, where you find and host lobbies with mods. In every lobby, everyone is asked whether mods may be on. If all agree, mods that hold back online run in full. Everybody in a lobby with you can see which mods you have on and their versions. Counts from the next Play." });
+  const more = make("small", { textContent: "Leave the manager open while you play. Modded lobbies only open if it's the newest version, so \"Look for updates by itself\" has to be on, too." });
   // Which of the player's own unfinished mods nobody else hears of. Read when it is opened, because mods come and go.
   const list = make("div", {});
   const keep = make("details", {},
@@ -44,10 +43,10 @@ addEventListener("DOMContentLoaded", async () => {
     }
   };
   before.before(
-    make("h2", { textContent: "Development build" }),
-    make("p", { textContent: "Not for players. Don't share this version." }),
-    make("label", { className: "switch" }, box, make("span", {}, "Allow Multiplayer Mods", note)),
-    keep,
+    make("h2", { textContent: "Modded lobbies (experimental)" }),
+    make("p", { textContent: "New, and so far only tried outside the game and alone, never with other players. Mods can behave oddly online or end a match early. If something goes wrong, turn this off again and tell us." }),
+    make("label", { className: "switch" }, box, make("span", {}, "Allow Multiplayer Mods", note, more)),
+    ...((await invoke("can_keep_mods")) ? [keep] : []),
   );
   box.onchange = async () => {
     try {

@@ -1,6 +1,4 @@
 extends VBoxContainer
-# dmm-lobby-mods-not-for-release
-#
 # The mods of a modded lobby as one piece, for the browser, the page before joining and the room.
 # It only shows what it is given and changes nothing. It has no scrolling of its own: whoever puts it in decides that.
 # Names come from strangers and are only ever put into plain labels.

@@ -60,6 +60,8 @@ func _host_goes() -> void:
 	var other: Node = t.robot("Ole")
 	other.lobby.join(host.lobby.lobby)
 	await t.until(func(): return other.lobby.lobby != 0)
+	other.lobby.take_seat("e1")
+	await t.until(func(): return other.lobby.my_seat() == "e1")
 	other.lobby.set_ready(true)
 	await t.wait(0.5)
 	_focus("before that one is on Ready", "READY")
@@ -104,6 +106,8 @@ func _as_guest() -> void:
 	await t.press("Ready")
 	t.ok("and can take it back, in words that nobody takes for how things stand", await t.until(func(): return t.button("Cancel ready") != null))
 	_focus("the focus stays on that button", "CANCEL READY")
+	t.me.lobby.take_seat("w2")
+	t.ok("a guest reads it, too, if everybody is on one side", await t.until(func(): return "but nobody is on the East side" in t.words()), t.words())
 	await t.press("Cancel ready")
 	t.ok("which works", await t.until(func(): return _main() == "READY"))
 

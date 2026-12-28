@@ -173,7 +173,7 @@ func run() -> void:
 	lobby.members.erase(BO)
 	await wait(0.5)
 	ok("and when they go again", page.is_open() and not page._yes.disabled)
-	lobby.hear(ANA, "[Mods] This is a modded lobby.")
+	lobby.hear(ANA, "[Mods] Modded lobby (experimental).")
 	lobby.hear(WORF, "[Mods] I made this up")
 	lobby.hear(WORF, "Y")
 	await wait(0.1)

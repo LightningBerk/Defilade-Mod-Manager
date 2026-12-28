@@ -1,6 +1,4 @@
 extends Node
-# dmm-lobby-mods-not-for-release
-#
 # Modded Multiplayer's lobbies, through the game's own lobby. One of ours is an ordinary lobby of the game that carries
 # another label, so neither list shows the other's. Everything else stays the game's: who gets in, seats, settings, map,
 # START and joining a match. Nothing here goes around any of it, and a lobby that wasn't opened here is never relabelled.
@@ -28,6 +26,7 @@ const NEEDS := {
 }
 
 var problem := ""
+var rests := Callable()              # why modded lobbies rest at the moment, "" if they don't. See hub.gd
 
 var _lb: Node                        # the game's lobby
 var _link: Node                      # its line to Steam
@@ -122,10 +121,26 @@ func let_go() -> void:
 	if is_instance_valid(_link):
 		_link.lobby_created.disconnect(_on_created)
 		_link.lobby_message.disconnect(_on_message)
+		if not _opening.is_empty() and _asked is Array and not _is_another_wanted():
+			_close_behind(_lb, _link, _asked, _wait)
 	_lb = null
 	_link = null
 	_ours = 0
 	problem = "off"
+
+
+# We go while Steam still opens a lobby for us. The game would take it for a normal one, open to everybody, and the
+# player wouldn't know of it. So this one answer is still heard, without us, and that lobby is left again. Only as long
+# as the game waits for it, too: after that, or if the player asked for another one, it may be theirs.
+static func _close_behind(lb: Node, link: Node, asked: Array, left: float) -> void:
+	var from: int = Time.get_ticks_msec() - int((NO_ANSWER - left) * 1000)
+	link.lobby_created.connect(func(result: int, id: int) -> void:
+		if result != 1 or Time.get_ticks_msec() - from > NO_ANSWER * 1000 or not is_instance_valid(lb) or lb.lobby != id:
+			return
+		var others = lb.get("_makes")
+		if link.lobby_data(id, "game") == "defilade" and others is Array and others.all(func(one): return is_same(one, asked)):
+			lb._put("game", LABEL)
+			lb.leave(), CONNECT_ONE_SHOT)
 
 
 # --- The game's parts, for the few files that need them ---------------------------------------------------
@@ -170,6 +185,8 @@ func missing(needs: Dictionary) -> Array:
 
 ## Why no lobby can be opened or joined now, or "".
 func why_not() -> String:
+	if _rests() != "":
+		return _rests()
 	if not find():
 		return problem if problem != "" else "Steam isn't there. Start Steam, then start Defilade again."
 	if not _opening.is_empty() or _late:
@@ -181,6 +198,10 @@ func why_not() -> String:
 	if _lb._making():
 		return "The game is opening a lobby. Try again in a moment."
 	return ""
+
+
+func _rests() -> String:
+	return rests.call() if rests.is_valid() else ""
 
 
 func busy() -> bool:
@@ -486,12 +507,16 @@ func knows_password() -> bool:
 
 
 func can_start() -> String:
-	return str(_lb.can_start()) if number() != 0 else "Not in a lobby."
+	if number() == 0:
+		return "Not in a lobby."
+	return _rests() if _rests() != "" else str(_lb.can_start())
 
 
 ## The game's own START. "" or why not.
 func start() -> String:
-	return str(_lb.start()) if number() != 0 else "Not in a lobby."
+	if number() == 0:
+		return "Not in a lobby."
+	return _rests() if _rests() != "" else str(_lb.start())
 
 
 func title() -> String:

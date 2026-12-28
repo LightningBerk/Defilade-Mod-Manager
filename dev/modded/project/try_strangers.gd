@@ -14,6 +14,7 @@ func run(main: Node) -> void:
 	await _unseen_names()
 	await _label_goes()
 	await _writer_goes()
+	await _reloaded_while_opening()
 
 
 func _is_normal(what: String) -> void:
@@ -129,3 +130,48 @@ func _writer_goes() -> void:
 	for seats in ["w1:1,".repeat(1600), ":::,,", "w1:99999999999999999999999", "x".repeat(8000)]:
 		read.call(WORLD.texts("x", [], with.merged({"seats": seats})))
 	t.ok("nonsense there does no harm", true)
+
+
+# Our mod goes while Steam still opens our lobby. Nobody would know that a normal public one stands there. Last, because
+# the page has to go for it.
+func _reloaded_while_opening() -> void:
+	var steam = t.me.steam
+	var lb = t.me.lobby
+	if lb.lobby != 0:
+		lb.leave()
+	await t.wait(0.3)
+	var ours := {"title": "Ours", "public": true, "password": "", "words": {}}
+	for case in ["ours alone", "a normal one asked for before", "a normal one asked for afterwards", "Steam says no"]:
+		var line = t.hub.line.get_script().new()
+		line.setup(t.hub.line._get_game)
+		t.add_child(line)
+		await t.until(line.find)
+		lb._makes = []
+		steam.faults = {"delay_ms": 300}
+		if case == "Steam says no":
+			steam.faults["create"] = 2
+		line.open(ours)
+		t.ok("%s: on its way" % case, line.busy())
+		if case.ends_with("before"):
+			lb.host(true)
+		line.let_go()
+		line.queue_free()
+		await t.wait(0.05)
+		if case.ends_with("afterwards"):
+			lb.host(true)
+		await t.wait(1.5)
+		if case.begins_with("a normal"):
+			t.ok("%s: it stays" % case, lb.lobby != 0 and t.me.link.lobby_data(lb.lobby, "game") == "defilade")
+		else:
+			t.ok("%s: no lobby is left open" % case, lb.lobby == 0, "lobby %d" % lb.lobby)
+		if lb.lobby != 0:
+			lb.leave()
+			await t.wait(0.3)
+		# Whatever we left behind is used up: the next normal lobby is the player's.
+		steam.faults = {}
+		lb._makes = []
+		lb.host(true)
+		await t.wait(0.8)
+		t.ok("%s: the next normal lobby stays" % case, lb.lobby != 0)
+		lb.leave()
+		await t.wait(0.3)

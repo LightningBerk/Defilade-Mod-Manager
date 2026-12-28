@@ -207,10 +207,10 @@ struct Settings {
     numbers: bool,
     /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
     kept: Vec<String>,
-    /// "Allow Multiplayer Mods", only in development builds.
+    /// "Allow Multiplayer Mods". Experimental.
     #[cfg(feature = "lobby-mods")]
     multiplayer_mods: bool,
-    /// Ids of mods that others in a lobby don't hear of, only in development builds.
+    /// Ids of mods that others in a lobby don't hear of. Can only be chosen in test versions.
     #[cfg(feature = "lobby-mods")]
     private_mods: Vec<String>,
 }
@@ -2256,6 +2256,8 @@ fn main() {
             if let Some(only) = only {
                 only.listen(app.handle().clone());
             }
+            #[cfg(feature = "lobby-mods")]
+            lobby::fresh::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -2289,6 +2291,8 @@ fn main() {
             lobby::multiplayer_mods,
             #[cfg(feature = "lobby-mods")]
             lobby::set_multiplayer_mods,
+            #[cfg(feature = "lobby-mods")]
+            lobby::can_keep_mods,
             #[cfg(feature = "lobby-mods")]
             lobby::private_mods,
             #[cfg(feature = "lobby-mods")]

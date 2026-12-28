@@ -1,6 +1,4 @@
 extends CanvasLayer
-# dmm-lobby-mods-not-for-release
-#
 # A line at the top of the battle while the host is using what everybody agreed to, so that nobody has to
 # guess where a tank came from. For players who joined; the host sees the mode itself. It takes no key and no click.
 

@@ -1,6 +1,6 @@
 # What a modded lobby says about its mods
 
-For people who work on this. **In development and in no release** (feature `lobby-mods`). Tried outside the game only, never with
+For people who work on this. **Experimental** (feature `lobby-mods`). Tried outside the game only, never with
 the real Steam (December 2026). The code is `crates/dmm-core/lobby/modded/told.gd`, its tests `dev/modded/project/try_told.gd`, `try_told_lobby.gd`,
 `try_changes.gd` (joining while mods change on both sides) and `try_evening.gd` (one lobby over many matches).
 

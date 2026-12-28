@@ -1,6 +1,4 @@
 extends RefCounted
-# dmm-lobby-mods-not-for-release
-#
 # Asks Steam for the modded lobbies, through the game's own line to it. The game lets searches wait for each other by the
 # name of who asks, so ours never takes the place of the game's own. Reading what a hundred strangers wrote
 # takes a while, so it goes on for a moment in each frame and tells when it is done.

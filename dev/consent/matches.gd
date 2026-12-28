@@ -53,6 +53,12 @@ class Asking extends Node:           # what asking.gd is for main.gd
 	func set_mods(list: Array) -> void: consent.set_mods(list)
 	func nobody_came(_catchup: Node) -> void: pass
 
+class Fresh:                         # what fresh.gd is for main.gd: a manager that is the newest one
+	var state := "ok"
+	func look() -> void: pass
+	func is_ok() -> bool: return true
+	func mark() -> String: return ""
+
 class Sign extends CanvasLayer:      # what part_sign.gd is for main.gd
 	func show_use(_id: String) -> void: pass
 
@@ -263,6 +269,8 @@ func _helper(pc: PC, game: Game, asks := true) -> Node:
 	var main = Main.new()
 	main.game = game
 	main.clock = self
+	main.fresh = Fresh.new()
+	main._agrees = true
 	main._api = game.api
 	main._se = game.loader
 	for m in pc.mods:

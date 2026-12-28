@@ -2,7 +2,7 @@ extends RefCounted
 # Tries the list of modded lobbies (lobby/modded/browser*.gd) with a Steam that answers when the try says so, which the
 # shared one doesn't. Whatever needs more than the list is tried elsewhere.
 
-const ALL := 62
+const ALL := 63
 
 var done := 0
 var _t: Node
@@ -402,8 +402,6 @@ func _page() -> void:
 	link.lobbies.erase(15)
 	await _again()
 	var now := _titles()
-	before.erase("Clan practice")
-	before.erase("Winter war")
 	_check("nothing moves away under the pointer, new ones come below", now == before + ["Brand new"])
 	_check("the choice and the focus stay", page._chosen == 11 and page._lines[11].has_focus())
 	link.lobbies.erase(11)
@@ -418,7 +416,8 @@ func _page() -> void:
 	await _wait(3)
 	_check("a search without a result says so", "filters" in page._empty.get_node("Head").text)
 	await _shot("5-nothing-fits")
-	await _click(_middle(page._all))
+	_check("and Show all is what stands out then", page.foot()[2].text == "Show all" and page.foot()[2].main and not page.foot()[1].main and not page._all.visible)
+	page.foot()[2].press.call()
 	_check("Show all brings everything back", page._shown.size() == link.lobbies.size() - 1 and page._field.text == "")
 	await _wait(2)
 	page._choose(18)
@@ -489,6 +488,8 @@ func _page() -> void:
 		link.lobbies[1000 + i] = _lobby("\u202e[b]x[/b]\n\n" + "W".repeat(300), "M".repeat(200), {"people": i % 5, "g": "Game %d" % (i % 30), "map": "\u0301".repeat(200), "places": "-4"},
 			range(60).map(func(k): return "mod_%d_%d" % [i, k]))
 	var start := Time.get_ticks_msec()
+	# Nobody points at the list any more, so no line of an earlier lobby is kept.
+	page._still = page.STILL
 	page._look_now()
 	var took := []
 	# Without the drawing, which takes long on a computer without a graphics card.
