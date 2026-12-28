@@ -25,13 +25,15 @@ var _all := []                       # [{"id", "name", "says", "words", "group",
 func setup(hub) -> void:
 	_hub = hub
 	_look = hub.look
+	# The next lobby begins as this one ends, not with what this one began with.
+	hub.line.entered.connect(func(): _chosen = "")
 	add_theme_constant_override("separation", 48)
 	# The list stands first, so that the window gives it the focus and Esc leads out of a field and then back.
 	var left: VBoxContainer = _look.column(10)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(left)
 	left.add_child(_look.label("Begin with", 17, _look.INK, 560))
-	left.add_child(_look.paragraph("You can change everything in the room, also the map and the password.", 2, 14, _look.FAINT))
+	left.add_child(_look.paragraph("You can change all of this in the room, also the map.", 2, 14, _look.FAINT))
 	var frame: ScrollContainer = _look.scroll()
 	left.add_child(frame)
 	_list = _look.column(6)
@@ -95,9 +97,10 @@ func refresh() -> void:
 # going to say, so that nothing stands here that isn't there, or the other way round.
 func _draw_mods() -> void:
 	var says: Dictionary = _hub.told.marks(_hub._mods, _hub.loader)
-	if str(says) == _mods_shown:
+	var keeps: bool = _hub.mine().values().any(func(m): return m.private)
+	if str([says, keeps]) == _mods_shown:
 		return
-	_mods_shown = str(says)
+	_mods_shown = str([says, keeps])
 	for child in _mods.get_children():
 		_mods.remove_child(child)
 		child.queue_free()
@@ -115,7 +118,8 @@ func _draw_mods() -> void:
 		_mods.add_child(_look.paragraph("Others don't need %s." % _names(free), 2, 14, _look.SOFT))
 	if found.more > 0:
 		_mods.add_child(_look.paragraph(_hub.told.gaps(found), 2, 14, _look.SOFT))
-	_mods.add_child(_look.paragraph("Mods that you marked as only for you are never named.", 2, 14, _look.FAINT))
+	if keeps:
+		_mods.add_child(_look.paragraph("Mods that you marked as only for you are never named.", 2, 14, _look.FAINT))
 
 
 func _names(mods: Array) -> String:
@@ -152,8 +156,9 @@ func _settings() -> Control:
 
 func _choose_who(public: bool) -> void:
 	_public = public
-	_who_note.text = "It stands in the list of Modded Multiplayer." if public \
-		else "Only your friends on Steam see it in their list. You can invite others, too."
+	# Everything else can be changed in the room. The game has nothing for this one.
+	_who_note.text = ("It stands in the list of Modded Multiplayer." if public \
+		else "It stands in no list. Friends can join you from Steam's friends list, and you can invite others.") + " This stays as long as the lobby is open."
 
 
 # What there is to begin with. The first is chosen: the last match, if there was one.

@@ -36,6 +36,7 @@ the game: it shows that our side is right, not how the game reacts. A script wit
 | `restless` | A lobby that says something else at every search, and a host who changes the mods in the moment in which the player joins |
 | `two` | Two copies in two programs, one of them killed in between |
 | `unmodded` | Friends without the manager, also as the lobby's owner |
+| `host_evening` | Three matches in one lobby, each set otherwise, a bot for somebody who leaves, sides swapped, kept as a set-up |
 | `newcomer` | Somebody who only presses the button that stands out |
 | `first_look` | What somebody new could press by mistake (double click, Enter once more), what tells them where they are, larger text in small windows |
 | `keys` | Every page without a mouse |

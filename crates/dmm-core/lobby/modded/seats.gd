@@ -146,7 +146,8 @@ func take(seat: String) -> void:
 		_line.take_seat(seat)
 		return
 	var lb = _lb()
-	if lb == null:
+	# The seat can have gone in the moment in which it was pressed.
+	if lb == null or not lb.seats_now().has(seat):
 		return
 	_wish = ""
 	# The owner's game follows a wish once. Whoever was moved away from the seat they had asked for has to
@@ -176,7 +177,7 @@ func tick(delta: float) -> void:
 	var seat := _wish
 	_wish = ""
 	var lb = _lb()
-	if lb != null:
+	if lb != null and lb.seats_now().has(seat):
 		lb.take_seat(seat)
 
 

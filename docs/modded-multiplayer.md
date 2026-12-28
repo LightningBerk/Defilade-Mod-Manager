@@ -59,6 +59,14 @@ The window makes everything on the pages larger (`_fit` in `window.gd`), by a bu
 
 The manager's window leads there by "Modded lobbies" at its foot (`src-tauri/src/lobby/way.js`), which also turns the menu on. `npm run preview` shows it with `/?state=agreed`.
 
+## Hosting
+
+- What most hosts change (game, mode, tickets, teams, map) stands open at the top of the room's Match tab. Everything else shows its value and opens with a press.
+- People before bots: when a change takes seats away, bots go first. Whoever loses a seat all the same is named to the host.
+- Swap sides moves everybody to the seat across, bots included. The game takes a bot out as soon as a person sits down there, so all bots leave first and come back after the people.
+- Ready counts for the side it was pressed on. Whoever is moved to the other side by somebody else has to press it again. Players without the manager stay ready, because only their own game can change that.
+- Who can find a lobby is settled when it opens. The game has no way to change it later.
+
 ## Trying it
 
 `dev/modded/run.sh <Godot>` plays all tries on a made-up game with a made-up Steam: each page, the whole way from the menu to a rematch, two copies, a friend without the manager, only the keyboard, broken lobbies. Behind it a part of a try's name runs only that, and `pictures <folder> [page]` draws every page in two sizes. Look at those after a change to a page. GitHub's checks don't run it, so run it before each pull request.

@@ -7,7 +7,12 @@ extends VBoxContainer
 #
 # Everything is changed at once for everybody in the lobby, as on the game's own page. Whoever isn't the host only reads.
 
-const PARTS := {"game": "", "sides": "", "rules": "Battle", "waves": "Waves", "more": "Rarely changed"}
+## What most hosts change stands open at the top, with the map. All else shows its value and opens with a press, below a
+## heading that names it.
+const PARTS := {"game": "", "rest": "more", "waves": "Waves", "more": "Rarely changed"}
+const IN_REST := {"west": "Armies", "east": "Armies", "general": "AI general", "bots": "Bots", "supply": "Bots", "fog": "Fog", "cap": "Army cap"}
+
+signal wants_map                     # to look at the map or choose one: the room has a tab for it
 
 var rules
 var setups
@@ -18,6 +23,7 @@ var _hub
 var _look
 var _head: Label
 var _groups := {}                    # part -> column
+var _rest: Label                     # heading of what is folded
 var _lines := {}                     # key -> what was built for this row
 var _order := []
 var _open := ""                      # the row that shows its choices, of those that hide them
@@ -47,6 +53,8 @@ func setup(hub) -> void:
 		var made: VBoxContainer = _look.column(10)
 		if PARTS[part] != "":           # their first row says it
 			made.add_child(_look.group(PARTS[part]))
+			if part == "rest":
+				_rest = made.get_child(0)
 		made.hide()
 		add_child(made)
 		_groups[part] = made
@@ -129,6 +137,7 @@ func refresh() -> void:
 		return
 	var why: String = rules.why_not()
 	var rows: Array = rules.rows()
+	_add_map(rows)
 	var host := ""
 	for one in _hub.line.people():
 		if one.owner:
@@ -142,20 +151,42 @@ func refresh() -> void:
 				_lines[key].box.queue_free()
 				_lines.erase(key)
 		_order = order
-	var at := {}
+	var at := {"game": -1}                # the only part without a heading above its rows
+	var named := []
 	for r in rows:
-		var part: String = "more" if r.more else r.part
+		var part: String = "more" if r.more else r.part if r.part in ["game", "waves"] else "rest"
 		at[part] = at.get(part, 0) + 1
 		_draw_row(r, part, at[part], why == "")
+		if part == "rest" and not named.has(IN_REST.get(r.key, r.label)):
+			named.append(IN_REST.get(r.key, r.label))
+	_rest.text = " · ".join(PackedStringArray(named))
 	for part in _groups:
 		_groups[part].visible = at.has(part)
 	_draw_saved(why == "", not rows.is_empty())
 
 
+# The map has a tab of its own. Here it only says which one, because that belongs to what people look at first.
+func _add_map(rows: Array) -> void:
+	var maps = _hub.panel("maps")
+	if rows.is_empty() or rows[0].locked or maps == null or not maps.has_method("words_of"):
+		return
+	var words: Dictionary = maps.words_of(_hub.line.data)
+	if words.map == "":
+		return
+	var row := {"key": "map", "part": "game", "label": "Map", "now": "", "shown": ", ".join(PackedStringArray([words.map, words.detail].filter(func(t): return t != ""))),
+		"choices": [], "number": [], "acts": [{"id": "choose", "text": "Choose a map"}], "note": "", "more": false, "locked": false}
+	if words.code != "":
+		row.acts.append({"id": "new", "text": "New map"})
+	var at := 0
+	while at < rows.size() and rows[at].part == "game":
+		at += 1
+	rows.insert(at, row)
+
+
 # A row is built anew only if other things can be chosen in it than before. So nobody loses the focus, or what they
 # were writing, because something changed elsewhere.
 func _draw_row(r: Dictionary, part: String, at: int, mine: bool) -> void:
-	var folded: bool = part in ["waves", "more"]
+	var folded := part != "game"
 	var shape := [mine, folded, folded and _open == r.key, r.label, r.choices.map(func(c): return [c.id, c.text, c.off]), r.number, r.acts, part]
 	var line: Dictionary = _lines.get(r.key, {})
 	if line.get("shape") != shape:
@@ -211,9 +242,9 @@ func _build_row(r: Dictionary, mine: bool, folded: bool) -> Dictionary:
 	out.shown = _look.label("", 15, _look.SOFT)
 	out.shown.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	right.add_child(out.shown)
-	var can: bool = mine and (r.choices.size() > 1 or not r.number.is_empty())
+	var can: bool = mine and (r.choices.size() > 1 or not r.number.is_empty() or (folded and not r.acts.is_empty()))
 	# What is chosen stands on its button. Only where there is none, or not the whole of it, it is said in words.
-	out.shown.visible = not can or r.key == "bots"
+	out.shown.visible = not can
 	if can and folded:
 		out.shown.hide()
 		out.fold = _look.chip("")
@@ -235,11 +266,12 @@ func _build_row(r: Dictionary, mine: bool, folded: bool) -> Dictionary:
 		if not r.number.is_empty():
 			out.number = _number(r)
 			out.chips.add_child(out.number)
+		if not r.number.is_empty() and r.number[2] != "":
 			var unit: Label = _look.label(r.number[2], 13, _look.FAINT)
 			unit.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			unit.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			out.chips.add_child(unit)
-	if mine and not r.acts.is_empty():
+	if mine and not r.acts.is_empty() and (not folded or _open == r.key):
 		var acts: HFlowContainer = _look.flow()
 		for a in r.acts:
 			var b: Button = _look.chip(a.text)
@@ -279,6 +311,15 @@ func _number(r: Dictionary) -> LineEdit:
 
 
 func _change(key: String, to: String) -> void:
+	if key == "map":
+		if to == "choose":
+			wants_map.emit()
+		else:
+			var no: String = _hub.panel("maps").next_round("new")
+			if no != "":
+				_hub.window.tell(no)
+			_hub.window.refresh()
+		return
 	var sat := _seated()
 	var why: String = rules.change(key, to)
 	if why == "":

@@ -13,7 +13,7 @@ func run(with) -> void:
 	var panel = t.hub.panel("settings")
 	t.ok("nothing is missing for the settings", panel.rules.problem == "", panel.rules.problem)
 	t.ok("without a last match it begins with one of the game's modes", "Conquest" in t.words())
-	t.ok("everybody finds a lobby unless the player says otherwise", "It stands in the list of Modded Multiplayer." in t.words())
+	t.ok("everybody finds a lobby unless the player says otherwise", "It stands in the list of Modded Multiplayer. " in t.words())
 	t.ok("a set-up can be chosen", t.press_row("Conquest 1000"))
 	t.ok("and who finds it", await t.press("Friends and invited"))
 	await t.press("Create")
@@ -48,6 +48,10 @@ func run(with) -> void:
 	t.ok("Legacy has no tickets", panel.rules.row("tickets").is_empty() and t.me.link.lobby_data(t.me.lobby.lobby, "stickets") == "")
 	var legacy: Button = t.button("✓  Legacy")
 	t.ok("the pressed button keeps the focus", legacy != null and legacy.has_focus())
+	t.ok("the rest is folded below a heading that names it", "Armies · Bots · Fog" in t.words(), t.words())
+	panel._open = "bots"
+	panel.refresh()
+	await t.wait(0.1)
 	await t.press("Play against bots")
 	await t.wait(0.1)
 	t.ok("bots sit on the other side", panel.bot_at("e1") != "" and panel.bot_at("w2") == "", str(panel.rules.bots()))
@@ -137,6 +141,10 @@ func _others(panel) -> void:
 	await t.press("Swap sides")
 	await t.wait(0.3)
 	t.ok("and back", t.me.lobby.seat_of(t.me.number) == seats[0] and panel.rules.bots().keys() == bots)
+	t.button("Choose a map").grab_focus()
+	await t.wait(0.1)
+	t.ok("the map is named beside the rest", await t.press("Choose a map") and t.hub.window.page_of("room")._tab == "maps")
+	await t.press("Match")
 	bo.lobby.set_ready(true)
 	await t.wait(0.2)
 	t.ok("the match starts", t.me.lobby.start() == "", t.me.lobby.can_start())
@@ -168,6 +176,7 @@ func _others(panel) -> void:
 	await t.press("Match")
 	await t.wait(0.1)
 	t.ok("a guest reads", "Marta chooses the match" in t.words() and t.button("Legacy") == null, t.words().left(700))
+	await _moved()
 	t.ok("and is offered to keep the match, not a list that is of no use here", "Keep this match" in t.words() and t.button("Use") == null and t.button("Paste a friend's set-up") == null)
 	t.button("Save this match").grab_focus()
 	await t.wait(0.1)
@@ -182,3 +191,21 @@ func _field(hint: String) -> LineEdit:
 		if one is LineEdit and one.placeholder_text == hint:
 			return one
 	return null
+
+
+# Whoever has the manager and was ready for one side isn't ready for the other. The host's own game says so to them.
+func _moved() -> void:
+	var host = t.robots.back()
+	t.hub.line.set_ready(true)
+	await t.wait(0.3)
+	var mine: String = t.me.lobby.seat_of(t.me.number)
+	var here: String = ("w" if mine[0] == "w" else "e") + ("1" if mine[1] == "2" else "2")
+	var there: String = ("e" if mine[0] == "w" else "w") + mine[1]
+	for seat in [here, there]:
+		var lb = host.lobby
+		lb.seats[lb.seat_of(t.me.number)] = lb.seats[seat]
+		lb.seats[seat] = t.me.number
+		lb._put("seats", lb._seats_text())
+		lb.changed.emit()
+		await t.wait(0.4)
+		t.ok("moved to %s from %s: %s" % [seat, mine, "still ready" if seat == here else "not ready any more"], t.me.lobby.seat_of(t.me.number) == seat and t.me.lobby.is_ready(t.me.number) == (seat == here), str(t.me.lobby.seats))
