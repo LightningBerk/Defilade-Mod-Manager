@@ -6,6 +6,7 @@ Only versions that players could download are listed, newest first. The manager 
 
 - Scenarios for The Scenario Box install like any mod, and are marked as an addon for it. Open one to see how many scenarios it adds. The manager says when The Scenario Box is missing or older than the version they were made with.
 - For people who make mods: a new tab, **Game data**, reads the numbers behind Defilade from your own game, such as units, guns, explosions, artillery and prices. Search them, look at curves, see what an update changed, and save it all as a web page or as tables. AI programs can ask for the same numbers. It's off until you turn it on in the tab.
+- Join our Discord with the button beside **Play**.
 
 ## 0.6.1 (2026-12-27)
 
