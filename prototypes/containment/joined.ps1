@@ -20,6 +20,15 @@ Check ((Joined --prepare) -eq 0) 'prepares'
 Check ((Joined --prepare) -eq 90) 'refuses to prepare twice'
 Check ((Joined) -eq 90) "refuses to use the player's own saves ($theirs)"
 foreach ($mode in 'none', 'guard', 'fence', 'both') {
+  if ($mode -eq 'fence') {
+    # The one for the guard has no fence in it. From here on the one that has.
+    Use-Folders 'fence'
+    Check ((Joined) -eq 90) 'the ordinary one refuses to play with the fence'
+    Check ((Joined --undo) -eq 0) 'undoes'
+    Check ((Get-FileHash $sentry).Hash -eq $first) 'the library is the one from before'
+    copy 'pack\joined with fence\*' $game -Recurse -Force
+    Check ((Joined --prepare) -eq 0) 'the one with the fence prepares'
+  }
   "`n===== $mode"
   Use-Folders $mode
   $code = Joined

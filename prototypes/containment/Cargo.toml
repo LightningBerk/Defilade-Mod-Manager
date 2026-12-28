@@ -3,13 +3,46 @@
 
 [package]
 name = "containment"
-version = "0.0.0"
+version = "0.1.0"
+description = "Defilade Mod Management, test of its protection for modded games"
+license = "GPL-3.0-only"
+authors = ["NotInTheBand"]
+repository = "https://github.com/NotInTheBand/Defilade-Mod-Manager"
+build = "build.rs"
 edition = "2021"
 publish = false
 
 [lib]
 name = "containment"
 crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["fence"]
+# Starting the game with fewer rights, and what Steam's overlay needs then. Without it, joined.exe
+# starts the game like any other program does and holds none of that.
+fence = []
+# Only to find out why the game crashes while it closes: watching it, and damaging its memory.
+crash-hunt = []
+
+[[bin]]
+name = "check"
+required-features = ["fence"]
+
+[[bin]]
+name = "fence"
+required-features = ["fence"]
+
+[[bin]]
+name = "probe"
+required-features = ["fence"]
+
+[[bin]]
+name = "trial"
+required-features = ["fence"]
+
+[build-dependencies]
+# What the manager itself writes its name and version into its program file with.
+tauri-winres = "0.3"
 
 [dependencies]
 dmm-core = { path = "../../crates/dmm-core", default-features = false, features = ["doors"] }

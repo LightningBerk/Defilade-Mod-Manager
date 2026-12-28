@@ -49,6 +49,7 @@ jobs:
         with: { workspaces: prototypes/containment, cache-on-failure: true, shared-key: trial }
       - run: cargo test --release
       - run: cargo build --release
+      - run: cargo build --release --no-default-features --target-dir target/plain --bin joined --lib
       - name: Put the trial together
         shell: bash
         run: |
@@ -60,14 +61,26 @@ jobs:
           cp stand-ins/ways.txt "pack/Fence trial/parts/"
           bash guard.sh "pack/Fence trial/parts/guard.dll"
           mkdir -p pack/joined
-          cp target/release/joined.exe pack/joined/
-          cp -r "pack/Fence trial/parts" pack/joined/joined-parts
+          # For the guard alone: starts the game like any other program does.
+          cp target/plain/release/joined.exe pack/joined/
+          mkdir pack/joined/joined-parts
+          cp target/plain/release/containment.dll pack/joined/joined-parts/shim.dll
+          cp "pack/Fence trial/parts/guard.dll" "pack/Fence trial/parts/ways.txt" pack/joined/joined-parts/
+          mkdir -p "pack/joined with fence"
+          cp target/release/joined.exe "pack/joined with fence/"
+          cp -r "pack/Fence trial/parts" "pack/joined with fence/joined-parts"
           (cd pack && find . -type f -exec sha256sum {} +) # to compare a downloaded copy with
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.script == 'trial'
         with:
           name: joined-trial
           path: prototypes/containment/pack
+      - name: Say what is in it
+        run: |
+          foreach ($f in Get-ChildItem pack -Recurse -Include *.exe, *.dll) {
+            $v = $f.VersionInfo; "$($f.Name): $($v.CompanyName), $($v.ProductName), $($v.FileDescription), $($v.FileVersion)"
+            if ($v.CompanyName -ne 'NotInTheBand') { exit 1 }
+          }
       - name: Make a stand-in game
         run: |
           mkdir D:\tools, D:\reports, D:\lib\Defilade\mods\DefiladeSE, D:\godot, 'D:\Fence trial' -Force | Out-Null

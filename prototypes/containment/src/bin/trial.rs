@@ -288,7 +288,10 @@ mod trial {
             let (process, id) = launched?;
             let watcher = watch.then(|| {
                 let folder = self.home.join("Crash reports");
-                std::thread::spawn(move || containment::debugger::follow(id, &folder))
+                #[cfg(feature = "crash-hunt")]
+                return std::thread::spawn(move || containment::debugger::follow(id, &folder));
+                #[cfg(not(feature = "crash-hunt"))]
+                std::thread::spawn(move || format!("this build can't watch the game (process {id}, {})", folder.display()))
             });
             println!("The game is starting. Keep this window open until you have closed the game.");
             let code = loop {

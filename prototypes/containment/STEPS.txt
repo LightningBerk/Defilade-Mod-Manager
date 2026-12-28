@@ -21,7 +21,6 @@ For the multiplayer test with a friend, do C and then D.
 
 EXTRA WORDS
    "a slow" or "b slow"     The start takes 40 seconds longer, on purpose.
-   "a watch" or "b watch"   This program notes what was running if the game crashes.
 
 IN EACH ROUND
 1. Wait for the main menu. Is there picture and sound?

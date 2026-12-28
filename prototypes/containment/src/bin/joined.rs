@@ -7,6 +7,9 @@
 //!   joined.exe --undo        takes it out again
 //!   joined.exe [settings]    plays. JOINED=guard (default), fence, both or none
 //!
+//! Built without the feature `fence` it only knows `guard` and `none`, starts the game like any
+//! other program does and has no part that changes rights.
+//!
 //! It belongs into the copy's `game` folder, with `joined-parts` beside it. Everything only
 //! reports. Reports appear in `joined-reports` beside the `game` folder.
 #[cfg(windows)]
@@ -25,13 +28,17 @@ fn main() {}
 
 #[cfg(windows)]
 mod joined {
-    use containment::outside::{check, is_linked, only_errors, steam_folder, without_names, Outside, Round};
+    #[cfg(feature = "fence")]
+    use containment::outside::{check, is_linked};
+    use containment::outside::{only_errors, steam_folder, without_names, Outside, Round};
+    #[cfg(feature = "fence")]
     use containment::{grant, launch_with, wait, Access, Mode};
     use std::env;
     use std::fs;
     use std::io::{Error, Result};
     use std::path::{Path, PathBuf};
-    use std::time::{Instant, SystemTime, UNIX_EPOCH};
+    use std::process::Command;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     const SENTRY: &str = "libsentry.windows.release.x86_64.dll";
     const KEPT: &str = "libsentry_orig.dll";
@@ -114,6 +121,9 @@ mod joined {
             "both" => (true, true),
             _ => return fail(format!("JOINED can't be {mode}")),
         };
+        if fence && cfg!(not(feature = "fence")) {
+            return fail("this build has no fence. Use the one in \"joined with fence\"");
+        }
         // Its own saves, never the player's.
         let folder = |name: &str| env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
         let (Some(data), Some(local)) = (folder("APPDATA"), folder("LOCALAPPDATA")) else {
@@ -127,7 +137,9 @@ mod joined {
         }
         let id = format!("{}-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs(), std::process::id());
         let temp = local.join(format!("joined-temp-{id}"));
+        #[cfg(feature = "fence")]
         let home = local.join("joined-home");
+        #[cfg(feature = "fence")]
         for f in ["AppData/LocalLow", "AppData/Local", "AppData/Roaming"] {
             fs::create_dir_all(home.join(f))?;
         }
@@ -135,6 +147,7 @@ mod joined {
         let reports = copy.join("joined-reports");
         fs::create_dir_all(&reports)?;
         let Some(steam) = steam_folder() else { return fail("I couldn't find Steam") };
+        #[cfg(feature = "fence")]
         if fence {
             for f in [&game.join("mods"), &data, &local] {
                 no_links(f)?;
@@ -149,8 +162,11 @@ mod joined {
         env::set_var("TEMP", &temp);
         env::set_var("TMP", &temp);
         let round = Round { game: &game, temp: &temp, parts: &parts, steam: &steam, fence, guard };
+        #[cfg(feature = "fence")]
         let profile = env::var("USERPROFILE").unwrap_or_default();
+        #[allow(unused_mut)]
         let mut said = String::new();
+        #[cfg(feature = "fence")]
         if fence {
             let (good, how) = check(&round, &[format!("{profile}\\Documents")])?;
             said = format!("\n---- fence check\n{how}\n");
@@ -159,24 +175,15 @@ mod joined {
             }
         }
         let mut outside = Outside::new(&round)?;
+        #[cfg(feature = "fence")]
         if fence {
             env::set_var("USERPROFILE", &home);
         }
-        let mut command = format!("\"{}\"", game.join("Defilade.exe").display());
-        for a in &args {
-            if a.contains('"') {
-                return fail("settings with quotes don't work here");
-            }
-            command += &format!(" \"{}\"", a.trim_end_matches('\\'));
-        }
         let begun = Instant::now();
-        let (process, _) = launch_with(if fence { Mode::Tight } else { Mode::Medium }, &command, Some(&game.to_string_lossy()), true)?;
-        let code = loop {
-            outside.look();
-            if let Some(code) = wait(process, 300) {
-                break code as i32;
-            }
-        };
+        #[cfg(feature = "fence")]
+        let code = if fence { fenced(&game, &args, &mut outside)? } else { ordinary(&game, &args, &mut outside)? };
+        #[cfg(not(feature = "fence"))]
+        let code = ordinary(&game, &args, &mut outside)?;
         let seconds = begun.elapsed().as_secs();
         let (report, own) = outside.end();
         let log = fs::read(data.join("Godot/app_userdata/Defilade/logs/godot.log")).unwrap_or_default();
@@ -189,6 +196,37 @@ mod joined {
         Ok(code)
     }
 
+    /// Starts the game the way any program starts another one.
+    fn ordinary(game: &Path, args: &[String], outside: &mut Outside) -> Result<i32> {
+        let mut started = Command::new(game.join("Defilade.exe")).args(args).current_dir(game).spawn()?;
+        loop {
+            outside.look();
+            if let Some(code) = started.try_wait()? {
+                return Ok(code.code().unwrap_or(-1));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    }
+
+    #[cfg(feature = "fence")]
+    fn fenced(game: &Path, args: &[String], outside: &mut Outside) -> Result<i32> {
+        let mut command = format!("\"{}\"", game.join("Defilade.exe").display());
+        for a in args {
+            if a.contains('"') {
+                return fail("settings with quotes don't work here");
+            }
+            command += &format!(" \"{}\"", a.trim_end_matches('\\'));
+        }
+        let (process, _) = launch_with(Mode::Tight, &command, Some(&game.to_string_lossy()), true)?;
+        loop {
+            outside.look();
+            if let Some(code) = wait(process, 300) {
+                return Ok(code as i32);
+            }
+        }
+    }
+
+    #[cfg(feature = "fence")]
     /// Permissions reach everything in a folder, also a file that has a second name in the real
     /// game, or what a link leads to.
     fn no_links(folder: &Path) -> Result<()> {

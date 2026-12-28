@@ -3,7 +3,9 @@
 //!
 //! The doors only report here. Nothing a mod does is held up or refused.
 
-use crate::{ask, overlay, watch, GAME_SID};
+use crate::ask;
+#[cfg(feature = "fence")]
+use crate::{overlay, watch, GAME_SID};
 use dmm_core::doors::{who, Desk, Pipe};
 use dmm_core::game::Game;
 use std::collections::BTreeMap;
@@ -11,10 +13,14 @@ use std::env;
 use std::fs;
 use std::io::Result;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "fence")]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+#[cfg(feature = "fence")]
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+#[cfg(feature = "fence")]
+use std::time::Duration;
+use std::time::Instant;
 
 /// Settings that change what the guard and the fence do. One left over from another round would
 /// make a report say the wrong thing.
@@ -29,8 +35,11 @@ pub struct Outside {
     temp: PathBuf,
     pipe: Option<Arc<Pipe>>,
     asked: ask::Listener,
+    #[cfg(feature = "fence")]
     stop: Arc<AtomicBool>,
+    #[cfg(feature = "fence")]
     overlay: Option<JoinHandle<String>>,
+    #[cfg(feature = "fence")]
     objects: Vec<String>,
     looked: Instant,
     said: Vec<String>,
@@ -49,6 +58,7 @@ pub struct Round<'a> {
     pub guard: bool,
 }
 
+#[cfg(feature = "fence")]
 fn text(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
@@ -101,7 +111,9 @@ impl Outside {
         }
         // Steam's overlay is closed to the fenced game, so this opens the overlay's own objects
         // to it, from before the game starts until it ends.
+        #[cfg(feature = "fence")]
         let stop = Arc::new(AtomicBool::new(false));
+        #[cfg(feature = "fence")]
         let overlay = round.fence.then(|| {
             env::set_var("DMM_TRIAL_FIX", "1");
             let (stop, exe) = (stop.clone(), round.game.join("Defilade.exe"));
@@ -117,8 +129,14 @@ impl Outside {
             })
         });
         Ok(Self {
-            game, temp: round.temp.into(), pipe, asked, stop, overlay,
-            objects: vec![], looked: Instant::now(), said: vec![], signs: String::new(),
+            game, temp: round.temp.into(), pipe, asked,
+            #[cfg(feature = "fence")]
+            stop,
+            #[cfg(feature = "fence")]
+            overlay,
+            #[cfg(feature = "fence")]
+            objects: vec![],
+            looked: Instant::now(), said: vec![], signs: String::new(),
         })
     }
 
@@ -127,6 +145,7 @@ impl Outside {
         if self.looked.elapsed().as_secs() >= 2 {
             self.looked = Instant::now();
             self.read_signs();
+            #[cfg(feature = "fence")]
             for o in watch::steam_objects() {
                 if !self.objects.contains(&o) {
                     self.objects.push(o);
@@ -149,7 +168,9 @@ impl Outside {
 
     /// What was seen, once for sending around and once for the player alone.
     pub fn end(mut self) -> (String, String) {
+        #[cfg(feature = "fence")]
         self.stop.store(true, Ordering::Relaxed);
+        #[cfg(feature = "fence")]
         let overlay = self.overlay.take().and_then(|t| t.join().ok()).unwrap_or_default();
         let (mut kinds, mut own) = (BTreeMap::<String, usize>::new(), String::new());
         if let Some(pipe) = &self.pipe {
@@ -180,7 +201,9 @@ impl Outside {
             ("what a player would have been told, by kind", kinds.iter().map(|(k, n)| format!("{n} x {k}\n")).collect()),
             ("sign-in windows", self.signs.lines().take(200).map(|l| format!("{l}\n")).collect()),
             ("mods folder", self.said.join("\n")),
+            #[cfg(feature = "fence")]
             ("overlay objects opened to the game", overlay),
+            #[cfg(feature = "fence")]
             ("Steam objects", self.objects.join("\n")),
         ] {
             report += &format!("\n---- {title}\n{}\n", last_part(&body));
@@ -268,6 +291,7 @@ pub fn is_linked(file: &Path) -> bool {
     }
 }
 
+#[cfg(feature = "fence")]
 /// True if the fence holds and the game would work inside it. Uses `check.exe` in `parts`.
 pub fn check(round: &Round, closed: &[String]) -> Result<(bool, String)> {
     let report = round.temp.join("check.txt");
@@ -294,10 +318,15 @@ pub fn steam_folder() -> Option<PathBuf> {
     if let Some(steam) = env::var_os("DMM_TRIAL_STEAM") {
         return Some(steam.into());
     }
-    let key = "HKCU\\Software\\Valve\\Steam";
-    let out = std::process::Command::new("reg").args(["query", key, "/v", "SteamPath"]).output().ok()?;
-    let out = String::from_utf8_lossy(&out.stdout).into_owned();
-    Some(PathBuf::from(out.split("REG_SZ").nth(1)?.trim().replace('/', "\\")))
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let (key, name) = (crate::wide("Software\\Valve\\Steam"), crate::wide("SteamPath"));
+    let mut found = [0u16; 1024];
+    let mut size = size_of_val(&found) as u32;
+    let said = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), found.as_mut_ptr().cast(), &mut size)
+    };
+    let len = found.iter().position(|&c| c == 0)?;
+    (said == 0 && len > 0).then(|| PathBuf::from(String::from_utf16_lossy(&found[..len]).replace('/', "\\")))
 }
 
 #[cfg(test)]
