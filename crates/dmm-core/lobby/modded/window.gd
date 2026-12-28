@@ -55,18 +55,18 @@ func _build() -> void:
 	all.add_theme_constant_override("separation", 14)
 	_root.add_child(all)
 	var both: VBoxContainer = _look.column(0)
-	both.add_child(_look.heading("Modded multiplayer  ·  experimental", _look.ACCENT))
+	# On the left, because in a lobby the sign about its mods lies at the top right (consent_page.gd).
+	var top: HBoxContainer = _look.row(16)
+	top.add_child(_look.heading("Modded multiplayer  ·  experimental", _look.ACCENT))
+	_size_button = _look.chip("")
+	_size_button.pressed.connect(_next_size)
+	top.add_child(_size_button)
+	both.add_child(top)
 	_title = _look.label("", 34, _look.INK, 740, 1)
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	both.add_child(_title)
 	both.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var head: HBoxContainer = _look.row(16)
-	head.add_child(both)
-	_size_button = _look.chip("")
-	_size_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_size_button.pressed.connect(_next_size)
-	head.add_child(_size_button)
-	all.add_child(head)
+	all.add_child(both)
 	all.add_child(_look.rule())
 	_slot = MarginContainer.new()
 	_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -83,8 +83,6 @@ func _build() -> void:
 	_news = _look.paragraph("", 2, 14, _look.WARN, 520)
 	_news.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_news.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var saved = _saved()
-	_size = clampi(saved.text_size(), 0, SIZES.size() - 1) if saved != null else 0
 	get_viewport().size_changed.connect(_fit)
 	_fit()
 
@@ -93,12 +91,21 @@ func _build() -> void:
 # larger still for those who want it. What a page has less room for scrolls.
 func _fit() -> void:
 	var room := get_viewport().get_visible_rect().size
+	scale = Vector2.ONE * larger()
+	_root.size = room / scale
+	_size_button.text = SIZES[_size][0].to_upper()
+
+
+## How much larger than usual ours are drawn. Also before this window was ever open, for rest_page.gd.
+func larger() -> float:
+	var saved = _saved()
+	if saved != null:
+		_size = clampi(saved.text_size(), 0, SIZES.size() - 1)
+	var room := get_viewport().get_visible_rect().size
 	var drawn := get_tree().root.get_final_transform().get_scale().y
 	var most := maxf(minf(room.x / LEAST.x, room.y / LEAST.y), 1.0)
 	var by: float = SIZES[_size][1] * clampf(1.0 / maxf(drawn, 0.1), 1.0, IN_SMALL)
-	scale = Vector2.ONE * minf(by, most)
-	_root.size = room / scale
-	_size_button.text = SIZES[_size][0].to_upper()
+	return minf(by, most)
 
 
 func _next_size() -> void:

@@ -1,6 +1,6 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, unreadable (two mods the manager can't read, one of which may load), noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
-// badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
+// badupdate, justupdated, wentback (after an update of the manager), githubonly, bynexus (the download from Nexus Mods), apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
@@ -309,6 +309,7 @@ const commands = {
     if (state === "offline") return { newer: [], failed: ["nexus", "github"] };
     if (state === "many") return { newer: [], failed: [] };
     const nexus = { site: "nexus", version: "0.6.0" };
+    if (state === "bynexus") return { newer: [nexus], failed: [], by_hand: "windows" };
     if (state === "apart") return { newer: [{ site: "github", version: "0.10.0", can_install: true }, nexus], failed: [] };
     if (state === "githubonly") return { newer: [{ site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: ["nexus"] };
     return { newer: [nexus, { site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: [] };

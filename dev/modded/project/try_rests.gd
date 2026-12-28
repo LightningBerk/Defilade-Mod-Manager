@@ -28,6 +28,7 @@ func run(main: Node) -> void:
 	t.companion.fresh = fresh
 	t.companion.page = t.api.load_script("rest_page.gd").new()
 	t.companion.page.setup(t.hub.look, fresh)
+	t.companion.page.text_size = t.hub.window.larger
 	t.add_child(t.companion.page)
 	await t.until(func(): return t.button("Modded multiplayer") != null)
 	await t.wait(0.3)
@@ -39,6 +40,13 @@ func run(main: Node) -> void:
 		var words: String = t.words()
 		t.ok("%s: the page says so, and no list opens" % one[0], one[2] in words and one[3] in words and "multiplayer works as always" in words and t.hub.window.page == "")
 		await t.shot("rests-%s-%d" % [one[0], t.get_window().size.x])
+		var usual: float = t.companion.page.scale.x
+		t.hub.window._saved().set_text_size(2)
+		await t.wait(0.2)
+		var pane: Rect2 = t.companion.page._pane.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, t.companion.page._pane.size)
+		t.ok("%s: with the largest text it is larger, and all of it is there" % one[0], t.companion.page.scale.x > usual and t.get_viewport().get_visible_rect().encloses(pane), str(pane))
+		await t.shot("rests-%s-largest-%d" % [one[0], t.get_window().size.x])
+		t.hub.window._saved().set_text_size(0)
 		await t.key(KEY_ESCAPE)
 		await t.wait(0.1)
 		t.ok("%s: Esc closes it, and the menu is as before" % one[0], not t.companion.page.visible and t.button("Modded multiplayer") != null)

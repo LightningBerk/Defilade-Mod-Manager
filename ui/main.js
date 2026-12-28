@@ -1909,7 +1909,9 @@ function drawIssues() {
     add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Download the .zip of its Mac version, then add it here." : "Download its .zip, then add it here."}`,
       button("update", "link", getExtender, "Get update"));
   }
-  if (canUpdate())
+  if (byHand())
+    add(false, `Version ${manager.newer[0].version} of this manager is out.`, button("manager steps", "link", updateByHand, "How to update"));
+  else if (canUpdate())
     add(false, `Version ${manager.newer[0].version} of this manager is out. Press Update below to get it.`,
       button("manager-news", "link", () => openPage("github"), "What's new"));
   else if (manager.newer?.length)
@@ -1936,8 +1938,24 @@ async function checkManager() {
 // Not if Nexus Mods has a newer one than GitHub, because only GitHub's can be installed here.
 const canUpdate = () => Boolean(manager.newer?.some((n) => n.can_install && n.version === manager.newer[0].version));
 
+// The download from Nexus Mods installs nothing itself, because of the rules there.
+const byHand = () => Boolean(manager.by_hand && manager.newer?.length);
+
+function updateByHand() {
+  closeMenus();
+  const steps = {
+    windows: ["Press Manual download for the Windows file.", "Close Defilade and this manager.", "Unpack the .zip, and put the new program where the old one is now."],
+    macos: ["Press Manual download for the Mac file.", "Close Defilade and this manager.", "Open the .dmg from the .zip, drag the app to Applications and choose Replace."],
+  };
+  const linux = ["Press Manual download for the Linux file.", "Close Defilade and this manager.", "Unpack the .zip, put the new .AppImage where the old one is now, and allow it to run as a program."];
+  $("by-hand-title").textContent = `Update to version ${manager.newer[0].version}`;
+  $("by-hand-steps").replaceChildren(...["Open the Nexus Mods page with the button below.", ...(steps[manager.by_hand] ?? linux)].map((step) => el("li", "", step)));
+  $("by-hand").showModal();
+}
+
 // Ends with this window closing and the new version opening, unless something goes wrong.
 const updateManager = () => {
+  if (byHand()) return updateByHand();
   closeMenus();
   return run(async () => {
     say("Downloading the update…");
@@ -2368,8 +2386,8 @@ function soloText({ choice, unsaid }) {
 function drawOptions() {
   const { game, extender, extender_version: version } = view;
   $("manager-text").textContent = `Version ${versionText()}. ${managerState()}`;
-  $("manager-update").hidden = !canUpdate();
-  $("manager-update").textContent = canUpdate() ? `Update to ${manager.newer[0].version}` : "";
+  $("manager-update").hidden = !canUpdate() && !byHand();
+  $("manager-update").textContent = canUpdate() || byHand() ? `Update to ${manager.newer[0].version}` : "";
   $("check-updates").checked = view.check_updates;
   $("splash").checked = view.splash;
   $("path").textContent = game?.dir ?? "Defilade wasn't found.";
@@ -2563,6 +2581,9 @@ $("check-all").onclick = () => {
   if (canCheckExtender()) checkExtender();
 };
 $("manager-update").onclick = updateManager;
+$("by-hand-close").onclick = () => $("by-hand").close();
+$("by-hand-nexus").onclick = () => openPage("nexus");
+$("by-hand-github").onclick = () => openPage("github");
 $("check-updates").onchange = (e) => run(() => invoke("set_check_updates", { on: e.target.checked }));
 $("splash").onchange = (e) => run(() => invoke("set_splash", { on: e.target.checked }));
 $("open").onclick = () => run(() => invoke("open_mods"));

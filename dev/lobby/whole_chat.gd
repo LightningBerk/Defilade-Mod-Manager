@@ -249,7 +249,7 @@ func _asker_goes() -> void:
 	steam.owner = 2
 	_write(12, "y")
 	_wait(15)
-	if told.any(func(t: String) -> bool: return "This is a modded lobby" in t):
+	if told.any(func(t: String) -> bool: return "Modded lobby (experimental)" in t):
 		_wrong("everybody is asked again because somebody else writes now")
 	_wait(20)
 	if not told.any(func(t: String) -> bool: return "Ann: would you like to consent to the mods" in t):

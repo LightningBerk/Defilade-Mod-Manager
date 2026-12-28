@@ -11,9 +11,11 @@ const WIDE := 640.0
 
 var fresh                            # fresh.gd
 var is_covered := func() -> bool: return false
+var text_size := func() -> float: return 1.0   # how much larger than usual the player wants our pages
 
 var _look
 var _pane: PanelContainer
+var _root: Control
 var _box: VBoxContainer
 var _shows := ""
 var _before: Control                 # had the focus
@@ -65,6 +67,7 @@ func _process(_seconds: float) -> void:
 		then.call()
 		return
 	_fill()
+	_fit()                           # a text knows how many lines it takes only once it has its width
 
 
 func _fill() -> void:
@@ -73,14 +76,17 @@ func _fill() -> void:
 	if now == _shows:
 		return
 	_shows = now
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
-	add_child(_look.shade(0.7))      # takes the mouse, so nothing below is pressed
+	if _root != null:
+		remove_child(_root)
+		_root.queue_free()
+	_root = Control.new()
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
+	_root.add_child(_look.shade(0.7))      # takes the mouse, so nothing below is pressed
 	var middle := CenterContainer.new()
 	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(middle)
+	_root.add_child(middle)
 	_pane = _look.pane(32.0, _look.GOOD if fresh.is_ok() else _look.WARN, Color(0.026, 0.034, 0.042, 0.98))
 	middle.add_child(_pane)
 	_box = _look.column(14)
@@ -118,6 +124,16 @@ func _fill() -> void:
 			_fill())
 		foot.add_child(again)
 	first.grab_focus()
+	_fit()
+
+
+# As large as the player has our other pages, as long as all of it can be seen.
+func _fit() -> void:
+	var room := get_viewport().get_visible_rect().size
+	var least := _pane.get_combined_minimum_size() + Vector2(24, 24)
+	var by: float = maxf(minf(text_size.call(), minf(room.x / least.x, room.y / least.y)), 0.5)
+	scale = Vector2.ONE * by
+	_root.size = room / by
 
 
 func _input(event: InputEvent) -> void:
