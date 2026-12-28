@@ -872,7 +872,8 @@ func _bots_in(lb, key: String, there: Array) -> int:
 		return 0
 	var taken := {}
 	for part in lb.rts_data("seats").split(",", false).slice(0, 40):
-		if int(part.get_slice(":", 1)) != 0:
+		# Not read as a number: a huge one from a stranger's lobby would write into the log each time.
+		if part.get_slice(":", 1).lstrip("0") != "":
 			taken[part.get_slice(":", 0)] = true
 	var found := {}
 	for part in lb.rts_data(key).split(",", false).slice(0, 40):
