@@ -48,8 +48,12 @@ func setup(hub) -> void:
 	left.add_child(friend)
 	var right: VBoxContainer = _look.column(22)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.size_flags_stretch_ratio = 0.8
-	add_child(right)
+	# With larger text or many mods this is more than the window holds
+	var beside: ScrollContainer = _look.scroll()
+	beside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	beside.size_flags_stretch_ratio = 0.8
+	add_child(beside)
+	beside.add_child(right)
 	_title = _look.field("For example: Friday night, no rush", MOST_TITLE)
 	_title.text_submitted.connect(func(_t): _create())
 	right.add_child(_block("Name of the lobby", _title, "Everybody sees it in the list. Without one, your own name stands there."))
@@ -113,13 +117,30 @@ func _draw_mods() -> void:
 		_mods.add_child(_look.paragraph("None, so anybody can play along with the game alone.", 2, 14, _look.SOFT))
 	if not needed.is_empty():
 		_mods.add_child(_look.paragraph("Others need %s too." % _names(needed), 2, 14, _look.SOFT))
-		_mods.add_child(_look.paragraph("Whoever doesn't have them can join all the same, but then these mods stay off for everybody.", 3, 14, _look.FAINT))
+		_mods.add_child(_look.paragraph(_without_them(needed), 5, 14, _look.FAINT))
 	if not free.is_empty():
 		_mods.add_child(_look.paragraph("Others don't need %s." % _names(free), 2, 14, _look.SOFT))
 	if found.more > 0:
 		_mods.add_child(_look.paragraph(_hub.told.gaps(found), 2, 14, _look.SOFT))
 	if keeps:
 		_mods.add_child(_look.paragraph("Mods that you marked as only for you are never named.", 2, 14, _look.FAINT))
+
+
+# What happens when somebody joins without them. Not every mod waits for the others: the same three cases as on the page
+# before joining.
+func _without_them(needed: Array) -> String:
+	var waiting := needed.filter(func(m): return m.asks == 1)
+	# 2: nobody can tell from its files whether it holds back
+	var anyway := needed.filter(func(m): return m.asks != 1)
+	var out := PackedStringArray(["Anybody can join without."])
+	if not waiting.is_empty():
+		var one := waiting.size() == 1
+		out.append("%s then %s off for everybody." % ["It" if one and anyway.is_empty() else "They" if anyway.is_empty() else _names(waiting), "stays" if one else "stay"])
+	if not anyway.is_empty():
+		var one := anyway.size() == 1
+		var runs := "may still run" if anyway.any(func(m): return m.asks != 0) else "still runs" if one else "still run"
+		out.append("%s %s then, and the match can turn out differently for whoever lacks %s." % ["It" if one and waiting.is_empty() else "They" if waiting.is_empty() else _names(anyway), runs, "it" if one else "them"])
+	return " ".join(out)
 
 
 func _names(mods: Array) -> String:
