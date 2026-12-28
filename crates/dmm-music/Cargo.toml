@@ -1,0 +1,16 @@
+[package]
+name = "dmm-music"
+description = "Prototype: a player's own songs and playlists for a mod. No UI code."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+symphonia = { version = "0.6", default-features = false, features = ["aac", "aiff", "alac", "flac", "id3v1", "id3v2", "isomp4", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+
+[dev-dependencies]
+tempfile = "3"
