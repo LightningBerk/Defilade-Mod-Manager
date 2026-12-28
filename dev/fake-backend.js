@@ -627,6 +627,10 @@ const commands = {
     const mark = JSON.stringify([files, window.noMod, wanted, mods.map((m) => m.version)]);
     return { mark, files: mark === seen ? null : files, unfinished: window.unfinished, no_mod: window.noMod ?? null };
   },
+  multiplayer_mods: () => window.allowed ?? false,
+  set_multiplayer_mods: ({ on }) => { window.allowed = on; },
+  private_mods: () => mods.filter((m) => m.enabled).map((m) => [m.id, m.name, false]),
+  set_private_mod: () => {},
   lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, chosen: running && inLobby && state === "lobbychosen", alone: state === "lobbyalone", away: "", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
     why: "", was: "Everyday", open: state !== "lobbyalone", first: state === "lobbychosen", own: state === "lobbyhost", updated: false, ...wayBack,
     mods: presets.find((p) => p.name === wayBack.preset)?.on.map((id) => ({ id, name: mods.find((m) => m.id === id)?.name ?? listed[id]?.name ?? id, version: listed[id]?.version ?? "", mod_id: listed[id]?.mod_id ?? null })) ?? null } }),

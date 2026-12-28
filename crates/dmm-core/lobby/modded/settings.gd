@@ -7,7 +7,12 @@ extends VBoxContainer
 #
 # Everything is changed at once for everybody in the lobby, as on the game's own page. Whoever isn't the host only reads.
 
-const PARTS := {"game": "", "sides": "", "rules": "Battle", "waves": "Waves", "more": "Rarely changed"}
+## What most hosts change stands open at the top, with the map. All else shows its value and opens with a press, below a
+## heading that names it.
+const PARTS := {"game": "", "rest": "more", "waves": "Waves", "more": "Rarely changed"}
+const IN_REST := {"west": "Armies", "east": "Armies", "general": "AI general", "bots": "Bots", "supply": "Bots", "fog": "Fog", "cap": "Army cap"}
+
+signal wants_map                     # to look at the map or choose one: the room has a tab for it
 
 var rules
 var setups
@@ -18,13 +23,15 @@ var _hub
 var _look
 var _head: Label
 var _groups := {}                    # part -> column
+var _rest: Label                     # heading of what is folded
 var _lines := {}                     # key -> what was built for this row
 var _order := []
 var _open := ""                      # the row that shows its choices, of those that hide them
 var _saved: VBoxContainer
 var _saved_was := []
+var _before := {}                    # the match as it was before a set-up took its place, until something else is changed
 var _name: LineEdit
-var _paste: LineEdit
+var _save_button: Button
 var _now := {}                       # the match as it was last seen in our own lobby
 var _held := false                   # our own lobby, before the start
 
@@ -46,6 +53,8 @@ func setup(hub) -> void:
 		var made: VBoxContainer = _look.column(10)
 		if PARTS[part] != "":           # their first row says it
 			made.add_child(_look.group(PARTS[part]))
+			if part == "rest":
+				_rest = made.get_child(0)
 		made.hide()
 		add_child(made)
 		_groups[part] = made
@@ -99,6 +108,7 @@ func clear_bots() -> String:
 func _on_entered() -> void:
 	var words := begin_with
 	begin_with = {}
+	_before = {}
 	if not words.is_empty() and _hub.line.i_am_owner():
 		var why: String = rules.put(words)
 		if why != "":
@@ -127,6 +137,7 @@ func refresh() -> void:
 		return
 	var why: String = rules.why_not()
 	var rows: Array = rules.rows()
+	_add_map(rows)
 	var host := ""
 	for one in _hub.line.people():
 		if one.owner:
@@ -140,20 +151,42 @@ func refresh() -> void:
 				_lines[key].box.queue_free()
 				_lines.erase(key)
 		_order = order
-	var at := {}
+	var at := {"game": -1}                # the only part without a heading above its rows
+	var named := []
 	for r in rows:
-		var part: String = "more" if r.more else r.part
+		var part: String = "more" if r.more else r.part if r.part in ["game", "waves"] else "rest"
 		at[part] = at.get(part, 0) + 1
 		_draw_row(r, part, at[part], why == "")
+		if part == "rest" and not named.has(IN_REST.get(r.key, r.label)):
+			named.append(IN_REST.get(r.key, r.label))
+	_rest.text = " · ".join(PackedStringArray(named))
 	for part in _groups:
 		_groups[part].visible = at.has(part)
 	_draw_saved(why == "", not rows.is_empty())
 
 
+# The map has a tab of its own. Here it only says which one, because that belongs to what people look at first.
+func _add_map(rows: Array) -> void:
+	var maps = _hub.panel("maps")
+	if rows.is_empty() or rows[0].locked or maps == null or not maps.has_method("words_of"):
+		return
+	var words: Dictionary = maps.words_of(_hub.line.data)
+	if words.map == "":
+		return
+	var row := {"key": "map", "part": "game", "label": "Map", "now": "", "shown": ", ".join(PackedStringArray([words.map, words.detail].filter(func(t): return t != ""))),
+		"choices": [], "number": [], "acts": [{"id": "choose", "text": "Choose a map"}], "note": "", "more": false, "locked": false}
+	if words.code != "":
+		row.acts.append({"id": "new", "text": "New map"})
+	var at := 0
+	while at < rows.size() and rows[at].part == "game":
+		at += 1
+	rows.insert(at, row)
+
+
 # A row is built anew only if other things can be chosen in it than before. So nobody loses the focus, or what they
 # were writing, because something changed elsewhere.
 func _draw_row(r: Dictionary, part: String, at: int, mine: bool) -> void:
-	var folded: bool = part in ["waves", "more"]
+	var folded := part != "game"
 	var shape := [mine, folded, folded and _open == r.key, r.label, r.choices.map(func(c): return [c.id, c.text, c.off]), r.number, r.acts, part]
 	var line: Dictionary = _lines.get(r.key, {})
 	if line.get("shape") != shape:
@@ -197,8 +230,10 @@ func _build_row(r: Dictionary, mine: bool, folded: bool) -> Dictionary:
 	var out := {"box": _look.column(5)}
 	var top: HBoxContainer = _look.row(14)
 	out.box.add_child(top)
-	var name_of: Label = _look.label(r.label, 15, _look.INK, 520)
+	# A long name wraps, or its row would begin further to the right than all others.
+	var name_of: Label = _look.paragraph(r.label, 2, 15, _look.INK, 520)
 	name_of.custom_minimum_size.x = 118
+	name_of.size_flags_horizontal = Control.SIZE_FILL
 	name_of.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	top.add_child(name_of)
 	var right: VBoxContainer = _look.column(6)
@@ -207,9 +242,9 @@ func _build_row(r: Dictionary, mine: bool, folded: bool) -> Dictionary:
 	out.shown = _look.label("", 15, _look.SOFT)
 	out.shown.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	right.add_child(out.shown)
-	var can: bool = mine and (r.choices.size() > 1 or not r.number.is_empty())
+	var can: bool = mine and (r.choices.size() > 1 or not r.number.is_empty() or (folded and not r.acts.is_empty()))
 	# What is chosen stands on its button. Only where there is none, or not the whole of it, it is said in words.
-	out.shown.visible = not can or r.key == "bots"
+	out.shown.visible = not can
 	if can and folded:
 		out.shown.hide()
 		out.fold = _look.chip("")
@@ -231,11 +266,12 @@ func _build_row(r: Dictionary, mine: bool, folded: bool) -> Dictionary:
 		if not r.number.is_empty():
 			out.number = _number(r)
 			out.chips.add_child(out.number)
+		if not r.number.is_empty() and r.number[2] != "":
 			var unit: Label = _look.label(r.number[2], 13, _look.FAINT)
 			unit.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			unit.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			out.chips.add_child(unit)
-	if mine and not r.acts.is_empty():
+	if mine and not r.acts.is_empty() and (not folded or _open == r.key):
 		var acts: HFlowContainer = _look.flow()
 		for a in r.acts:
 			var b: Button = _look.chip(a.text)
@@ -275,10 +311,37 @@ func _number(r: Dictionary) -> LineEdit:
 
 
 func _change(key: String, to: String) -> void:
+	if key == "map":
+		if to == "choose":
+			wants_map.emit()
+		else:
+			var no: String = _hub.panel("maps").next_round("new")
+			if no != "":
+				_hub.window.tell(no)
+			_hub.window.refresh()
+		return
+	var sat := _seated()
 	var why: String = rules.change(key, to)
+	if why == "":
+		_before = {}
+		why = _lost_seat(sat)
 	if why != "":
 		_hub.window.tell(why)
 	_hub.window.refresh()
+
+
+func _seated() -> Array:
+	return _hub.line.people().filter(func(p): return p.seat != "")
+
+
+# Fewer or other seats can leave somebody without one. They read it themselves, but only the host can do something about it.
+func _lost_seat(sat: Array) -> String:
+	var now := _seated().map(func(p): return p.id)
+	var here: Array = _hub.line.people().map(func(p): return p.id)
+	var gone := sat.filter(func(p): return here.has(p.id) and not now.has(p.id)).map(func(p): return _look.plain(p.name, 28))
+	if gone.is_empty():
+		return ""
+	return "%s has no seat any more." % gone[0] if gone.size() == 1 else "%s have no seat any more." % " and ".join(PackedStringArray(gone.slice(0, 2)) if gone.size() == 2 else PackedStringArray([gone[0], "%d more" % (gone.size() - 1)]))
 
 
 # What had the focus in a row, so that the row built in its place can have it again.
@@ -305,7 +368,7 @@ func _give_focus(line: Dictionary, had: Variant) -> void:
 
 func _draw_saved(mine: bool, there: bool) -> void:
 	_saved.visible = there
-	var shape := [mine, setups.all().map(func(s): return [s.name, s.says])]
+	var shape := [mine, not _before.is_empty(), setups.all().map(func(s): return [s.name, s.says])]
 	if shape == _saved_was:
 		return
 	_saved_was = shape
@@ -314,29 +377,29 @@ func _draw_saved(mine: bool, there: bool) -> void:
 	for child in _saved.get_children():
 		_saved.remove_child(child)
 		child.queue_free()
-	_saved.add_child(_look.group("Your set-ups"))
+	_saved.add_child(_look.group("Your set-ups" if mine else "Keep this match"))
+	_saved.add_child(_look.paragraph("A set-up is all of this with its map, kept on your PC for the next lobby." if mine
+		else "Saves these settings and the map on your PC, for when you host a lobby yourself.", 2, 13, _look.FAINT))
 	var line: HBoxContainer = _look.row(8)
-	_name = _look.field("Name", setups.MOST_NAME)
+	_name = _look.field("Name, if you like", setups.MOST_NAME)
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name.text = typed
 	_name.text_submitted.connect(func(_t): _save())
+	_name.text_changed.connect(func(_t): _name_button())
 	line.add_child(_name)
-	var save: Button = _look.button("Save this match")
-	save.pressed.connect(_save)
-	line.add_child(save)
+	_save_button = _look.button("Save this match")
+	_save_button.pressed.connect(_save)
+	line.add_child(_save_button)
 	_saved.add_child(line)
-	_paste = _look.field("From a friend: click here and press Ctrl+V", setups.MOST_TEXT)
-	_paste.text_changed.connect(_pasted)
-	_paste.text_submitted.connect(func(_t): _hub.window.tell("This isn't a set-up. It begins with \"%s\"." % setups.MARK))
-	_saved.add_child(_paste)
-	for one in shape[1]:
+	_name_button()
+	# Who isn't the host can use none of them here. They wait on the page that opens a lobby.
+	for one in shape[2] if mine else []:
 		var entry: HBoxContainer = _look.row(8)
 		entry.add_child(_look.two_lines(one[0], one[1]))
-		if mine:
-			var use: Button = _look.chip("Use")
-			use.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			use.pressed.connect(_use.bind(one[0]))
-			entry.add_child(use)
+		var use: Button = _look.chip("Use")
+		use.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		use.pressed.connect(_use.bind(one[0]))
+		entry.add_child(use)
 		var copy: Button = _look.chip("Copy")
 		copy.tooltip_text = "As text, to send it to a friend"
 		copy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -347,12 +410,32 @@ func _draw_saved(mine: bool, there: bool) -> void:
 		drop.pressed.connect(_drop.bind(drop, one[0]))
 		entry.add_child(drop)
 		_saved.add_child(entry)
+	if mine and not _before.is_empty():
+		var undo: Button = _look.chip("Back to the match before")
+		undo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		undo.pressed.connect(_undo)
+		_saved.add_child(undo)
+	if mine:
+		var paste: Button = _look.chip("Paste a friend's set-up")
+		paste.tooltip_text = "Copy the text that your friend sent you, then press this"
+		paste.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		paste.pressed.connect(func() -> void:
+			_hub.window.tell(add_from_text(DisplayServer.clipboard_get()))
+			_hub.window.refresh())
+		_saved.add_child(paste)
 	if writes:
 		_name.grab_focus()
 
 
+# A name that is taken replaces the set-up that has it, so the button says so before it is pressed.
+func _name_button() -> void:
+	_save_button.text = "REPLACE IT" if setups.has(_name.text) else "SAVE THIS MATCH"
+
+
 func _save() -> void:
 	var name_of := _name.text.strip_edges()
+	if name_of == "":
+		name_of = setups.free_name(rules.words_for(rules.take()))
 	var again: bool = setups.has(name_of)
 	var why: String = setups.save(name_of, rules.take())
 	if why == "":
@@ -364,8 +447,18 @@ func _save() -> void:
 func _use(name_of: String) -> void:
 	for one in setups.all():
 		if one.name == name_of:
+			var before: Dictionary = rules.take()
+			var sat := _seated()
 			var why: String = rules.put(one.words)
-			_hub.window.tell(why if why != "" else "\"%s\" is set, with its map." % name_of)
+			_before = before if rules.take() != before else {}
+			_hub.window.tell(why if why != "" else ("\"%s\" is set, with its map. %s" % [name_of, _lost_seat(sat)]).strip_edges())
+	_hub.window.refresh()
+
+
+func _undo() -> void:
+	var why: String = rules.put(_before)
+	_before = {}
+	_hub.window.tell(why if why != "" else "The match is as it was before.")
 	_hub.window.refresh()
 
 
@@ -374,23 +467,24 @@ func _copy(name_of: String) -> void:
 	_hub.window.tell("\"%s\" is copied. Paste it into Discord or a message, and your friend pastes it here." % name_of)
 
 
-# A friend's set-up is only kept. Nothing changes until somebody presses Use.
-func _pasted(text: String) -> void:
+## Keeps the set-up in a friend's message. Nothing changes until somebody uses it. Gives back what to tell the player.
+func add_from_text(text: String) -> String:
 	if not text.contains(setups.MARK):
-		return
-	_paste.text = ""
+		return "There is no set-up in what you copied last. Your friend gets the text with Copy beside a set-up."
 	var got: Dictionary = setups.from_text(text)
 	var name_of: String = _look.plain(got.get("name", ""), setups.MOST_NAME)
 	var why: String = got.why if got.why != "" else setups.save(setups.free_name(name_of), got.words)
-	_hub.window.tell(why if why != "" else "Your friend's set-up is at the top of your list: %s." % rules.words_for(got.words))
-	_hub.window.refresh()
+	return why if why != "" else "Your friend's set-up is at the top of your list: %s." % rules.words_for(got.words)
 
 
-# The first press asks, the second deletes.
+# The first press asks, the second deletes. Whoever goes elsewhere in between has thought better of it.
 func _drop(b: Button, name_of: String) -> void:
 	if not b.has_meta("sure"):
 		b.set_meta("sure", true)
 		b.text = "SURE?"
+		b.focus_exited.connect(func() -> void:
+			b.remove_meta("sure")
+			b.text = "DELETE", CONNECT_ONE_SHOT)
 		return
 	var why: String = setups.remove(name_of)
 	if why != "":

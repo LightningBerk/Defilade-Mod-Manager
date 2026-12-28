@@ -10,6 +10,7 @@ extends Node
 signal mods_changed
 
 const TEXT := "Modded multiplayer"
+const IN_LOBBY := "  ·  in a lobby"
 const LOOK_EVERY := 0.5
 
 var api
@@ -43,7 +44,7 @@ func setup(to_api, to_main = null) -> void:
 	consent_rules = api.load_script("consent.gd")
 	look = part("look").new(consent_rules)
 	line = part("line").new()
-	line.setup(api.get_game)
+	line.setup(api.get_game, consent_rules)
 	add_child(line)
 	told = part("told").new(consent_rules)
 	teller = told.Teller.new(told)
@@ -120,6 +121,11 @@ func _process(seconds: float) -> void:
 	if window.page != "" and (_menu() == null or _menu().visible):
 		# The game opened its menu anew or brought it back, or a battle began: it doesn't get covered.
 		step_aside()
+	if is_instance_valid(_button):
+		# "Main menu" leads out of the room and not out of the lobby, so somebody could forget that they are in one.
+		var words := (TEXT + (IN_LOBBY if line.number() != 0 else "")).to_upper()
+		if _button.text != words:
+			_button.text = words
 	_say_typing(window.is_typing())
 
 

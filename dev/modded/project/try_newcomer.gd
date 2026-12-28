@@ -1,10 +1,11 @@
 extends RefCounted
 # Somebody new, who presses the button that stands out, and where none does, the first row of the list. That has to
-# lead into a match: once with lobbies there, once without any.
+# lead into a match: once with lobbies there, once without any. Whoever is invited comes, and is ready.
 
 const WORLD := preload("res://world.gd")
 var t: Node
 var way := []
+var friend: Node
 
 
 func run(main: Node) -> void:
@@ -15,6 +16,8 @@ func run(main: Node) -> void:
 	print("      ", " > ".join(PackedStringArray(way)))
 	t.game.net_game.finish()
 	await t.until(func(): return t.hub.window.page == "room")
+	if friend != null:
+		friend.lobby.leave()
 	t.hub.line.leave()
 	await t.wait(0.5)
 	await t.to_menu()
@@ -69,5 +72,13 @@ func _go() -> bool:
 			await t.click(rows[0])
 			continue
 		way.append("%s: %s" % [t.hub.window.page, t.text_of(there[0])])
+		var invited: bool = t.text_of(there[0]) == "INVITE FRIENDS"
 		await t.click(there[0])
+		if invited:
+			t.ok("Steam's window for invitations opens", not t.me.steam.invites.is_empty())
+			friend = t.robot("Nils")
+			friend.lobby.join(t.me.lobby.lobby)
+			await t.until(func(): return friend.lobby.lobby != 0)
+			await t.wait(0.5)
+			friend.lobby.set_ready(true)
 	return false

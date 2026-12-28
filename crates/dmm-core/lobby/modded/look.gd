@@ -111,7 +111,7 @@ func paragraph(text: Variant, lines: int, size := 15, colour := INK, weight := 4
 
 
 func heading(text: String, colour := FAINT) -> Label:
-	var made := label(text, 12, colour, 600, 2)
+	var made := label(text, 13, colour, 600, 2)
 	made.uppercase = true
 	return made
 
@@ -364,7 +364,7 @@ func group(text: String) -> Label:
 ## A small button for one of several choices. The chosen one has a tick, so nobody has to tell it by its colour.
 func chip(text: String, on := false) -> Button:
 	var made := button(("✓  " if on else "") + text)
-	made.add_theme_font_size_override("font_size", px(12))
+	made.add_theme_font_size_override("font_size", px(13))
 	light_chip(made, on)
 	return made
 
