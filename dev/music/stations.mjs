@@ -185,6 +185,14 @@ const tries = {
     await click("text=Removed stations (1)");
     await click('#radio button:text-is("Put back")');
     assert(await station("a1"));
+    // One that Auto plays, too: what stands in for it is said, and it can be undone.
+    await page.evaluate(() => radio.change({ do: "line", line: "battle", station: "a1" }, null, "station_do"));
+    await click(on("Winter"));
+    await click('[title="More"]');
+    await click("text=Take it off the dial");
+    await sees("Auto plays Ambience in the battle now");
+    await undo();
+    assert(await station("a1"));
   },
   "share": async () => {
     await open("radio");

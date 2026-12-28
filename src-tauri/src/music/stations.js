@@ -336,7 +336,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   const linesWith = (id) => (radio.autoIsOff() ? [] : LINES.filter((_, i) => known().auto[i] === id));
   // For a button that shows only its sign where there is little room.
-  const named = (node, name) => (node.setAttribute("aria-label", name), (node.title ||= name), node);
+  const nameFor = (node, name) => (node.setAttribute("aria-label", name), (node.title ||= name), node);
   const alert = (kind, ...inside) => el("div", `alert ${kind}`, icon(kind === "info" ? "info" : "warn"), el("span", "", ...inside));
 
   // A field whose text is kept in `here`, because it is drawn anew while somebody types.
@@ -499,7 +499,7 @@ document.addEventListener("DOMContentLoaded", () => {
       redraw();
     };
     const shuffle = press("shuffle", station.shuffle ? "on" : "", () => tell({ do: "shuffle", station: station.id, on: !station.shuffle }), icon("music-shuffle"), el("span", "", "Shuffle"));
-    named(shuffle, "Shuffle").setAttribute("aria-pressed", station.shuffle);
+    nameFor(shuffle, "Shuffle").setAttribute("aria-pressed", station.shuffle);
     shuffle.title = station.shuffle ? "Shuffle is on" : "Shuffle";
     return [
       small("to all", "music-left", "All stations", () => openStation("")),
@@ -511,7 +511,7 @@ document.addEventListener("DOMContentLoaded", () => {
       mine && press("songs to add", "station-small-only", () => ((here.adding = !here.adding), redraw()), icon(here.adding ? "close" : "add"), here.adding ? "Done" : "Add songs"),
       tuneButton(station.id, press("tune", "", () => tuneTo(station.id), icon("music-radio"), el("span", "", "Tune in"))),
       mine && shuffle,
-      mine && named(press("share", "", () => share(station), icon("music-share"), el("span", "", "Share")), "Share"),
+      mine && nameFor(press("share", "", () => share(station), icon("music-share"), el("span", "", "Share")), "Share"),
       mine ? menuPart : !station.from && press("copy", "", () => copy(station), icon("copy"), "Copy as your own"),
     ];
   }

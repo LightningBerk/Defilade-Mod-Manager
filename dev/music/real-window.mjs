@@ -64,6 +64,7 @@ const press = async (what) => {
     const node = await until(() => run("return document.querySelector(arguments[0])?.checkVisibility() ? document.querySelector(arguments[0]) : null", what), 4);
     if (!node) return check(`there is ${what}`, false);
     try {
+      await run("arguments[0].scrollIntoView({ block: 'center' })", node); // The driver is content with one line of it below the head of the page.
       await ask(`/element/${Object.values(node)[0]}/click`, {});
       break;
     } catch (e) {
