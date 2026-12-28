@@ -2158,6 +2158,8 @@ fn main() {
             if let Some(only) = only {
                 only.listen(app.handle().clone());
             }
+            #[cfg(feature = "lobby-mods")]
+            lobby::fresh::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

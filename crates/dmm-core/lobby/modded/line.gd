@@ -28,6 +28,7 @@ const NEEDS := {
 }
 
 var problem := ""
+var rests := Callable()              # why modded lobbies rest at the moment, "" if they don't. See hub.gd
 
 var _lb: Node                        # the game's lobby
 var _link: Node                      # its line to Steam
@@ -170,6 +171,8 @@ func missing(needs: Dictionary) -> Array:
 
 ## Why no lobby can be opened or joined now, or "".
 func why_not() -> String:
+	if _rests() != "":
+		return _rests()
 	if not find():
 		return problem if problem != "" else "Steam isn't there. Start Steam, then start Defilade again."
 	if not _opening.is_empty() or _late:
@@ -181,6 +184,10 @@ func why_not() -> String:
 	if _lb._making():
 		return "The game is opening a lobby. Try again in a moment."
 	return ""
+
+
+func _rests() -> String:
+	return rests.call() if rests.is_valid() else ""
 
 
 func busy() -> bool:
@@ -486,12 +493,16 @@ func knows_password() -> bool:
 
 
 func can_start() -> String:
-	return str(_lb.can_start()) if number() != 0 else "Not in a lobby."
+	if number() == 0:
+		return "Not in a lobby."
+	return _rests() if _rests() != "" else str(_lb.can_start())
 
 
 ## The game's own START. "" or why not.
 func start() -> String:
-	return str(_lb.start()) if number() != 0 else "Not in a lobby."
+	if number() == 0:
+		return "Not in a lobby."
+	return _rests() if _rests() != "" else str(_lb.start())
 
 
 func title() -> String:
