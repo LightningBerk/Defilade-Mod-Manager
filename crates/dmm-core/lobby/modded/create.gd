@@ -31,7 +31,7 @@ func setup(hub) -> void:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(left)
 	left.add_child(_look.label("Begin with", 17, _look.INK, 560))
-	left.add_child(_look.paragraph("You can change everything in the room, also the map and the password.", 2, 14, _look.FAINT))
+	left.add_child(_look.paragraph("You can change all of this in the room, also the map.", 2, 14, _look.FAINT))
 	var frame: ScrollContainer = _look.scroll()
 	left.add_child(frame)
 	_list = _look.column(6)
@@ -152,8 +152,9 @@ func _settings() -> Control:
 
 func _choose_who(public: bool) -> void:
 	_public = public
-	_who_note.text = "It stands in the list of Modded Multiplayer." if public \
-		else "Only your friends on Steam see it in their list. You can invite others, too."
+	# Everything else can be changed in the room. The game has nothing for this one.
+	_who_note.text = ("It stands in the list of Modded Multiplayer." if public \
+		else "It stands in no list. Friends can join you from Steam's friends list, and you can invite others.") + " This stays as long as the lobby is open."
 
 
 # What there is to begin with. The first is chosen: the last match, if there was one.

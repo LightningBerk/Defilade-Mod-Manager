@@ -413,9 +413,12 @@ func _draw_head() -> void:
 	var about := PackedStringArray()
 	if _panels.settings.has_method("summary"):
 		about.append(_look.plain(_panels.settings.summary(), 160))
-	var map := str(_words_now().get("map", ""))
+	var words := _words_now()
+	var map := str(words.get("map", ""))
 	if map != "":
-		about.append(map)
+		# Season and size: what people want to know of a map before they look at it.
+		var detail := Array(str(words.get("detail", "")).split(", ", false)).slice(0, 2)
+		about.append(", ".join(PackedStringArray([map] + detail.map(func(part): return part.left(1).to_lower() + part.substr(1)))))
 	if _line.locked():
 		about.append("with a password")
 	_set_text(_about, "  ·  ".join(about))

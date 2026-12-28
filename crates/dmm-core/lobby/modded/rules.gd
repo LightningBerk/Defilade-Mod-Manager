@@ -14,7 +14,7 @@ extends RefCounted
 const NEEDS := {
 	"core/net_lobby.gd": ["lobby", "state", "seats", "i_am_owner", "map_word", "set_map_word", "rts",
 		"front_game", "sandbox", "seats_now", "side_members", "fog_level", "rts_data", "set_rts_data",
-		"fit_members", "_arbitrate", "owner_id"],
+		"fit_members", "_arbitrate", "owner_id", "members", "seat_of"],
 	"core/lobby_games.gd": ["games", "soon_games", "shown", "game", "game_of", "listed", "next_game",
 		"fronts", "first_front", "is_front_word", "front_generated", "_roll_first", "FRONTLINES", "KEY_FRONT", "KEY_SOON"],
 	"modes/rts_lobby.gd": ["rules", "lines", "tickets", "layout", "set_layout", "three", "armies",
@@ -547,12 +547,30 @@ func change(key: String, to) -> String:
 		id = str(int(id))
 	elif picked[0].off != "":
 		return picked[0].off
+	var sat := _sitting(lb)
 	_do(lb, key, id, r)
+	_people_first(lb, sat)
 	if key == "bots":
 		return ""
 	# The game's own functions have the last word. Say so if they thought otherwise.
 	var after := row(key)
 	return "" if after.get("now", "") == id else "Defilade didn't take that for %s." % r.label
+
+
+func _sitting(lb) -> Array:
+	return lb.members.keys().filter(func(id): return String(lb.seat_of(id)) != "")
+
+
+# With fewer seats than before, the game leaves the bots where they are and people without a seat. People matter more: as
+# many bots go as people have lost theirs, and the game gives them the seats that are free then.
+func _people_first(lb, sat: Array) -> void:
+	var lost := sat.filter(func(id): return lb.members.has(id) and String(lb.seat_of(id)) == "").size()
+	var held := bots()
+	if lost == 0 or held.is_empty():
+		return
+	for seat in held.keys().slice(-lost):
+		held.erase(seat)
+	_put_bots(lb, held)
 
 
 func _do(lb, key: String, id: String, r: Dictionary) -> void:
@@ -832,7 +850,13 @@ func _words(lb, fog: int) -> Dictionary:
 		bots_key = _rts().KEY_BOTS
 	elif front and _with("frontlines bots"):
 		bots_key = _s["logistics/front_bots.gd"].KEY
-	var held: int = lb.rts_data(bots_key).split(",", false).size() if bots_key != "" else 0
+	var there: Array = []
+	if bots_key != "" and front:
+		there = _seats().seats(2, 3 if _with("frontlines teams") and lb.rts_data(_s["core/net_lobby.gd"].KEY_FRONT_SEATS) == "3" else 2)
+	elif bots_key != "":
+		var lay: Vector2i = _rts().layout(lb)
+		there = _seats().seats(lay.x, lay.y)
+	var held := _bots_in(lb, bots_key, there)
 	if held > 0:
 		out.rules.append("1 bot" if held == 1 else "%d bots" % mini(held, 17))
 	if fog == 0 and not game == "SANDBOX":
@@ -840,6 +864,22 @@ func _words(lb, fog: int) -> Dictionary:
 	elif fog == 2:
 		out.rules.append("Black fog")
 	return out
+
+
+# The game leaves bots in its text whose seat is gone or taken by a person, and doesn't count them either.
+func _bots_in(lb, key: String, there: Array) -> int:
+	if there.is_empty():
+		return 0
+	var taken := {}
+	for part in lb.rts_data("seats").split(",", false).slice(0, 40):
+		if int(part.get_slice(":", 1)) != 0:
+			taken[part.get_slice(":", 0)] = true
+	var found := {}
+	for part in lb.rts_data(key).split(",", false).slice(0, 40):
+		var seat: String = part.get_slice(":", 0)
+		if there.has(seat) and not taken.has(seat):
+			found[seat] = true
+	return found.size()
 
 
 # --- Saved set-ups -----------------------------------------------------------------------------
@@ -976,6 +1016,7 @@ func put(words: Dictionary) -> String:
 			words[key] = "%d/%d" % [int(words[key].get_slice("/", 0)), Time.get_ticks_usec()]
 	if String(lb.rts_data(_games().KEY_SOON)) != "":
 		lb.set_rts_data(_games().KEY_SOON, "")
+	var sat := _sitting(lb)
 	if String(lb.map_word()) != word:
 		lb.set_map_word(word, true)
 	for key: String in _all_keys():
@@ -984,5 +1025,6 @@ func put(words: Dictionary) -> String:
 			lb.set_rts_data(key, text)
 	lb.fit_members()
 	lb._arbitrate()
+	_people_first(lb, sat)
 	_games()._roll_first(lb)
 	return why

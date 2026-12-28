@@ -13,7 +13,7 @@ func run(with) -> void:
 	var panel = t.hub.panel("settings")
 	t.ok("nothing is missing for the settings", panel.rules.problem == "", panel.rules.problem)
 	t.ok("without a last match it begins with one of the game's modes", "Conquest" in t.words())
-	t.ok("everybody finds a lobby unless the player says otherwise", "It stands in the list of Modded Multiplayer." in t.words())
+	t.ok("everybody finds a lobby unless the player says otherwise", "It stands in the list of Modded Multiplayer. " in t.words())
 	t.ok("a set-up can be chosen", t.press_row("Conquest 1000"))
 	t.ok("and who finds it", await t.press("Friends and invited"))
 	await t.press("Create")
