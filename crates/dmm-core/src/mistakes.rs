@@ -161,7 +161,7 @@ fn check_manifest(m: &Mod, dir: &Path, add: &mut impl FnMut(&str, Option<usize>,
             return add(FILE, line, e, true);
         }
     };
-    if let Err(why) = stations::station(dir) {
+    if let Some(why) = stations::mistake(dir) {
         add(stations::FILE, None, why, true);
     }
     let mut say = |text: String, sure| add(FILE, None, text, sure);
@@ -755,6 +755,9 @@ mod tests {
             ];
             check_mod(&files, None)
         };
+        // It plays all the same, and the author still hears of it.
+        let comma = r#"{"format":1,"songs":["a.ogg",]}"#;
+        assert!(!station(comma).mistakes.is_empty());
         assert!(station(r#"{"format":1,"songs":["a.ogg"]}"#)
             .mistakes
             .is_empty());
