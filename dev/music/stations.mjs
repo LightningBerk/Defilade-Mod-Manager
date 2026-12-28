@@ -274,7 +274,7 @@ const tries = {
     assert(time < 250);
   },
   "every state": async () => {
-    for (const state of ["radio", "radiofirst", "radiogone", "radiogame", "radiostation", "radiobetween", "radiomission", "radiofifteen"])
+    for (const state of ["radio", "radiofirst", "radiogone", "radiogame", "radiostation", "radiobetween", "radioother", "radiomission", "radiofifteen"])
       for (const [name, size] of [["", [1180, 740]], ["-small", [860, 560]]]) {
         await open(state, size);
         await picture(state + name);

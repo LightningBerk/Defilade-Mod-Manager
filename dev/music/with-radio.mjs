@@ -53,6 +53,13 @@ try {
   check("a folder becomes a station", await until(() => mine()?.songs.length === 4, 20), JSON.stringify(mine()?.dial));
   await run("radio.closePanel(); radio.go('stations', '')");
 
+  await run("radio.go('settings', '')");
+  await wait(300);
+  const settings = await run("return [...document.querySelectorAll('.station-settings .setting')].map((n) => n.innerText.replace(/\\s+/g, ' '))");
+  check("the settings can be read without the game", settings.length > 5, settings.join(" | "));
+  await picture("settings");
+  await run("radio.go('stations', '')");
+
   await startGame();
   await later("the radio starts on Auto, and the page says so", async () => state().tuned === "auto" && (await bar()).includes("Auto, main menu: Ambience"), 10);
   await picture("auto");
@@ -102,12 +109,11 @@ try {
   await press('[title="More"]');
   await run("[...document.querySelectorAll('.station-menu button')].find((b) => b.innerText.includes('off the dial')).click()");
   await later("off the dial while it plays: the radio doesn't stay on it", async () => !mine() && state().tuned !== id, 8);
-  console.log("        ", JSON.stringify(state()));
+  await later("Auto's line plays Ambience instead", () => state().playing.startsWith("ambience"), 4);
   await press('[data-focus="radio undo"]');
   check("put back", await until(() => mine()?.id === id));
 
   await wait(1200);
-  console.log("         after that:", JSON.stringify(state().tuned === id ? "back on it" : state().tuned));
   await run("radio.go('stations', '')");
   await wait(200);
   if (state().tuned !== "auto") await press('[data-focus="radio tune auto"]');

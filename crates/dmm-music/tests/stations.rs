@@ -243,6 +243,15 @@ fn hears_what_plays() {
     );
     assert_eq!(s.playing().unwrap().at.floor(), 0.0);
     assert_eq!(s.playing().unwrap().song, "");
+    assert_eq!(s.playing().unwrap().other, "");
+    // Another mod's station stands only in the game.
+    let theirs =
+        |name| json!({ "written": now(), "tuned": "some_mod/Hits", "name": name, "dial": 63 });
+    t.write("state.json", theirs("Hits"));
+    let playing = s.playing().unwrap();
+    assert_eq!((&*playing.other, &*playing.tuned), ("Hits", ""));
+    t.write("state.json", theirs(""));
+    assert_eq!(s.playing().unwrap().other, "Another mod's station");
     t.write("kept.json", json!({ "tuned": "9c1e77ab", "dial": 49.5 }));
     assert_eq!(s.parked().dial, 49.5);
 
