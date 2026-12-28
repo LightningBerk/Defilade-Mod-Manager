@@ -151,11 +151,18 @@ func run(main: Node) -> void:
 
 	# A list that isn't true any more, as told.gd notices it.
 	page._choose(quiet)
-	page._row_of(quiet).note = "The player who wrote this list has left."
-	page._told = {}
-	page._show_side()
-	t.ok("a list from somebody who left is marked beside the mods", "has left" in t.words() and not t.button("Join").disabled)
+	t.ok("nothing is said about a list that its writer stands by", page._row_of(quiet).note == "")
+	steam.alter(quiet, func(l: Dictionary) -> void:
+		l.data["mm_by"] = str(steam.FIRST_PLAYER + 7)
+		l.data["seats"] = "w1:0,e1:%d" % (steam.FIRST_PLAYER + 8))
+	page._look_now()
+	t.ok("a list from somebody who left is marked beside the mods", await t.until(func(): return "isn't on a seat" in t.words()) and not t.button("Join").disabled)
 	await t.shot("finding-note")
+	await t.press("Join")
+	t.ok("and on the page before joining, where Join stays", await t.until(func(): return t.hub.window.page == "join") and "isn't on a seat" in t.words() and not t.button("Join").disabled)
+	await t.shot("finding-note-join")
+	t.hub.window.back()
+	await t.wait(0.2)
 
 	# Waiting for a lobby in another window.
 	t.hub.window.close()
