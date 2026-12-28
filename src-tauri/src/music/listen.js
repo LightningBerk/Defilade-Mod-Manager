@@ -1,38 +1,116 @@
 // Listening to a song in the window itself, also while the game is closed.
+
+/** Plays a .wav from `music_listen`. No <audio>: on Linux, WebKitGTK 2.52 froze the whole window about once in
+ *  a hundred times when that got another song, because it takes its player apart and waits for it. Here, one
+ *  output stays for all songs. */
+const radioPlayer = {
+  paused: true,
+  time: 0,
+  length: 0,
+  onchange() {},
+  onend() {},
+  ontick() {},
+
+  load(bytes, volume) {
+    this.pause();
+    this.output ??= new AudioContext();
+    if (!this.loud) (this.loud = this.output.createGain()).connect(this.output.destination);
+    const head = new DataView(bytes);
+    const channels = head.getUint16(22, true);
+    const samples = new Int16Array(bytes, 44);
+    const song = this.output.createBuffer(channels, samples.length / channels, head.getUint32(24, true));
+    for (let c = 0; c < channels; c++) {
+      const to = song.getChannelData(c);
+      for (let i = 0, from = c; i < to.length; i++, from += channels) to[i] = samples[from] / 32768;
+    }
+    this.loud.gain.value = volume;
+    Object.assign(this, { song, time: 0, length: song.duration });
+  },
+
+  async play() {
+    if (!this.paused || !this.song) return;
+    this.paused = false;
+    this.onchange();
+    await this.output.resume();
+    if (!this.paused && !this.source) this.start();
+  },
+
+  start() {
+    const source = this.output.createBufferSource();
+    source.buffer = this.song;
+    source.connect(this.loud);
+    source.onended = () => source === this.source && (this.pause(), this.onend());
+    source.start(0, this.time);
+    Object.assign(this, { source, began: this.output.currentTime - this.time });
+    this.clock = setInterval(() => ((this.time = this.at()), this.ontick()), 200);
+  },
+
+  at() {
+    return this.source ? Math.min(this.length, this.output.currentTime - this.began) : this.time;
+  },
+
+  stop() {
+    const { source } = this;
+    this.time = this.at();
+    clearInterval(this.clock);
+    this.source = null;
+    source?.stop();
+    source?.disconnect();
+  },
+
+  pause() {
+    if (this.paused) return;
+    this.stop();
+    this.paused = true;
+    this.output.suspend();
+    this.onchange();
+  },
+
+  /** Forgets the song, which can take 200 MB. */
+  empty() {
+    this.pause();
+    Object.assign(this, { song: null, time: 0, length: 0 });
+  },
+
+  jump(to) {
+    const plays = Boolean(this.source);
+    this.stop();
+    this.time = Math.max(0, Math.min(this.length, to));
+    if (plays) this.start();
+    this.ontick();
+  },
+};
+
 document.addEventListener("DOMContentLoaded", () => {
-  const player = new Audio();
+  const player = radioPlayer;
   const { now } = radio;
   let id = "";
   let then = []; // What can be heard after it.
-  let address = "";
   let loading = false;
   let bar = null;
 
   /** Presses play or pause for a song. `ids` is the list it is in, for the button Next. */
   radio.listen = async (song, ids = []) => {
     if (song === id && !loading) return void (player.paused ? player.play() : player.pause());
-    player.pause();
+    player.empty();
     [id, then, loading, bar] = [song, ids, true, null];
     radio.draw();
     try {
       const { gain } = now.songs.get(song);
       const bytes = await invoke("music_listen", { key: radio.key(), song });
       if (id !== song) return; // Another one was pressed since.
-      const old = address;
-      player.src = address = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-      URL.revokeObjectURL(old); // Only now, or the player loses what it still holds.
       // As loud as the others, with room for what has to be raised.
-      player.volume = Math.min(1, 10 ** (gain / 20) / 2);
+      player.load(bytes, Math.min(1, 10 ** (gain / 20) / 2));
       loading = false;
       await player.play();
     } catch (e) {
       if (id !== song) return;
       radio.quiet();
-      if (e?.name !== "AbortError") radio.failed(e?.name ? "This song can't be played here. It may still play in the game." : e);
+      radio.failed(e?.name ? "This song can't be played here. It may still play in the game." : e);
     }
   };
   radio.quiet = () => {
-    player.pause();
+    player.empty();
     [id, loading, bar] = ["", false, null];
     radio.draw();
   };
@@ -41,14 +119,12 @@ document.addEventListener("DOMContentLoaded", () => {
   /** The song that is heard here now, or nothing. */
   radio.heard = () => (id && !player.paused ? id : "");
   /** Goes to a part of the song, from 0 to 1. */
-  radio.jump = (part) => {
-    if (player.duration) player.currentTime = part * player.duration;
-  };
+  radio.jump = (part) => player.length && player.jump(part * player.length);
   const next = () => then[then.indexOf(id) + 1];
 
-  player.onplay = player.onpause = () => ((bar = null), radio.draw());
-  player.onended = () => (next() ? radio.listen(next(), then) : radio.quiet());
-  player.ontimeupdate = () => bar?.tick();
+  player.onchange = () => ((bar = null), radio.draw());
+  player.onend = () => (next() ? radio.listen(next(), then) : radio.quiet());
+  player.ontick = () => bar?.tick();
 
   /** The play button for a row or a panel. */
   radio.listenButton = (song, ids, words = false) => {
@@ -70,7 +146,7 @@ document.addEventListener("DOMContentLoaded", () => {
     let sliding = false;
     slider.oninput = () => {
       sliding = true;
-      place.textContent = radio.clock((slider.value / 1000) * (player.duration || song.seconds));
+      place.textContent = radio.clock((slider.value / 1000) * (player.length || song.seconds));
       slider.style.setProperty("--at", `${slider.value / 10}%`);
     };
     slider.onchange = () => ((sliding = false), radio.jump(slider.value / 1000));
@@ -86,8 +162,8 @@ document.addEventListener("DOMContentLoaded", () => {
       iconButton("radio quiet", "close", "Stop listening", radio.quiet));
     bar.tick = () => {
       if (sliding) return;
-      const part = player.duration ? player.currentTime / player.duration : 0;
-      place.textContent = radio.clock(player.currentTime);
+      const part = player.length ? player.time / player.length : 0;
+      place.textContent = radio.clock(player.time);
       slider.value = part * 1000;
       slider.style.setProperty("--at", `${part * 100}%`);
       document.querySelectorAll("#radio .radio-shape").forEach((s) => s.at?.(part));

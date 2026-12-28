@@ -186,7 +186,7 @@ document.addEventListener("DOMContentLoaded", () => {
   radio.isOff = () => pageOf(currentEntry() ?? {})?.enabled === false;
   async function turnOn() {
     const { root: place, entry } = pages.at;
-    await setEnabled(pageOf(currentEntry()), true);
+    await setAllEnabled([pageOf(currentEntry())], true);
     const mod = view.mods.find((m) => m.root === place && m.entry === entry); // It moved, so its key is another one.
     if (!mod) return;
     pages.at = keyOf(mod);

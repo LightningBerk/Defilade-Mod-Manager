@@ -281,8 +281,8 @@ fn from_qoa(bytes: &[u8], mut taken: Taken, halted: &dyn Fn() -> bool) -> Result
     Ok(taken)
 }
 
-/// Longer songs are only heard in mono and at half the rate, or an hour would be 600 MB.
-const LONG: usize = 15 * 60 * 44_100 * 2;
+/// Longer songs are only heard in mono and at half the rate. The window needs twice as much memory as this.
+const LONG: usize = 10 * 60 * 44_100 * 2;
 
 /// Any song of ours as a plain .wav, for listening in the window.
 pub fn to_wav(bytes: Vec<u8>) -> Result<Vec<u8>> {

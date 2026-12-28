@@ -53,12 +53,12 @@ try{
  const station=()=>{const d=L+"/playlists/";const f=fs.readdirSync(d)[0];return f&&[d+f,JSON.parse(fs.readFileSync(d+f))]};
  ok("they are a station, called like the folder",station()?.[1].songs.length===3&&station()[1].name==="songs",JSON.stringify(station()?.[1].name)); await press("radio work close");
  // Listening
- await run(`const old=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){window.A=this;return old.call(this)}`);
- for(const [id,name] of await rows()){ const t=Date.now(); await run("document.querySelector(`#radio [data-id='${arguments[0]}'] button`).click()",id);
-  const at=await until(()=>run("return window.A&&!A.paused&&A.currentTime>0.3?[A.currentTime,A.duration]:null"),15);
-  ok("listen: "+name,!!at,at?`${at.map(x=>x.toFixed(1)).join(" of ")} after ${Date.now()-t} ms`:(await text()).slice(0,200)+" err "+await run("return window.A?.error?.message??''"));
-  if(at){await run("const s=document.querySelector('#radio .radio-bar input');s.value=700;s.oninput();s.onchange()");await wait(500);const p=await run("return [A.currentTime/A.duration,A.paused]");ok("   jump",p[0]>0.69&&p[0]<0.75,p.join());}
-  await press("radio quiet"); await run("window.A=null"); }
+ for(const [id,name] of await rows()){ const t=Date.now(); await press("listen "+id); // A real press, or the window may not play.
+
+  const at=await until(()=>run("return !radioPlayer.paused&&radioPlayer.time>0.3?[radioPlayer.time,radioPlayer.length]:null"),15);
+  ok("listen: "+name,!!at,at?`${at.map(x=>x.toFixed(1)).join(" of ")} after ${Date.now()-t} ms`:(await text()).slice(0,200));
+  if(at){await run("const s=document.querySelector('#radio .radio-bar input');s.value=700;s.oninput();s.onchange()");await wait(500);const p=await run("return [radioPlayer.time/radioPlayer.length,radioPlayer.paused]");ok("   jump",p[0]>0.69&&p[0]<0.75,p.join());}
+  await press("radio quiet"); }
  // One song
  const [first,firstName]=(await rows()).find(r=>r[0]!=="ambience-low-sun"); const inLibrary=()=>JSON.parse(fs.readFileSync(L+"/library.json"));
  await run("document.querySelector(`#radio [data-id='${arguments[0]}'] .radio-names`).click()",first); ok("a song opens at the side",await says("On these stations")); await pic("song");
