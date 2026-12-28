@@ -183,6 +183,31 @@ const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
 
 const setEnabled = (mod, enabled) => setAllEnabled([mod], enabled);
 
+// The window stands still for a moment after each tick in the list. What is ticked meanwhile waits
+// here, by mod, and is done right afterwards.
+const toTick = new Map();
+let ticking = false;
+async function tick(mod, enabled) {
+  toTick.set(placeOf(mod), enabled);
+  if (ticking) return;
+  ticking = true;
+  try {
+    while (toTick.size && !view.running) {
+      const [place, on] = toTick.entries().next().value;
+      toTick.delete(place);
+      const now = view.mods.find((m) => placeOf(m) === place);
+      if (!now || now.problem || now.enabled === on) continue;
+      await setEnabled(now, on);
+      // The next one would take the message away.
+      if ($("message").classList.contains("error")) break;
+    }
+  } finally {
+    toTick.clear();
+    ticking = false;
+    keepFocus(drawTable);
+  }
+}
+
 // The same mods, and the installed ones they can't load without.
 function withNeeds(mods) {
   const all = [...mods];
@@ -777,6 +802,10 @@ async function addMods(getPaths, prefer = () => {}, expected = () => false) {
 // Nothing about it needs a decision.
 const isPlain = (found) => !unasked(found).length && !found.changes?.pages;
 
+// What was chosen but not added, because Defilade was running.
+let unadded = [];
+const without = (all, picks) => all.filter((a) => !picks.some((p) => p.id.toLowerCase() === a.id.toLowerCase()));
+
 async function install(picks, expected = () => false) {
   const running = view.live && !view.live_problem ? runningCopies(picks) : [];
   // The game reads some files where they are until it closes.
@@ -807,10 +836,20 @@ async function install(picks, expected = () => false) {
   const used = view.live && !view.live_problem ? runningCopies(picks) : [];
   if (used.length) return (await updateInGame(used, items, used.every(expected))) ? picks : [];
   let done = [];
-  await run(() => {
+  let refusal = "";
+  await run(async () => {
     say(`Adding ${count(picks.length, "mod")}…`);
-    return invoke("install_mods", { items });
+    try {
+      return await invoke("install_mods", { items });
+    } catch (e) {
+      refusal = String(e);
+      throw e;
+    }
   }, (names) => (done = picks) && [`Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`, picks.length === 1 && changesOf(picks[0])].filter(Boolean).join(". "));
+  unadded = without(unadded, picks);
+  // These words are the ones of main.rs. The view alone can still be from before the game started.
+  if (refusal.startsWith("Close Defilade first") || (refusal && view.running && !view.adding)) unadded.push(...picks);
+  drawIssues();
   // New mods start off. Selecting them makes turning them on one click.
   const added = view.mods.filter((m) => !m.problem && !m.enabled && !before.has(placeOf(m)));
   if (picks.some((p) => p.id === "DefiladeSE") && !$("message").classList.contains("error"))
@@ -1219,13 +1258,13 @@ function row(mod) {
 
   const toggle = el("input");
   toggle.type = "checkbox";
-  toggle.checked = mod.enabled;
+  toggle.checked = toTick.get(id) ?? mod.enabled;
   toggle.disabled = Boolean(mod.problem) || (view.running && !view.live);
   toggle.indeterminate = view.running && Boolean(queued(mod));
   toggle.dataset.focus = `on ${id}`;
   toggle.setAttribute("aria-label", view.running ? `${mod.name} in the running game` : `Turn on ${mod.name}`);
   toggle.onchange = () => {
-    if (!view.running) return setEnabled(mod, !mod.enabled);
+    if (!view.running) return tick(mod, toggle.checked);
     if (!queued(mod)) return changeInGame([mod], !mod.enabled);
     takeBack([mod]);
     keepFocus(draw);
@@ -1838,6 +1877,10 @@ function drawIssues() {
   if (queue.length)
     add(false, `${someOf(queue.map((q) => q.name))} ${queue.length === 1 ? "waits" : "wait"} for ${view.live_problem || queue.every((q) => q.closed) ? "Defilade to close" : "Defilade's main menu or an open lobby"}.`,
       button("queue-cancel", "link", () => { queue = []; draw(); }, "Cancel"));
+  if (unadded.length)
+    add(false, `${areFew(unadded.map((p) => p.name), "wasn't", "weren't")} added, because Defilade was running.${view.adding ? "" : " Close it, then you can add them here without choosing them again."}`,
+      view.adding && button("unadded", "link", () => install(unadded), `Add ${count(unadded.length, "mod")}`),
+      button("unadded-forget", "link", () => { unadded = []; draw(); }, "Forget"));
   for (const mod of view.running ? view.mods.filter(whyFailed) : [])
     add(true, `${mod.name} is on, but couldn't start in the running game. ${whyFailed(mod)}`, showButton(mod));
   if (view.running && view.remains.length)
@@ -2445,7 +2488,18 @@ document.addEventListener("pointerdown", (e) => {
 // Linux not even if only the text of the button was set anew. So a press that ends on what it began on counts.
 // Not for touch, whose click comes later by itself, and not with Ctrl or Shift, which such a click would lose.
 // `data-press` is for a button that can come to mean something else under the same name, such as in a row that moved up.
-const pressable = (e) => e.target.closest?.("button, input[type=checkbox]");
+const pressable = (e) => e.target.closest?.("button, input[type=checkbox]") ?? (ticking && document.body.inert ? tickAt(e) : null);
+// The box in the list under the mouse while the window stands still for another tick. The browser finds
+// nothing there then.
+function tickAt({ clientX: x, clientY: y }) {
+  const isIn = (node) => {
+    const { left, right, top, bottom } = node.getBoundingClientRect();
+    return x >= left && x < right && y >= top && y < bottom;
+  };
+  // Rows that are scrolled away lie behind the heading or outside of the list.
+  if (!isIn($("scroll")) || isIn($("table").tHead.rows[0].cells[0])) return null;
+  return [...$("mods").querySelectorAll('input[data-focus^="on "]:not(:disabled)')].find(isIn) ?? null;
+}
 const pressName = (node) => node && (node.dataset.focus ?? node.id)
   && JSON.stringify([node.dataset.focus ?? node.id, node.innerText, node.checked, node.dataset.press, node.closest("[data-mod]")?.dataset.mod]);
 const withKeys = (e) => e.ctrlKey || e.shiftKey || e.metaKey || e.altKey;
@@ -2456,11 +2510,17 @@ window.addEventListener("pointerdown", (e) => {
   pressed = e.pointerType === "mouse" && e.button === 0 && !withKeys(e) ? pressName(pressable(e)) : "";
 }, true);
 window.addEventListener("pointercancel", () => (pressed = ""), true);
-window.addEventListener("click", () => (clicked = true), true);
+window.addEventListener("click", (e) => (clicked = Boolean(e.target.closest?.("button, input[type=checkbox]"))), true);
 window.addEventListener("pointerup", (e) => {
   const [node, was] = [pressable(e), pressed];
   pressed = "";
   if (!was || withKeys(e) || pressName(node) !== was) return;
+  if (node.closest("[inert]")) {
+    const mod = ticking && view.mods.find((m) => `on ${placeOf(m)}` === node.dataset.focus);
+    if (!mod) return;
+    node.checked = !node.checked;
+    return void tick(mod, node.checked);
+  }
   // The browser's own click comes first, if there is one.
   setTimeout(() => {
     if (!clicked && node.isConnected && !node.closest("[inert]")) node.click();

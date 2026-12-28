@@ -29,7 +29,15 @@ func run(main: Node) -> void:
 	t.companion.page = t.api.load_script("rest_page.gd").new()
 	t.companion.page.setup(t.hub.look, fresh)
 	t.companion.page.text_size = t.hub.window.larger
+	var field := LineEdit.new()
+	t.add_child(field)
+	field.grab_focus()
 	t.add_child(t.companion.page)
+	for state in ["checking", "ok", "old"]:
+		say(state)
+		await t.wait(0.1)
+	t.ok("nobody who is writing notices the page before it opens", field.has_focus() and t.companion.page.get_child_count() == 0)
+	field.free()
 	await t.until(func(): return t.button("Modded multiplayer") != null)
 	await t.wait(0.3)
 	for one in [["old", {"newer": {"version": "0.6.3", "site": "github", "button": true}}, "Update the mod manager first", "0.6.3"], ["unsure", {}, "didn't get through", "firewall"],
@@ -84,3 +92,14 @@ func run(main: Node) -> void:
 	await t.shot("rests-room-%d" % t.get_window().size.x)
 	say("ok")
 	t.ok("and goes on once it's good", t.hub.line.can_start() == before)
+	# As when the helper is switched off while the page shows.
+	say("old")
+	var gone := Node.new()
+	gone.set_script(t.api.load_script("modded_line.gd"))
+	t.companion.page.text_size = gone.find
+	t.companion.page.is_covered = gone.find
+	t.companion.page.open()
+	gone.free()
+	await t.wait(0.2)
+	await t.key(KEY_ESCAPE)
+	t.ok("the page outlives the parts it asks, and still closes", not t.companion.page.visible)

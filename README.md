@@ -186,7 +186,7 @@ A link to a mod's page comes from the player who opened the lobby, so check that
 
 ### Modded lobbies (experimental)
 
-This is new, and off until you turn it on under **Options** with **Allow Multiplayer Mods**. **Modded Multiplayer has only been tried outside the game, never with other players.** The question about mods had one evening in a real lobby. Mods can behave oddly online or end a match early. Please [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) what goes wrong.
+This is new, and off until you turn it on under **Options** with **Allow Multiplayer Mods**. **Modded Multiplayer has only been tried by one person alone, never with other players.** The question about mods had one evening in a real lobby. Mods can behave oddly online or end a match early. Please [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) what goes wrong.
 
 It adds **Modded Multiplayer** to Defilade's main menu, from the next **Play** on:
 
