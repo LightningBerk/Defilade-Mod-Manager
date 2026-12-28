@@ -65,6 +65,7 @@ The manager's window leads there by "Modded lobbies" at its foot (`src-tauri/src
 - People before bots: when a change takes seats away, bots go first. Whoever loses a seat all the same is named to the host.
 - Swap sides moves everybody to the seat across, bots included. The game takes a bot out as soon as a person sits down there, so all bots leave first and come back after the people.
 - Ready counts for the side it was pressed on. Whoever is moved to the other side by somebody else has to press it again. Players without the manager stay ready, because only their own game can change that.
+- Search and Destroy has team sizes of its own, from the game's list of them (`hunt_slots.gd`). Its armies are still chosen on the game's own lobby page.
 - Who can find a lobby is settled when it opens. The game has no way to change it later.
 
 ## Trying it

@@ -45,11 +45,14 @@ const MORE := {
 		"size_of_lobby", "lobby_word", "lobby_warn", "SKIRMISH"]},
 	"skirmish cap": {"logistics/skirmish_cap.gd": ["enabled", "KEY", "AUTO", "choice_of", "word", "lobby_forces"]},
 	"search and destroy bots": {"core/net_lobby.gd": ["hunt", "ai_seats"]},
+	"search and destroy teams": {"modes/hunt_slots.gd": ["LAYOUT_ORDER", "layout_word"],
+		"core/net_lobby.gd": ["hunt", "hunt_layout", "_set_layout"]},
 	"black fog": {"ui/black_fog.gd": ["off"]},
 	"runs on": {"core/lobby_host.gd": ["offered", "busy", "can_run", "seated", "by_hand", "value", "KEY_PICK"]},
 	"maps": {"world/map_gen.gd": ["from_code"], "ui/map_gen_preview.gd": ["let_go"]},
 }
 
+const HUNT := "SEARCH AND DESTROY"
 const LEAST_TICKETS := 20
 const MOST_TICKETS := 9999
 const TICKETS := [0, 20, 100, 200, 400, 1000]   # one line of buttons. Any other number can be typed beside them
@@ -178,6 +181,8 @@ func rows() -> Array:
 	elif lb.front_game():
 		_rows_front(lb, out)
 	elif not lb.sandbox():
+		if _with("search and destroy teams") and lb.hunt():
+			_row_hunt_teams(lb, out)
 		if _hunt(lb):
 			_row_bots(lb, out)
 		out[0].note = "Everything else about it is set on Defilade's own lobby page."
@@ -337,6 +342,17 @@ func _row_teams(lb, out: Array, push: bool) -> void:
 	elif now.x == 3:
 		row.note = "Blue, Red and Rebels, each against the other two."
 	out.append(row)
+
+
+func _row_hunt_teams(lb, out: Array) -> void:
+	var slots: Script = _s["modes/hunt_slots.gd"]
+	var now: Vector2i = lb.hunt_layout()
+	var all: Array = Array(slots.LAYOUT_ORDER)
+	all.sort_custom(func(a, b): return a.x * 100 + a.y < b.x * 100 + b.y)
+	var choices := []
+	for lay: Vector2i in all:
+		choices.append(_choice("%d,%d" % [lay.x, lay.y], String(slots.layout_word(lay.x, lay.y))))
+	out.append(_row("teams", "game", "Teams", "%d,%d" % [now.x, now.y], String(slots.layout_word(now.x, now.y)), choices))
 
 
 func _teams(lay: Vector2i) -> String:
@@ -591,6 +607,8 @@ func _do(lb, key: String, id: String, r: Dictionary) -> void:
 				lb.set_rts_data(_rts().KEY_RULES, id.get_slice(":", 0))
 		"tickets":
 			lb.set_rts_data(_rts().KEY_TICKETS, id)
+		"teams" when not lb.rts():
+			lb._set_layout(int(id.get_slice(",", 0)), int(id.get_slice(",", 1)))
 		"teams":
 			_rts().set_layout(lb, _seats().from_text(id))
 		"west", "east":
@@ -845,6 +863,12 @@ func _words(lb, fog: int) -> Dictionary:
 			out.rules.append("3v3" if three else "2v2")
 		else:
 			out.rules.append("%d defenders" % (3 if three else 2))
+	elif game == HUNT and _with("search and destroy teams"):
+		# Five against five until somebody chooses
+		var said := String(lb.rts_data("hlayout")).split(",")
+		var lay := Vector2i(int(said[0]), int(said[1])) if said.size() == 2 else Vector2i(2, 5)
+		if _s["modes/hunt_slots.gd"].LAYOUT_ORDER.has(lay):
+			out.rules.append(String(_s["modes/hunt_slots.gd"].layout_word(lay.x, lay.y)))
 	var bots_key := ""
 	if out.mode != "" and not front:
 		bots_key = _rts().KEY_BOTS
@@ -907,6 +931,8 @@ func keys(game: String) -> Array:
 			out.append_array([_s["logistics/front_bots.gd"].KEY, _s["logistics/front_bots.gd"].AI_KEY])
 		if _with("army cap"):
 			out.append(_s["logistics/army_cap.gd"].KEY)
+	elif game == HUNT and _with("search and destroy teams"):
+		out.append_array(["hlayout", "ai", "hground"])
 	return out
 
 
@@ -916,7 +942,7 @@ func _is_front(game: String) -> bool:
 
 func _all_keys() -> Array:
 	var out := keys(_rts().WORD)
-	for key in keys(_games().FRONTLINES):
+	for key in keys(_games().FRONTLINES) + keys(HUNT):
 		if not out.has(key):
 			out.append(key)
 	return out
