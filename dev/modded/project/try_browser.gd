@@ -86,6 +86,12 @@ class Line extends RefCounted:
 	func join(id: int) -> void:
 		joined.append(id)
 
+	func joining() -> int:
+		return 0
+
+	func stop_joining() -> void:
+		pass
+
 	func missing(_needs) -> Array:
 		return []
 
@@ -146,7 +152,7 @@ func run(t: Node) -> void:
 	hub.consent_rules = plain
 	hub.look = _t.api.load_script("modded_look.gd").new(plain)
 	hub.parts = {"create": Other, "join_page": Other, "room": Other}
-	for name in ["browser", "browser_rules", "browser_search", "told", "mods_view"]:
+	for name in ["browser", "browser_pick", "browser_rules", "browser_search", "told", "mods_view"]:
 		hub.parts[name] = _t.api.load_script("modded_%s.gd" % name)
 	hub.told = hub.parts.told.new(plain)
 	# Stand-ins for the parts that compare a lobby's mods with ours and say what it plays.
@@ -278,7 +284,7 @@ func _middle(c: Control) -> Vector2:
 
 
 func _titles() -> Array:
-	return page._list.get_children().map(func(l): return l.get_node("Cells/title/Upper").text)
+	return page._list.get_children().map(func(l): return l.get_node("Cells/title/First/Upper").text)
 
 
 func _again() -> void:

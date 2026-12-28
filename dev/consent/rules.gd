@@ -263,7 +263,7 @@ func strangers() -> void:
 	ok("nor a name that looks like nothing", Consent.plain("\u2800\u3000\uffa0\u2003", 60) == "" and Consent.plain("a\u3000b", 60) == "a b")
 	ok("no piles of other signs either", Consent.plain("ab" + "\u20dd".repeat(30) + "\u0e47".repeat(30), 60).length() == 4)
 	ok("Thai, Arabic and Hebrew stay as they are", ["\u0e17\u0e35\u0e48\u0e19\u0e31\u0e48\u0e19", "\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f", "\u05e9\u05c1\u05b8\u05dc\u05d5\u05b9\u05dd"].all(func(t): return Consent.plain(t, 60) == t))
-	ok("a number that's too large", Consent.unpack("[%s]" % good.replace("1,0,", "1e300,1e300,"))[0].page == 10000000)
+	ok("a number that's too large", Consent.unpack("[%s]" % good.replace("1,0,", "999999999999999,999999999999999,"))[0].page == 10000000)
 
 # The label isn't part of the files, so two players can have the same files and different labels.
 # What runs has to be the same for both, and what the pop-up said.

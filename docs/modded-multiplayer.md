@@ -20,7 +20,7 @@ The code is in `crates/dmm-core/lobby/modded/`. In the game's mods folder the fi
 | `hub.gd` | Holds the parts together, puts the button into the menu, opens and closes the window |
 | `line.gd` | The game's lobby: open, join, leave, people, chat, START |
 | `window.gd`, `look.gd` | The frame around every page, and what pages are made of |
-| `browser*.gd` | The list: asking Steam, sorting and filtering, the page |
+| `browser*.gd` | The list: asking Steam, sorting and filtering, the page, and the list of mods or games to choose from |
 | `told.gd`, `mods_view.gd` | What a lobby says about its mods, and how that list looks |
 | `create.gd`, `rules.gd`, `settings.gd`, `setups.gd` | Opening a lobby, the match settings, saved set-ups |
 | `maps.gd`, `maps_book.gd` | The map |
@@ -43,6 +43,14 @@ Only its owner can write these. All of it can come from a stranger, so it is cle
 
 Mods that a player keeps to themselves are never in it, so no text may say that it names all mods. It doesn't say where the host is either. Joining is no yes to anything: the question about mods comes in the lobby (`lobby-consent.md`).
 
+## The list
+
+- With more lobbies than Steam gives for one question (100), it asks once more, only for those that can be joined. One after the other, through the game's own queue, and never while the player is joining.
+- Lobbies with a Steam friend in them stand first, also those that are only for friends. They carry a framed mark, because a stranger can write "friend" into a name. Who that is comes from the player's own Steam (`getFriendGamePlayed`), never from a lobby, and nothing about it goes anywhere. Tried with a made-up Steam only.
+- The numbers beside mods and games count what the other filters leave, so no choice there leads to an empty list.
+- A line names those mods first that were searched for, then those that are missing here.
+- Joining ends after 20 seconds without an answer, or with Back. If Steam lets the player in later, the game leaves again by itself.
+
 ## Pages and panels
 
 A page is a Control with `setup(hub)`, `opened(arg)`, `closed()`, `refresh()`, `title()`, `foot()` and `back()`. A panel has the first four. `refresh` comes at most once a frame and may not take away focus or text. `foot` gives the buttons: `{"text", "press", "main", "off", "careful"}`, where `off` says why it can't be pressed, and `careful`, as with Start, that it takes no press for a second if the page didn't have it before, and that the focus doesn't jump there. A button that only changes its words has a line in `SAME` in `window.gd`. A page whose main button matters more than the first thing in it can have `wants_foot() -> true`, and the focus begins there. Whoever has the focus at the foot keeps it on the button with the same name, or on the one that takes its place, and what waits for the player (`main`) is at the far right, never "Leave". `back_words()` is for a page whose way back leads somewhere special, as in the room: the menu, while the player stays in the lobby. News at the foot goes when a page opens, so say it after `go`.
@@ -50,6 +58,14 @@ A page is a Control with `setup(hub)`, `opened(arg)`, `closed()`, `refresh()`, `
 The window makes everything on the pages larger (`_fit` in `window.gd`), by a button at its top right and a little by itself in small windows. So a page has to fit into 1280 x 720 of its own pixels, and whoever compares its places with those of the viewport divides by the scale of the canvas.
 
 The manager's window leads there by "Modded lobbies" at its foot (`src-tauri/src/lobby/way.js`), which also turns the menu on. `npm run preview` shows it with `/?state=agreed`.
+
+## Hosting
+
+- What most hosts change (game, mode, tickets, teams, map) stands open at the top of the room's Match tab. Everything else shows its value and opens with a press.
+- People before bots: when a change takes seats away, bots go first. Whoever loses a seat all the same is named to the host.
+- Swap sides moves everybody to the seat across, bots included. The game takes a bot out as soon as a person sits down there, so all bots leave first and come back after the people.
+- Ready counts for the side it was pressed on. Whoever is moved to the other side by somebody else has to press it again. Players without the manager stay ready, because only their own game can change that.
+- Who can find a lobby is settled when it opens. The game has no way to change it later.
 
 ## Trying it
 

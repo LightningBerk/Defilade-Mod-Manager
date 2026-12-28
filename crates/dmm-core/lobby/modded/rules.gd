@@ -14,7 +14,7 @@ extends RefCounted
 const NEEDS := {
 	"core/net_lobby.gd": ["lobby", "state", "seats", "i_am_owner", "map_word", "set_map_word", "rts",
 		"front_game", "sandbox", "seats_now", "side_members", "fog_level", "rts_data", "set_rts_data",
-		"fit_members", "_arbitrate", "owner_id"],
+		"fit_members", "_arbitrate", "owner_id", "members", "seat_of"],
 	"core/lobby_games.gd": ["games", "soon_games", "shown", "game", "game_of", "listed", "next_game",
 		"fronts", "first_front", "is_front_word", "front_generated", "_roll_first", "FRONTLINES", "KEY_FRONT", "KEY_SOON"],
 	"modes/rts_lobby.gd": ["rules", "lines", "tickets", "layout", "set_layout", "three", "armies",
@@ -52,7 +52,7 @@ const MORE := {
 
 const LEAST_TICKETS := 20
 const MOST_TICKETS := 9999
-const TICKETS := [0, 20, 50, 100, 200, 400, 600, 800, 1000, 2000]
+const TICKETS := [0, 20, 100, 200, 400, 1000]   # one line of buttons. Any other number can be typed beside them
 const SHORT_WAYS := [20, 1000]        # Conquest with these is one press away
 const LEAST_CAP := 10
 const MOST_CAP := 200                # the game takes no more from a lobby
@@ -305,16 +305,16 @@ func _row_tickets(lb, out: Array) -> void:
 	for n in TICKETS:
 		choices.append(_choice(n, "Usual" if n == 0 else str(n)))
 	var row := _row("tickets", "game", "Tickets", now, "Usual" if now <= 0 else str(now), choices)
-	row.number = [LEAST_TICKETS, MOST_TICKETS, "a side"]
+	row.number = [LEAST_TICKETS, MOST_TICKETS, ""]
 	if now <= 0:
 		row.note = "150 a side, unless an update of Defilade changes it." if not _rts().infantry(lb) \
 			else "More on a larger map: Defilade decides."
 	elif now < 100:
-		row.note = "A short match: every man lost costs one of these %d." % now
+		row.note = "A short match: every man lost costs his side one of these %d." % now
 	elif now >= 1000:
 		row.note = "A long match. Losing flags empties any number in the same time, so what grows is how many men each side can lose."
 	else:
-		row.note = "Every man lost costs one, a lost base 25. Flags drain the rest."
+		row.note = "For each side. Every man lost costs one, a lost base 25. Flags drain the rest."
 	out.append(row)
 
 
@@ -331,7 +331,7 @@ func _row_teams(lb, out: Array, push: bool) -> void:
 			off = "Breakthrough has only two sides."
 		choices.append(_choice(_seats().to_text(lay), _teams(lay), off))
 	choices.sort_custom(func(a, b): return _size_of(a.id) < _size_of(b.id))
-	var row := _row("teams", "sides", "Teams", _seats().to_text(now), _teams(now), choices)
+	var row := _row("teams", "game", "Teams", _seats().to_text(now), _teams(now), choices)
 	if now.x > 3:
 		row.note = "%d players, everybody for themselves." % now.x
 	elif now.x == 3:
@@ -368,10 +368,16 @@ func _row_bots(lb, out: Array) -> void:
 	var now: String = kinds.keys()[0] if kinds.size() == 1 else ""
 	var shown := "None" if held.is_empty() else ("%d, %s" % [held.size(), _text_of(choices, now) if now != "" else "mixed"])
 	var row := _row("bots", "sides", "Bots", now, shown, choices if not held.is_empty() and choices.size() > 1 else [])
-	row.acts = [{"id": "against", "text": "Play against bots"}, {"id": "fill", "text": "Fill every seat"}]
+	var free: bool = not _free_seats(lb).is_empty()
+	if free or not held.is_empty():
+		row.acts.append({"id": "against", "text": "Play against bots"})
+	if free:
+		row.acts.append({"id": "fill", "text": "Fill every seat"})
 	if not held.is_empty():
 		row.acts.append({"id": "none", "text": "No bots"})
-	if _free_seats(lb).is_empty() and not held.is_empty():
+	if not free and held.is_empty():
+		row.note = "Every seat is taken, so there is no room for one."
+	elif not free:
 		row.note = "No seat is free for anybody who joins. Take a bot out to make room."
 	elif held.is_empty():
 		row.note = "An empty seat stays empty."
@@ -402,7 +408,7 @@ func _rows_front(lb, out: Array) -> void:
 			[_choice(0, "Frontlines"), _choice(1, "Conquest")], "The towns are flags, and tickets decide." if cq else ""))
 	if _with("frontlines teams") and lb.front_three_on:
 		var n := int(lb.front_seats())
-		out.append(_row("seats", "sides", "Defenders" if defend else "Teams", n, str(n) if defend else "%dv%d" % [n, n],
+		out.append(_row("seats", "game", "Defenders" if defend else "Teams", n, str(n) if defend else "%dv%d" % [n, n],
 			[_choice(2, "2" if defend else "2v2"), _choice(3, "3" if defend else "3v3")]))
 	if defend:
 		_rows_waves(lb, out)
@@ -541,12 +547,30 @@ func change(key: String, to) -> String:
 		id = str(int(id))
 	elif picked[0].off != "":
 		return picked[0].off
+	var sat := _sitting(lb)
 	_do(lb, key, id, r)
+	_people_first(lb, sat)
 	if key == "bots":
 		return ""
 	# The game's own functions have the last word. Say so if they thought otherwise.
 	var after := row(key)
 	return "" if after.get("now", "") == id else "Defilade didn't take that for %s." % r.label
+
+
+func _sitting(lb) -> Array:
+	return lb.members.keys().filter(func(id): return String(lb.seat_of(id)) != "")
+
+
+# With fewer seats than before, the game leaves the bots where they are and people without a seat. People matter more: as
+# many bots go as people have lost theirs, and the game gives them the seats that are free then.
+func _people_first(lb, sat: Array) -> void:
+	var lost := sat.filter(func(id): return lb.members.has(id) and String(lb.seat_of(id)) == "").size()
+	var held := bots()
+	if lost == 0 or held.is_empty():
+		return
+	for seat in held.keys().slice(-lost):
+		held.erase(seat)
+	_put_bots(lb, held)
 
 
 func _do(lb, key: String, id: String, r: Dictionary) -> void:
@@ -555,9 +579,13 @@ func _do(lb, key: String, id: String, r: Dictionary) -> void:
 			var ring: Array = _games().games()
 			_jump(ring.size(), ring.find(r.now), ring.find(id), func(): _games().next_game(lb))
 		"rules":
-			# Legacy has no tickets. A number left behind would come back with the next Conquest.
+			# Legacy has no tickets. A number left behind would come back with the next Conquest. Between Conquest and
+			# supply lines a number of one's own stays, unless it is one that has a button of its own.
+			var had := String(lb.rts_data(_rts().KEY_TICKETS))
 			var n := id.get_slice(":", 1) if id.contains(":") else ""
-			if String(lb.rts_data(_rts().KEY_TICKETS)) != n:
+			if n == "" and (id == "supply" or (id == "conquest" and r.now == "supply" and not int(had) in SHORT_WAYS)):
+				n = had
+			if had != n:
 				lb.set_rts_data(_rts().KEY_TICKETS, n)
 			if r.now != "push" and not _rts().infantry(lb):
 				lb.set_rts_data(_rts().KEY_RULES, id.get_slice(":", 0))
@@ -736,6 +764,19 @@ func _free_seats(lb) -> Array:
 	return lb.seats_now().filter(func(s): return int(lb.seats.get(s, 0)) == 0 and not held.has(s))
 
 
+## For seats.gd, when people change places: takes all bots out and gives back what puts them in again, each on the seat
+## that `to` has for theirs. In between, because the game takes a bot out as soon as somebody sits down there.
+func move_bots(to: Dictionary) -> Callable:
+	var held := {}
+	var now := bots()
+	if now.is_empty():
+		return func(): pass
+	for seat in now:
+		held[to.get(seat, seat)] = now[seat]
+	_put_bots(_lobby(), {})
+	return func(): _put_bots(_lobby(), held)
+
+
 func _put_bots(lb, held: Dictionary) -> void:
 	if _hunt(lb):
 		lb.set_rts_data("ai", ",".join(PackedStringArray(held.keys())))
@@ -809,7 +850,13 @@ func _words(lb, fog: int) -> Dictionary:
 		bots_key = _rts().KEY_BOTS
 	elif front and _with("frontlines bots"):
 		bots_key = _s["logistics/front_bots.gd"].KEY
-	var held: int = lb.rts_data(bots_key).split(",", false).size() if bots_key != "" else 0
+	var there: Array = []
+	if bots_key != "" and front:
+		there = _seats().seats(2, 3 if _with("frontlines teams") and lb.rts_data(_s["core/net_lobby.gd"].KEY_FRONT_SEATS) == "3" else 2)
+	elif bots_key != "":
+		var lay: Vector2i = _rts().layout(lb)
+		there = _seats().seats(clampi(lay.x, 1, 6), clampi(lay.y, 1, 6))     # a listed lobby can claim any number
+	var held := _bots_in(lb, bots_key, there)
 	if held > 0:
 		out.rules.append("1 bot" if held == 1 else "%d bots" % mini(held, 17))
 	if fog == 0 and not game == "SANDBOX":
@@ -817,6 +864,23 @@ func _words(lb, fog: int) -> Dictionary:
 	elif fog == 2:
 		out.rules.append("Black fog")
 	return out
+
+
+# The game leaves bots in its text whose seat is gone or taken by a person, and doesn't count them either.
+func _bots_in(lb, key: String, there: Array) -> int:
+	if there.is_empty():
+		return 0
+	var taken := {}
+	for part in lb.rts_data("seats").split(",", false).slice(0, 40):
+		# Not read as a number: a huge one from a stranger's lobby would write into the log each time.
+		if part.get_slice(":", 1).lstrip("0") != "":
+			taken[part.get_slice(":", 0)] = true
+	var found := {}
+	for part in lb.rts_data(key).split(",", false).slice(0, 40):
+		var seat: String = part.get_slice(":", 0)
+		if there.has(seat) and not taken.has(seat):
+			found[seat] = true
+	return found.size()
 
 
 # --- Saved set-ups -----------------------------------------------------------------------------
@@ -871,41 +935,45 @@ func take() -> Dictionary:
 	return out
 
 
-## Set-ups to begin with: [{"id", "name", "words"}]. Only what this version of the game offers.
+## Set-ups to begin with: [{"id", "name", "about", "words"}]. Only what this version of the game offers.
 func picks() -> Array:
 	if problem != "":
 		return []
 	var games := _games()
 	var there: Array = games.games().filter(func(g): return not games.soon_games().has(g))
 	var out := []
-	var add := func(game: String, name: String, more: Dictionary) -> void:
+	var add := func(game: String, name: String, about: String, more: Dictionary) -> void:
 		if there.has(game):
 			var words := {"map": String(games.first_front()) if _is_front(game) else game}
 			words.merge(more)
-			out.append({"id": "%s %d" % [game, out.size()], "name": name, "words": words})
+			out.append({"id": "%s %d" % [game, out.size()], "name": name, "about": about, "words": words})
 	var rts := _rts()
-	var skirmish := func(name: String, rule: String, tickets: String, teams: String, bots_too := false) -> void:
+	var skirmish := func(name: String, about: String, rule: String, tickets: String, teams: String, bots_too := false) -> void:
 		var more := {rts.KEY_RULES: rule, rts.KEY_LAYOUT: teams}
 		if tickets != "":
 			more[rts.KEY_TICKETS] = tickets
 		if bots_too:
 			var kind: String = _s["logistics/rts_seat.gd"].ids()[0]
 			more[rts.KEY_BOTS] = "e1:%s,e2:%s" % [kind, kind]
-		add.call(rts.WORD, name, more)
+		add.call(rts.WORD, name, about, more)
 	if _with("conquest") and not _s["modes/rts_conquest.gd"].off:
-		skirmish.call("Conquest", "conquest", "", "2x2")
-		skirmish.call("Conquest 20", "conquest", "20", "2x2")
-		skirmish.call("Conquest 1000", "conquest", "1000", "2x2")
-	skirmish.call("Legacy", "legacy", "", "2x2")
+		skirmish.call("Conquest", "Hold the flags, with the usual tickets", "conquest", "", "2x2")
+		skirmish.call("Conquest 20", "20 tickets a side: every man counts", "conquest", "20", "2x2")
+		skirmish.call("Conquest 1000", "1000 tickets a side: room for heavy losses", "conquest", "1000", "2x2")
+	skirmish.call("Legacy", "No tickets: take the enemy's base", "legacy", "", "2x2")
 	if _with("bots") and _s["logistics/rts_seat.gd"].on and not _s["logistics/rts_seat.gd"].ids().is_empty():
-		skirmish.call("Two against two bots", "conquest", "", "2x2", true)
-	add.call(String(games.FRONTLINES), "Frontlines", {})
+		skirmish.call("Two against two bots", "You and a friend on one side", "conquest", "", "2x2", true)
+	add.call(String(games.FRONTLINES), "Frontlines", _about(games.FRONTLINES), {})
 	if _with("defend"):
-		add.call(String(_s["modes/front_defend.gd"].LOBBY_WORD), "Defend together",
+		add.call(String(_s["modes/front_defend.gd"].LOBBY_WORD), "Defend together", _about("DEFEND"),
 			{_s["modes/front_infantry.gd"].KEY: "defend"} if _with("frontlines infantry") else {})
 	if _with("infantry"):
-		add.call(String(_s["modes/infantry_mode.gd"].WORD), "Infantry", {rts.KEY_LAYOUT: "2x2"})
+		add.call(String(_s["modes/infantry_mode.gd"].WORD), "Infantry", _about("INFANTRY"), {rts.KEY_LAYOUT: "2x2"})
 	return out
+
+
+static func _about(game: String) -> String:
+	return String(ABOUT.get(game, "")).trim_suffix(".")
 
 
 ## A set-up in one line, such as "Skirmish · Conquest 1000 · 2v2".
@@ -949,6 +1017,7 @@ func put(words: Dictionary) -> String:
 			words[key] = "%d/%d" % [int(words[key].get_slice("/", 0)), Time.get_ticks_usec()]
 	if String(lb.rts_data(_games().KEY_SOON)) != "":
 		lb.set_rts_data(_games().KEY_SOON, "")
+	var sat := _sitting(lb)
 	if String(lb.map_word()) != word:
 		lb.set_map_word(word, true)
 	for key: String in _all_keys():
@@ -957,5 +1026,6 @@ func put(words: Dictionary) -> String:
 			lb.set_rts_data(key, text)
 	lb.fit_members()
 	lb._arbitrate()
+	_people_first(lb, sat)
 	_games()._roll_first(lb)
 	return why

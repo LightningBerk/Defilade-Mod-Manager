@@ -252,6 +252,8 @@ func _build() -> void:
 			frame.add_child(both)
 		else:
 			frame.add_child(panel)
+		if entry[0] == "settings":
+			panel.wants_map.connect(_show_tab.bind("maps"))
 		_panels[entry[0]] = panel
 		_frames[entry[0]] = frame
 		var tab: Button = _look.chip(entry[1])
@@ -430,11 +432,15 @@ func _draw_head() -> void:
 	var about := PackedStringArray()
 	if _panels.settings.has_method("summary"):
 		about.append(_look.plain(_panels.settings.summary(), 160))
-	var map := str(_words_now().get("map", ""))
-	if map != "":
-		about.append(map)
+	# Before the map: the end of a long line is cut off
 	if _line.locked():
 		about.append("with a password")
+	var words := _words_now()
+	var map := str(words.get("map", ""))
+	if map != "":
+		# Season and size: what people want to know of a map before they look at it.
+		var detail := Array(str(words.get("detail", "")).split(", ", false)).slice(0, 2)
+		about.append(", ".join(PackedStringArray([map] + detail.map(func(part): return part.left(1).to_lower() + part.substr(1)))))
 	_set_text(_about, "  ·  ".join(about))
 
 
@@ -834,7 +840,9 @@ func _draw_tools() -> void:
 		if _line.locked():
 			tools.append(["Remove password", _open_to_all])
 		if _seats.why_no_move() == "" and _people_here().filter(func(p): return p.seat != "").size() > 1:
-			tools.append(["Shuffle players", func(): _tell(_seats.shuffle())])
+			tools.append(["Shuffle", func(): _tell(_seats.shuffle())])
+			if not _seats.opposite().is_empty():
+				tools.append(["Swap sides", func(): _tell(_seats.swap_sides(_panels.settings.rules.move_bots))])
 	var shown := str(tools.map(func(t): return t[0]))
 	if shown == _tools_shown:
 		return
@@ -884,6 +892,11 @@ func _tell_people(people: Array) -> void:
 	var me: int = _line.me()
 	var seat := str(where.get(me, ""))
 	if _where.get(me, "") != "" and seat != _where[me] and seat != _asked_for:
+		# Whoever was ready was ready for the side they sat on.
+		var was := _side_of(_where[me])
+		if _am_ready() and not _line.i_am_owner() and _line.phase() == "open" and seat != "" and was >= 0 and was != _side_of(seat):
+			_line.set_ready(false)
+			_note("You are on the other side now, so you aren't ready any more.")
 		_note("You sit at %s now." % _seats.words_for(seat) if seat != "" else "You have no seat any more.")
 	if seat != "" and seat == _asked_for:
 		_asked_for = ""
@@ -893,6 +906,13 @@ func _tell_people(people: Array) -> void:
 		_moving = 0
 	if not now.has(_sure) and not people.any(func(p): return p.id == _sure):
 		_sure = 0
+
+
+func _side_of(seat: String) -> int:
+	for side in _seats.sides():
+		if side.seats.any(func(one): return one.seat == seat):
+			return side.side
+	return -1
 
 
 func _words_now() -> Dictionary:

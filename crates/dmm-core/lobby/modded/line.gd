@@ -13,9 +13,11 @@ signal failed(why: String)           # opening or joining didn't work
 
 const LABEL := "dmm_modded"
 const VERSION := "1"
+const NO_NAME := "a player"          # as the game says it
 const MOST_TITLE := 40
 const MOST_LINES := 100
 const NO_ANSWER := 20.0              # seconds until opening counts as failed
+const JOIN_ANSWER := 20.0            # and joining
 const LOST := 60.0                   # after that, no answer will come any more
 const LOOK_EVERY := 0.5
 const NEEDS := {
@@ -32,15 +34,19 @@ var _link: Node                      # its line to Steam
 var _door: Script
 var _scripts := {}
 var _get_game: Callable
+var _rules                           # consent.gd: which letters nobody can see
 
 var _ours := 0
 var _owner := 0
 var _opening := {}                   # what the lobby is to carry, while Steam opens it
 var _late := false                   # given up, but Steam may still answer
+var _asked = null                    # the game's own note of our wish, while it waits for Steam
 var _wait := 0.0
 var _joining := 0
+var _join_wait := 0.0
 var _wanted := false                 # leaving was the player's wish
 var _lost := false                   # out of our lobby, and nobody has heard it yet
+var _unlabelled := 0                 # a lobby that isn't ours any more, although we are still in it
 var _lines := []
 var _count := 0
 var _next := 0.0
@@ -48,12 +54,15 @@ var _looking := false
 var _opened := 0                     # the lobby that this PC opened last
 
 
-func setup(get_game: Callable) -> void:
+func setup(get_game: Callable, rules = null) -> void:
 	_get_game = get_game
+	_rules = rules
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 func _process(seconds: float) -> void:
+	if _wait > 0.0 and _is_another_wanted():
+		_forget_opening()
 	if _wait > 0.0:
 		_wait -= seconds
 		if _wait <= 0.0:
@@ -64,6 +73,11 @@ func _process(seconds: float) -> void:
 				_late = true
 				_wait = LOST - NO_ANSWER
 				failed.emit("Steam didn't answer. Try again in a minute.")
+	if _joining != 0:
+		_join_wait -= seconds
+		if _join_wait <= 0.0:
+			stop_joining()
+			failed.emit("Steam didn't answer. Try again, or choose another lobby.")
 	_next -= seconds
 	if _next <= 0.0:
 		_next = LOOK_EVERY
@@ -162,6 +176,8 @@ func why_not() -> String:
 		return "Steam is still opening a lobby. Try again in a moment."
 	if _lb.in_lobby():
 		return "Leave the lobby you are in first."
+	if _joining != 0:
+		return "You are on the way into a lobby already."
 	if _lb._making():
 		return "The game is opening a lobby. Try again in a moment."
 	return ""
@@ -180,7 +196,10 @@ func open(what: Dictionary) -> void:
 	_opening = what.duplicate(true)
 	_opening["ours"] = true
 	_wait = NO_ANSWER
+	_asked = null
 	_lb.host(what.get("public", true) == true)
+	var asked = _lb.get("_makes")
+	_asked = asked.back() if asked is Array and not asked.is_empty() else null
 	# The game says nothing if it refuses, for example during a quick match.
 	if not _opening.is_empty() and not _lb._making():
 		_opening = {}
@@ -188,16 +207,31 @@ func open(what: Dictionary) -> void:
 		failed.emit("Defilade can't open a lobby right now. Leave the quick match first.")
 
 
+# Whether the player asked the game for another lobby after ours, on its own page or by a quick match. Nobody can tell
+# then to which wish Steam's next answer belongs. The last wish counts, so what comes is left as the game made it.
+func _is_another_wanted() -> bool:
+	var asked = _lb.get("_makes") if is_instance_valid(_lb) else null
+	return _asked != null and asked is Array and asked.any(func(one): return not is_same(one, _asked))
+
+
+func _forget_opening() -> void:
+	_opening = {}
+	_late = false
+	_wait = 0.0
+	_asked = null
+
+
 # The game has just made the lobby and called it one of its own. Steam sends all of a lobby's texts together a
 # moment later, so with our label in the same call nobody ever sees it in the normal list.
 func _on_created(result: int, id: int) -> void:
 	if _opening.is_empty() and not _late:
 		return
+	if _is_another_wanted():
+		_forget_opening()
+		return
 	var what := _opening
 	var too_late := _late
-	_opening = {}
-	_late = false
-	_wait = 0.0
+	_forget_opening()
 	if result != 1:
 		if not too_late and not what.is_empty():
 			failed.emit("Steam couldn't open a lobby (%d)." % result)
@@ -228,11 +262,28 @@ func join(id: int) -> void:
 		failed.emit(why)
 		return
 	_joining = id
+	_join_wait = JOIN_ANSWER
 	_lb.join(id)
 	# As above: refused without a word.
 	if _joining == id and _lb.lobby != id and _lb.get("_pending") is int and _lb.get("_pending") != id:
 		_joining = 0
 		failed.emit("Defilade can't join a lobby right now. Leave the quick match first.")
+
+
+## The lobby that we are on the way into, or 0.
+func joining() -> int:
+	return _joining
+
+
+## The player doesn't want to wait any longer. If Steam still lets us in later, the game leaves again by itself.
+func stop_joining() -> void:
+	if _joining == 0:
+		return
+	var was := _joining
+	_joining = 0
+	# Only this one. The player may have taken somebody's invitation meanwhile.
+	if is_instance_valid(_lb) and int(_lb.lobby) == 0 and _lb.get("_pending") in [was, null]:
+		_lb.leave()
 
 
 func leave() -> void:
@@ -258,6 +309,9 @@ func _tell_left() -> void:
 		return
 	_lost = false
 	var why := str(_lb.status) if is_instance_valid(_lb) else ""
+	if not _wanted and _unlabelled != 0 and is_instance_valid(_lb) and int(_lb.lobby) == _unlabelled:
+		why = "This is no modded lobby any more. You are still in it: Multiplayer in the main menu shows it."
+	_unlabelled = 0
 	left.emit("" if _wanted else why if why != "" else "The lobby is closed, or you are no longer in it.")
 
 
@@ -274,6 +328,7 @@ func _look() -> void:
 		if int(_lb.lobby) == _ours and _link.lobby_data(_ours, "game") == "":
 			_looking = false
 			return
+		_unlabelled = _ours if int(_lb.lobby) == _ours else 0
 		_ours = 0
 		_owner = 0
 		_lines = []
@@ -322,10 +377,16 @@ func i_am_owner() -> bool:
 func people() -> Array:
 	var out := []
 	for id in _lb.members if number() != 0 else {}:
-		out.append({"id": int(id), "name": str(_lb.name_of(id)), "seat": str(_lb.seat_of(id)), "ready": _lb.is_ready(id) == true, "owner": int(id) == int(_lb.owner_id),
+		out.append({"id": int(id), "name": _name_of(id), "seat": str(_lb.seat_of(id)), "ready": _lb.is_ready(id) == true, "owner": int(id) == int(_lb.owner_id),
 			"waits_at_door": _door.lets_sit(_lb, id) != true, "removed": _door.kicked(_lb, id) == true})
 	out.sort_custom(func(a, b): return a.owner and not b.owner)
 	return out
+
+
+# A name of nothing but unseen letters counts as none. A line without a name would look like one of ours.
+func _name_of(id: int) -> String:
+	var said := str(_lb.name_of(id))
+	return said if _rules == null or _rules.plain(said, 32) != "" else NO_NAME
 
 
 ## The names of the seats that the mode has now.
@@ -373,7 +434,7 @@ func _on_message(id: int, user: int, text: String, _kind: int) -> void:
 	if number() == 0 or id != _ours or _door.lets_sit(_lb, user) != true:
 		return
 	_count += 1
-	_lines.append({"n": _count, "id": user, "name": str(_lb.name_of(user)), "text": text.left(120)})
+	_lines.append({"n": _count, "id": user, "name": _name_of(user), "text": text.left(120)})
 	if _lines.size() > MOST_LINES:
 		_lines.pop_front()
 	changed.emit()

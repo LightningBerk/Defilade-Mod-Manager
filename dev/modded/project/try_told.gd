@@ -209,6 +209,6 @@ func at_random() -> void:
 			var at := randi_range(0, t.length())
 			m[key] = t.left(at) + ["", "[", "]", ",", "\"", "9", "null", "-", "{", "\\u0000", "é"].pick_random() + t.substr(at + randi_range(0, 3))
 		var found := read(m)
-		fine = fine and found.size() == 8 and found.count >= found.mods.size() and found.mods.all(func(x): return x.size() == 8 and x.name != "") and told.line(found) != ""
+		fine = fine and found.size() == 9 and found.count >= found.mods.size() and found.mods.all(func(x): return x.size() == 8 and x.name != "") and told.line(found) != ""
 		told.gaps(found)
 	ok("5000 lists with something broken in them", fine)
