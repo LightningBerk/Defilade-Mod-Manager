@@ -419,3 +419,17 @@ fn removed_songs_leave_their_stations_until_they_come_back() {
     t.store.empty_removed().unwrap();
     assert_eq!(on(), ids[1..]);
 }
+
+#[test]
+fn takes_the_cover_beside_a_song() {
+    let t = start();
+    let cover_of = |name| t.store.file_of(&add(&t, &[name])[0], true);
+    fs::write(t.from.join("cover.jpg"), "not a picture").unwrap();
+    assert!(cover_of("a.wav").is_none());
+    let red = image::RgbImage::from_pixel(300, 200, image::Rgb([200, 20, 20]));
+    red.save(t.from.join("folder.png")).unwrap();
+    // Another song, or the library knows it already.
+    let two = add(&t, &["a.wav", "b.wav"]);
+    let small = image::open(t.store.file_of(&two[1], true).unwrap()).unwrap();
+    assert!(small.width() == small.height() && small.to_rgb8()[(5, 5)][0] > 150);
+}

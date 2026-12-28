@@ -92,7 +92,9 @@ impl Meter {
             }
             self.count += 1;
             if self.count == self.tenth {
-                self.tenths.push(self.sum / self.tenth as f64);
+                // One channel comes out of both loudspeakers, so it is heard as two.
+                let heard = if self.filters.len() == 1 { 2.0 } else { 1.0 };
+                self.tenths.push(self.sum * heard / self.tenth as f64);
                 (self.count, self.sum) = (0, 0.0);
             }
         }
@@ -162,6 +164,14 @@ mod tests {
             assert!((heard + 23.0).abs() < 0.1, "{heard} at {rate}");
             assert!((meter.gain() - 5.0).abs() < 0.11);
         }
+        // The same in one channel is as loud, because it comes out of both loudspeakers.
+        let gain = |channels: usize| {
+            let mut meter = Meter::new(48_000, channels);
+            let tone = (0..240_000).flat_map(|i| vec![(i as f32 * 0.13).sin() * 0.1; channels]);
+            meter.hear(&tone.collect::<Vec<_>>());
+            meter.gain()
+        };
+        assert_eq!(gain(1), gain(2));
         let mut silence = Meter::new(48_000, 1);
         silence.hear(&vec![0.0; 100_000]);
         assert_eq!(silence.gain(), 0.0);

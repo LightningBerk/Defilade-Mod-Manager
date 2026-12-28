@@ -11,10 +11,15 @@ const radioPlayer = (window.radioPlayer = {
   onend() {},
   ontick() {},
 
-  load(bytes, volume) {
-    this.pause();
+  /** To be called right in a press, because a window may refuse to begin with sound later. */
+  wake() {
     this.output ??= new AudioContext();
     if (!this.loud) (this.loud = this.output.createGain()).connect(this.output.destination);
+    this.output.resume();
+  },
+
+  load(bytes, volume) {
+    this.pause();
     const head = new DataView(bytes);
     const channels = head.getUint16(22, true);
     const samples = new Int16Array(bytes, 44);
@@ -31,7 +36,9 @@ const radioPlayer = (window.radioPlayer = {
     if (!this.paused || !this.song) return;
     this.paused = false;
     this.onchange();
-    await this.output.resume();
+    // Without anything to play on, this waits for ever.
+    const late = new Promise((_, no) => setTimeout(() => no("Nothing to hear it on was found on this PC."), 5000));
+    await Promise.race([this.output.resume(), late]);
     if (!this.paused && !this.source) this.start();
   },
 
@@ -69,6 +76,7 @@ const radioPlayer = (window.radioPlayer = {
   /** Forgets the song, which can take 200 MB. */
   empty() {
     this.pause();
+    this.output?.suspend();
     Object.assign(this, { song: null, time: 0, length: 0 });
   },
 
@@ -91,8 +99,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   /** Presses play or pause for a song. `ids` is the list it is in, for the button Next. */
   radio.listen = async (song, ids = []) => {
-    if (song === id && !loading) return void (player.paused ? player.play() : player.pause());
+    const failed = (e) => {
+      if (id !== song) return;
+      radio.quiet();
+      radio.failed(e?.name ? "This song can't be played here. It may still play in the game." : e);
+    };
+    if (song === id && !loading) return void (player.paused ? player.play().catch(failed) : player.pause());
     player.empty();
+    player.wake();
     [id, then, loading, bar] = [song, ids, true, null];
     radio.draw();
     try {
@@ -104,9 +118,7 @@ document.addEventListener("DOMContentLoaded", () => {
       loading = false;
       await player.play();
     } catch (e) {
-      if (id !== song) return;
-      radio.quiet();
-      radio.failed(e?.name ? "This song can't be played here. It may still play in the game." : e);
+      failed(e);
     }
   };
   radio.quiet = () => {

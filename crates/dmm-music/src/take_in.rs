@@ -8,7 +8,7 @@ use crate::{
 use image::{codecs::png::PngEncoder, imageops::FilterType, ImageReader, Limits};
 use sha2::{Digest, Sha256};
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -82,11 +82,16 @@ pub fn from_file(path: &Path, stop: &Arc<AtomicBool>) -> Result<Taken> {
     let given_up = Arc::new(AtomicBool::new(false));
     let (send, receive) = mpsc::channel();
     let (theirs, ours) = (stop.clone(), given_up.clone());
+    let folder = path.parent().map(Path::to_owned);
     thread::Builder::new()
         .name("song".into())
         .spawn(move || {
             let halted = || theirs.load(Ordering::Relaxed) || ours.load(Ordering::Relaxed);
-            let _ = send.send(from_bytes(bytes, &ending, &halted));
+            let taken = from_bytes(bytes, &ending, &halted).map(|mut taken| {
+                taken.cover = taken.cover.or_else(|| cover_beside(&folder?));
+                taken
+            });
+            let _ = send.send(taken);
         })
         .map_err(|e| e.to_string())?;
     let from = Instant::now();
@@ -387,6 +392,17 @@ fn read_revision(now: &MetadataRevision, taken: &mut Taken) {
             taken.cover = cover(&picture.data);
         }
     }
+}
+
+/// Many albums have their cover as a file beside the songs.
+fn cover_beside(folder: &Path) -> Option<Vec<u8>> {
+    let names = ["cover", "folder", "front"];
+    let names = names
+        .iter()
+        .flat_map(|n| [format!("{n}.jpg"), format!("{n}.png")]);
+    let small = |f: &PathBuf| fs::metadata(f).is_ok_and(|m| m.len() <= MOST_PICTURE as u64);
+    let mut files = names.map(|n| folder.join(n)).filter(small);
+    files.find_map(|f| cover(&fs::read(f).ok()?))
 }
 
 /// A small square of our own from a picture that can be anything.
