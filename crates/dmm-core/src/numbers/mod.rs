@@ -145,6 +145,7 @@ struct Book {
     /// A mark for each script that changes with it.
     prints: BTreeMap<String, String>,
     missing: Vec<String>,
+    not_loaded: Vec<String>,
 }
 
 /// One reading of the game.
@@ -165,6 +166,9 @@ pub struct Reading {
     prints: BTreeMap<String, String>,
     /// Names that this version of the game no longer has. What needed them is left out.
     pub missing: Vec<String>,
+    /// Scripts that are there, but that the game hadn't loaded yet. What needed them is left out.
+    #[serde(default)]
+    pub not_loaded: Vec<String>,
 }
 
 fn load<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
@@ -202,6 +206,7 @@ impl Reading {
             values: book.values,
             prints: book.prints,
             missing: book.missing,
+            not_loaded: book.not_loaded,
         };
         new.tidy();
         Ok(new)
@@ -250,8 +255,10 @@ impl Reading {
             c.lines.retain(|l| !l.points.is_empty());
         }
         self.curves.retain(|c| !c.lines.is_empty());
-        self.missing.truncate(MAX_FOUND);
-        self.missing.iter_mut().for_each(short);
+        for names in [&mut self.missing, &mut self.not_loaded] {
+            names.truncate(MAX_FOUND);
+            names.iter_mut().for_each(short);
+        }
     }
 
     /// `path/script.gd: NAME`, as the notes and the sheets write it.

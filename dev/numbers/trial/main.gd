@@ -1,7 +1,8 @@
 extends Node
 # For the example try_numbers, in a copy of the game: once the helper has read the numbers at the
 # menu it starts a skirmish, waits until they are read there too, and closes the game. Meanwhile
-# it measures how long pictures take while the helper works, and just after.
+# it measures how long pictures take while the helper works, and just after. Without the helper
+# it measures the same battle for as long, to compare with.
 const LONGEST := 280.0
 
 var _api
@@ -34,11 +35,13 @@ func _run() -> void:
 	# Trouble in a test is no use to the developers.
 	menus[0].set_reports(false)
 	_stage("starting a skirmish")
+	_took.clear()
 	menus[0].emit_signal.call_deferred("play_pressed", 1)
 	while not _api.is_in_match():
 		await _wait(0.25)
 	_stage("in the skirmish")
-	await _wait(5.0)
+	await _settle()
+	_said["loading"] = _sum()
 	_said["online"] = _api.is_online_mp()
 	_said["split"] = _api.is_solo_split_active()
 	await _measure("match")
@@ -47,8 +50,12 @@ func _run() -> void:
 # How long pictures took while the helper read the numbers, and in the 5 seconds after that.
 func _measure(when: String) -> void:
 	_took.clear()
-	while not FileAccess.file_exists(_api.mod_dir.path_join("../dmm_numbers/%s.json" % when)):
-		await _wait(0.1)
+	var helper: String = _api.mod_dir.path_join("../dmm_numbers")
+	if not DirAccess.dir_exists_absolute(helper):
+		await _wait(5.0)
+	else:
+		while not FileAccess.file_exists(helper.path_join(when + ".json")):
+			await _wait(0.1)
 	var during := _sum()
 	_took.clear()
 	await _wait(5.0)
@@ -60,6 +67,19 @@ func _sum() -> Dictionary:
 	if all.is_empty():
 		return {}
 	return {"pictures": all.size(), "half": all[all.size() / 2], "longest": all[-1]}
+
+# The helper waits in the same way: until 5 seconds went by without a long picture. A map is built in one go or in many
+# pieces, and a timer would run out in the middle of that. Not longer than a minute.
+func _settle() -> void:
+	var begun := Time.get_ticks_msec()
+	var last := begun
+	var quiet := begun
+	while last - quiet < 5000 and last - begun < 60000:
+		await get_tree().process_frame
+		var now := Time.get_ticks_msec()
+		if now - last > 500:
+			quiet = now
+		last = now
 
 func _wait(seconds: float) -> void:
 	await get_tree().create_timer(seconds, true, false, true).timeout

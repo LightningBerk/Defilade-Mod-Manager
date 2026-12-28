@@ -15,7 +15,7 @@ fn book() -> Value {
         "curves": [{"id": "drop", "group": "Bullets", "title": "Drop", "about": "", "x": "metres", "y": "metres", "from": "a/b.gd: drop()",
             "ours": "", "lines": [{"name": "pea", "points": [[0.0, 0.0], [10.0, 1.0], [20.0, 4.0]]}, {"name": "nut", "points": [[10.0, 2.0], [20.0, 8.0]]}]}],
         "values": {"a/car.gd": {"constants": {"SPEED": [4.0, 7.5], "WHEELS": 4}, "variables": {"now": 1.0}}},
-        "prints": {"a/car.gd": "aaaa"}, "missing": [],
+        "prints": {"a/car.gd": "aaaa", "a/late.gd": "cccc"}, "missing": [], "not_loaded": ["a/late.gd"],
     })
 }
 
@@ -58,6 +58,11 @@ fn keeps_what_the_helper_wrote_and_tells_what_an_update_changed() {
     let kept = read(Some(&g), &store, When::Menu).unwrap();
     assert_eq!((kept.game.as_str(), kept.build.as_str()), ("0.0.9", "7"));
     assert_eq!(kept.mods, ["Mud 1.0"]);
+    assert_eq!(kept.not_loaded, ["a/late.gd"]);
+    // One that an earlier version kept has no such list.
+    let mut old = serde_json::to_value(&kept).unwrap();
+    old.as_object_mut().unwrap().remove("not_loaded");
+    assert!(serde_json::from_value::<Reading>(old).is_ok());
     assert!(matches!(
         have(Some(&g), &store)[..],
         [Kept {

@@ -7,7 +7,8 @@ extends RefCounted
 # Curves come from the game's own functions, asked for one distance after the other. So both
 # follow the game, and nothing in here says how strong anything is.
 #
-# A name that an update took away goes into `missing`, and what needed it is left out. The
+# A name that an update took away goes into `missing`, and what needed it is left out. A script
+# that is there, but that the game hasn't loaded so far, goes into `not_loaded` instead. The
 # released game skips a call that doesn't exist and says nothing, so `_ask` looks first.
 # Only functions that work something out are called, never one that changes something.
 
@@ -70,29 +71,53 @@ const MAX_ITEMS := 80
 const MAX_WHOLE := 1000000000000
 
 var book := {}
+var last := ""                  # The piece that `step` did, for measuring.
 var _held := {}
+var _paths := []
 var _todo := []
+var _at := 0
+var _soon := []                 # Pieces of the one before, which come first.
 var _constants := {}
 var _methods := {}
 var _blasts := {}               # What the table of explosions found: name -> [lethal, blast, damage]
 
 
-# `held`: path -> script, for those the game has loaded.
-func setup(held: Dictionary, when: String) -> void:
+# `held`: path -> script, for those the game has loaded. `paths`: every script there is.
+func setup(held: Dictionary, when: String, paths: Array) -> void:
 	_held = held
-	book = {"format": 1, "game": str(ProjectSettings.get_setting("application/config/version", "")), "when": when,
-		"sheets": [], "curves": [], "values": {}, "prints": {}, "missing": []}
+	_paths = paths
+	book = {"format": 1, "game": _version(), "when": when,
+		"sheets": [], "curves": [], "values": {}, "prints": {}, "missing": [], "not_loaded": []}
 	_todo = [_soldiers, _cards, _ranks, _vehicles, _guns, _aircraft, _batteries, _explosions, _shop, _squads, _buildings, _factions, _match_rules,
 		_curves_rifles, _curves_sniper, _curves_throwing, _curves_guns, _curves_blasts, _curves_supply]
 	for path in held:
 		_todo.append(_values.bind(path))
+	for path in paths:
+		_todo.append(_print.bind(path))
 
 
 # One piece. True once everything is read.
 func step() -> bool:
-	if not _todo.is_empty():
-		_todo.pop_front().call()
-	return _todo.is_empty()
+	if _soon.is_empty() and _at >= _todo.size():
+		return true
+	var piece: Callable
+	if not _soon.is_empty():
+		piece = _soon.pop_front()
+	else:
+		piece = _todo[_at]
+		_at += 1
+	last = piece.get_method()
+	var with := piece.get_bound_arguments()
+	if not with.is_empty() and with[0] is String:
+		last += " " + with[0]
+	piece.call()
+	return _soon.is_empty() and _at >= _todo.size()
+
+
+# The game shows it at the main menu. Its project settings don't have it.
+func _version() -> String:
+	var got: Variant = _constants_of("core/build_stamp.gd").get("VERSION")
+	return got if got is String else str(ProjectSettings.get_setting("application/config/version", ""))
 
 
 # ---- Asking the game ----
@@ -102,8 +127,9 @@ func _script(path: String) -> GDScript:
 
 
 func _miss(what: String) -> void:
-	if not what in book.missing:
-		book.missing.append(what)
+	var list: Array = book.not_loaded if not _held.has(ROOT + what) and ROOT + what in _paths else book.missing
+	if not what in list:
+		list.append(what)
 
 
 func _constants_of(path: String) -> Dictionary:
@@ -158,21 +184,20 @@ func _enum(path: String, name := "Kind") -> Dictionary:
 func _sheet(id: String, group: String, title: String, about: String, rows: Dictionary, from := {}) -> void:
 	if rows.is_empty():
 		return
-	var names := []
+	var names := {}
 	for wanted in FIRST.get(id, []):
 		if rows.values().any(func(r): return r.has(wanted)):
-			names.append(wanted)
+			names[wanted] = true
 	for row in rows.values():
-		for name in row:
-			if not name in names:
-				names.append(name)
-	var first: Array = FIRST.get(id, names)
+		names.merge(row)
+	var order := names.keys()
+	var first: Array = FIRST.get(id, order)
 	var columns := [{"name": "id", "from": "", "first": true}]
-	for name in names:
-		columns.append({"name": name, "from": from.get(name, from.get(name.get_slice(".", 0), "")), "first": name in first})
+	for name in order:
+		columns.append({"name": name, "from": from.get(name, from.get(str(name).get_slice(".", 0), "")), "first": name in first})
 	var out := []
 	for key in rows:
-		out.append([key] + names.map(func(n): return _plain(rows[key].get(n), 2, true)))
+		_soon.append(func add_row() -> void: out.append([key] + order.map(func(n): return _plain(rows[key].get(n), 2, true))))
 	book.sheets.append({"id": id, "group": group, "title": title, "about": about, "columns": columns, "rows": out})
 
 
@@ -256,18 +281,23 @@ func _cards() -> void:
 	var kinds := _enum(SOLDIER)
 	var sides := _enum(FACTION)
 	for kind in kinds:
-		for side in sides:
-			var card: Variant = _ask("ui/unit_stats.gd", "of_kind", [kinds[kind], sides[side], 0])
-			if card is Dictionary:
-				var row := {"faction": side}
-				for part in card:
-					if card[part] is Dictionary:
-						for inner in card[part]:
-							row["%s.%s" % [part, inner]] = card[part][inner]
-					else:
-						row[str(part)] = card[part]
-				rows["%s %s" % [kind, side]] = row
-	_sheet("cards", "Units", "Soldiers by faction", "What the game works out for its own unit card, for each faction at the lowest rank.", rows, {})
+		_soon.append(_cards_of.bind(str(kind), kinds[kind], sides, rows))
+	_soon.append(func show_cards() -> void:
+		_sheet("cards", "Units", "Soldiers by faction", "What the game works out for its own unit card, for each faction at the lowest rank.", rows, {}))
+
+
+func _cards_of(kind: String, number: int, sides: Dictionary, rows: Dictionary) -> void:
+	for side in sides:
+		var card: Variant = _ask("ui/unit_stats.gd", "of_kind", [number, sides[side], 0])
+		if card is Dictionary:
+			var row := {"faction": side}
+			for part in card:
+				if card[part] is Dictionary:
+					for inner in card[part]:
+						row["%s.%s" % [part, inner]] = card[part][inner]
+				else:
+					row[str(part)] = card[part]
+			rows["%s %s" % [kind, side]] = row
 
 
 func _ranks() -> void:
@@ -276,38 +306,48 @@ func _ranks() -> void:
 	var sides := _enum(FACTION)
 	var grades: Variant = _number(RANKS, "GRADES")
 	for kind in kinds:
-		for side in sides:
-			for grade in (mini(grades, 12) if grades != null else 0):
-				var got: Variant = _ask(RANKS, "body_numbers", [kinds[kind], sides[side], grade])
-				if got is Dictionary:
-					var row := {"kind": kind, "faction": side, "rank": grade}
-					row.merge(got)
-					rows["%s %s %d" % [kind, side, grade]] = row
-	_sheet("ranks", "Units", "Ranks", "How a soldier's numbers change with each rank. 0 is the lowest.", rows, {})
+		_soon.append(_ranks_of.bind(str(kind), kinds[kind], sides, mini(grades, 12) if grades != null else 0, rows))
+	_soon.append(func show_ranks() -> void:
+		_sheet("ranks", "Units", "Ranks", "How a soldier's numbers change with each rank. 0 is the lowest.", rows, {}))
+
+
+func _ranks_of(kind: String, number: int, sides: Dictionary, grades: int, rows: Dictionary) -> void:
+	for side in sides:
+		for grade in grades:
+			var got: Variant = _ask(RANKS, "body_numbers", [number, sides[side], grade])
+			if got is Dictionary:
+				var row := {"kind": kind, "faction": side, "rank": grade}
+				row.merge(got)
+				rows["%s %s %d" % [kind, side, grade]] = row
 
 
 func _vehicles() -> void:
 	var kinds := _enum(VEHICLE)
 	var rows := _rows_for(kinds)
-	var from := {}
-	_add_lists(VEHICLE, kinds, rows, from)
-	_add_lists("vehicles/hull_ammo.gd", kinds, rows, from, "ammo ")
-	_add_answers(VEHICLE, ["hp_of", "road_pace", "tank_round_kills"], kinds, rows, from)
-	_add_answers("vehicles/hull_motion.gd", ["grip_of", "wheelbase"], kinds, rows, from)
-	# One that never comes onto the field answers for its kind. It is in no scene, so nothing sees it.
+	var from := {"plate": VEHICLE + ": armour_multiplier(), asked for a hit on the side"}
+	_soon.append(_add_lists.bind(VEHICLE, kinds, rows, from))
+	_soon.append(_add_lists.bind("vehicles/hull_ammo.gd", kinds, rows, from, "ammo "))
+	_soon.append(_add_answers.bind(VEHICLE, ["hp_of", "road_pace", "tank_round_kills"], kinds, rows, from))
+	_soon.append(_add_answers.bind("vehicles/hull_motion.gd", ["grip_of", "wheelbase"], kinds, rows, from))
+	for kind in kinds:
+		_soon.append(_plate.bind(str(kind), kinds[kind], rows))
+	_soon.append(func show_vehicles() -> void:
+		_sheet("vehicles", "Units", "Vehicles and aircraft", "Every list in the game that has a number for each kind of vehicle.", rows, from))
+
+
+# One that never comes onto the field answers for its kind. It is in no scene, so nothing sees it.
+func _plate(kind: String, number: int, rows: Dictionary) -> void:
 	var script := _script(VEHICLE)
-	if script and script.can_instantiate():
-		for kind in kinds:
-			var blank: Variant = script.new()
-			if typeof(blank) != TYPE_OBJECT or not is_instance_valid(blank):
-				break
-			blank.set("kind", kinds[kind])
-			if blank.has_method("armour_multiplier"):
-				rows[kind]["plate"] = blank.call("armour_multiplier", Vector3.INF)
-			if blank is Node:
-				blank.free()
-	from["plate"] = VEHICLE + ": armour_multiplier(), asked for a hit on the side"
-	_sheet("vehicles", "Units", "Vehicles and aircraft", "Every list in the game that has a number for each kind of vehicle.", rows, from)
+	if script == null or not script.can_instantiate():
+		return
+	var blank: Variant = script.new()
+	if typeof(blank) != TYPE_OBJECT or not is_instance_valid(blank):
+		return
+	blank.set("kind", number)
+	if blank.has_method("armour_multiplier"):
+		rows[kind]["plate"] = blank.call("armour_multiplier", Vector3.INF)
+	if blank is Node:
+		blank.free()
 
 
 func _guns() -> void:
@@ -369,26 +409,30 @@ func _batteries() -> void:
 func _explosions() -> void:
 	var rows := {}
 	for full in _held:
-		var path: String = full.trim_prefix(ROOT)
-		var all := _constants_of(path)
-		for name in all:
-			if not "LETHAL" in str(name) or not (all[name] is float or all[name] is int):
-				continue
-			var row := {"lethal": all[name]}
-			for pair in [["blast", ["BLAST"]], ["damage", ["DAMAGE", "MAX_DAMAGE"]], ["armour", ["ARMOUR"]]]:
-				for word in pair[1]:
-					var value: Variant = all.get(str(name).replace("LETHAL", word))
-					if value is float or value is int:
-						row[pair[0]] = value
-			if not row.has("blast") or str(name).ends_with("_F"):
-				continue
-			var extra := str(name).replace("LETHAL", "").replace("__", "_").trim_prefix("_").trim_suffix("_")
-			var key: String = path.get_file().get_basename() + ("" if extra == "" else " " + extra)
-			row["from"] = "%s: %s" % [path, name]
-			rows[key] = row
-			if row.has("damage"):
-				_blasts[key] = [float(row.lethal), float(row.blast), float(row.damage)]
-	_sheet("explosions", "Explosions", "Explosions", "lethal and blast are radii in metres, damage is what a man in the open takes inside the lethal one, armour what a vehicle takes. As written in the scripts: calibre, load and kind of match can change them.", rows)
+		_soon.append(_blasts_in.bind(full.trim_prefix(ROOT), rows))
+	_soon.append(func show_explosions() -> void:
+		_sheet("explosions", "Explosions", "Explosions", "lethal and blast are radii in metres, damage is what a man in the open takes inside the lethal one, armour what a vehicle takes. As written in the scripts: calibre, load and kind of match can change them.", rows))
+
+
+func _blasts_in(path: String, rows: Dictionary) -> void:
+	var all := _constants_of(path)
+	for name in all:
+		if not "LETHAL" in str(name) or not (all[name] is float or all[name] is int):
+			continue
+		var row := {"lethal": all[name]}
+		for pair in [["blast", ["BLAST"]], ["damage", ["DAMAGE", "MAX_DAMAGE"]], ["armour", ["ARMOUR"]]]:
+			for word in pair[1]:
+				var value: Variant = all.get(str(name).replace("LETHAL", word))
+				if value is float or value is int:
+					row[pair[0]] = value
+		if not row.has("blast") or str(name).ends_with("_F"):
+			continue
+		var extra := str(name).replace("LETHAL", "").replace("__", "_").trim_prefix("_").trim_suffix("_")
+		var key: String = path.get_file().get_basename() + ("" if extra == "" else " " + extra)
+		row["from"] = "%s: %s" % [path, name]
+		rows[key] = row
+		if row.has("damage"):
+			_blasts[key] = [float(row.lethal), float(row.blast), float(row.damage)]
 
 
 func _shop() -> void:
@@ -468,15 +512,20 @@ func _match_rules() -> void:
 func _curve(id: String, group: String, title: String, about: String, x: String, y: String, from: String, xs: Array, lines: Dictionary, ours := "") -> void:
 	var out := []
 	for name in lines:
-		var points := []
-		for at in xs:
-			var got: Variant = lines[name].call(at)
-			if (got is float or got is int) and is_finite(got):
-				points.append([snappedf(at, 0.001), _short(got)])
-		if points.size() > 1:
-			out.append({"name": str(name), "points": points})
-	if not out.is_empty():
-		book.curves.append({"id": id, "group": group, "title": title, "about": about, "x": x, "y": y, "from": from, "ours": ours, "lines": out})
+		_soon.append(_line.bind(str(name), lines[name], xs, out))
+	_soon.append(func add_curve() -> void:
+		if not out.is_empty():
+			book.curves.append({"id": id, "group": group, "title": title, "about": about, "x": x, "y": y, "from": from, "ours": ours, "lines": out}))
+
+
+func _line(name: String, answer: Callable, xs: Array, out: Array) -> void:
+	var points := []
+	for at in xs:
+		var got: Variant = answer.call(at)
+		if (got is float or got is int) and is_finite(got):
+			points.append([snappedf(at, 0.001), _short(got)])
+	if points.size() > 1:
+		out.append({"name": name, "points": points})
 
 
 static func _steps(least: float, most: float, count := 60) -> Array:
@@ -615,12 +664,15 @@ func _values(full: String) -> void:
 			now[name] = _plain(value, 3, false)
 	if not fixed.is_empty() or not now.is_empty():
 		book.values[path] = {"constants": fixed, "variables": now}
-	# Only a mark that tells whether an update changed this file. Nothing can be read from it.
+
+
+# Only a mark that tells whether an update changed this file. Nothing can be read from it.
+func _print(full: String) -> void:
 	var mark := FileAccess.get_sha256(full.get_basename() + ".gdc")
 	if mark == "":
 		mark = FileAccess.get_sha256(full)
 	if mark != "":
-		book.prints[path] = mark.left(16)
+		book.prints[full.trim_prefix(ROOT)] = mark.left(16)
 
 
 func _statics(script: GDScript) -> Array:

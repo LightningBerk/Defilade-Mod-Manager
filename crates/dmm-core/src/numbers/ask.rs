@@ -149,6 +149,7 @@ fn list(now: &Reading, have: Vec<Kept>) -> Value {
         "curves": curves.collect::<Vec<_>>(),
         "scripts_with_values": now.values.len(),
         "missing": now.missing,
+        "not_loaded_by_the_game_yet": now.not_loaded,
     })
 }
 

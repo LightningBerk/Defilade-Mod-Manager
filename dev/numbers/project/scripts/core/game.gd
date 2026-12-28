@@ -15,7 +15,7 @@ class Api:
 		script.reload()
 		return script
 
-const LOADED := ["core/faction", "fx/shrapnel", "ui/unit_stats", "units/aim_cone", "units/soldier_class", "vehicles/vehicle", "weapons/mortar_bomb", "weapons/sniper_ballistics"]
+const LOADED := ["core/build_stamp", "core/faction", "fx/shrapnel", "ui/unit_stats", "units/aim_cone", "units/soldier_class", "vehicles/vehicle", "weapons/mortar_bomb", "weapons/sniper_ballistics"]
 var _keep := []
 var _menu_in_match := false
 var _menu_backdrop := false
@@ -41,7 +41,7 @@ func _ready() -> void:
 	print("online: ", FileAccess.file_exists(api.mod_dir + "/match.json"))
 	api.online = false
 	# A mode that makes everything reach farther.
-	_keep[4].reach_scale = 1.5
+	_keep[5].reach_scale = 1.5
 	await _until(api.mod_dir + "/match.json")
 	get_tree().quit()
 
@@ -70,5 +70,5 @@ func _with_loader() -> void:
 			battle.name = "SoloSplit"
 			add_child(battle)
 			battle.start()
-		_keep[4].reach_scale = 1.5
+		_keep[5].reach_scale = 1.5
 		_menu_in_match = true)

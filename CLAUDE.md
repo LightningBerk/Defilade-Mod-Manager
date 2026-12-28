@@ -167,14 +167,15 @@ Asked for by the user in December 2026: tables and curves of the game's numbers 
 
 - **No number of the game in this repository,** also not in tests, the preview, a picture or a pull request. The names in `reader.gd` are those it has to ask for.
 - `reader.gd` finds columns by itself: whatever list in a script has one entry for each kind. Curves ask the game's own functions. So don't write a formula there if the game has a function. `blast_harm` is the one exception, and names its note (`ours`).
-- `_ask` checks a function's name and number of arguments first, because a release build skips a wrong call without a word. Only call functions that work something out. Never load a script that the game hasn't loaded.
+- `_ask` checks a function's name and number of arguments first, because a release build skips a wrong call without a word. Only call functions that work something out. Never load a script that the game hasn't loaded: such a one is named in `not_loaded`, which isn't `missing`.
+- The reading goes in small pieces (`step`), because it runs in the player's game. A new one that takes long appends its parts to `_soon`. The helper notes its longest pieces in `work`, and `try_numbers` fails if one takes 50 ms.
 - Text that only the running game knows is dropped (`_plain`), because people share the exports.
 - `notes.json` holds explanations in our own words. Each names its scripts and the version it was read in. `told` compares the scripts' marks with those kept from that version, so raise `version` only after reading those scripts again. Avoid numbers in the texts, and name values instead.
 - `ui/sheets.js` and `ui/sheets.css` draw the window's tab and the exported page, so they may use nothing from `main.js`.
 - `src-tauri/src/mcp.rs` answers AI programs on standard input and output, both with the greeting of older versions of the protocol and without it (2026-07-28). It only reads. A new question goes into `tools` and `answer` in `ask.rs`, and the command line has it too.
 - The helper has no `"battle_process": "works"` yet: that needs a try in the real game first. Until then, solo battles of whoever turned this on stay in one process with DefiladeSE 1.3.0, and its message names the helper. So don't release it before that try.
-- `try_numbers` (an example of the core) tries all of it in a separate copy of the real game, unattended: a skirmish in one process and one in two, what was read, the clean-up, and the app's answers to an AI program. `dev/numbers/trial.sh` runs that program with the stand-in and the real DefiladeSE. There only the lines about missing names and the explanations may fail.
-- After a change run `dev/numbers/run.sh` and look at `/?state=numbers`. Names and notes were checked against v0.1.277, never run in the real game (December 2026).
+- `try_numbers` (an example of the core) tries all of it in a separate copy of the real game, unattended: a skirmish in one process, the same without the reading to compare with, and one in two processes, what was read, the clean-up, and the app's answers to an AI program. `dev/numbers/trial.sh` runs that program with the stand-in and the real DefiladeSE. There only the lines about missing names and the explanations may fail.
+- After a change run `dev/numbers/run.sh` and look at `/?state=numbers`. Names and notes were checked against v0.1.277. An earlier helper ran there in the real game (December 2026): tables, curves and clean-up were right in one process and in two, but the version was empty and pictures took up to 170 ms while it read. What mended that was only tried in the stand-in.
 
 ## Developer mode
 

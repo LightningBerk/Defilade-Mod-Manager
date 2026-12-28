@@ -2,9 +2,9 @@
 //! `try_numbers <folder of the copy> <new results folder> [arguments for the game]`
 //!
 //! The copy's folder holds `game`, with Defilade.exe and DefiladeSE, and `data`, which the game
-//! gets as APPDATA. It is never the real install. The game starts twice, plays the beginning of
-//! a skirmish each time, once in one process and once in two, and closes. Other mods in the copy
-//! are switched off for that long.
+//! gets as APPDATA. It is never the real install. The game starts three times, plays the beginning
+//! of a skirmish each time and closes: with the battle in one process, the same without the
+//! reading, to compare with, and in two. Other mods in the copy are switched off for that long.
 //!
 //! The results folder is also a `DMM_CONFIG_DIR`. `look.cmd` in it opens the window with what
 //! was read, if the app lies beside this program. Everything but report.txt comes from the
@@ -141,9 +141,14 @@ impl Trial<'_> {
         let settings = json!({ "game_dir": self.game.dir, "check_updates": false });
         fs::write(self.results.join("settings.json"), settings.to_string())?;
         let others: Vec<_> = mods::list(self.game).into_iter().map(|m| m.id).collect();
-        for processes in ["one", "two"] {
-            report.say(&format!("\n== The battle in {processes}"));
-            self.round(processes, &others, report)?;
+        for (name, processes, reading) in [
+            ("one", "one", true),
+            ("one-without", "one", false),
+            ("two", "two", true),
+        ] {
+            let how = if reading { "" } else { ", without the reading" };
+            report.say(&format!("\n== The battle in {processes}{how}"));
+            self.round(name, processes, reading, &others, report)?;
         }
         report.say("\n== What was read");
         self.numbers(report)?;
@@ -152,7 +157,14 @@ impl Trial<'_> {
     }
 
     /// What the app does from Play until the window is refreshed after the game.
-    fn round(&self, processes: &str, others: &[String], report: &mut Report) -> Result<()> {
+    fn round(
+        &self,
+        name: &str,
+        processes: &str,
+        reading: bool,
+        others: &[String],
+        report: &mut Report,
+    ) -> Result<()> {
         let two = processes == "two";
         let settings = json!({
             "disabled_mods": others, "battle_process": processes, "single_process_sp": !two,
@@ -163,11 +175,18 @@ impl Trial<'_> {
         fs::write(self.own.join("main.gd"), SCRIPT)?;
         let manifest = json!({ "id": TRIAL, "name": "Try numbers", "version": "1" });
         fs::write(self.own.join("mod.json"), manifest.to_string())?;
-        numbers::prepare(self.game, &self.store, true)?;
+        numbers::prepare(self.game, &self.store, reading)?;
         let helper = self.game.mod_roots[0].join("dmm_numbers");
-        report.check("the helper is in place", helper.join("mod.json").exists());
+        let there = helper.join("mod.json").exists();
+        report.check(
+            &format!("the helper is in place: {there}"),
+            there == reading,
+        );
         let library = self.game.dir.join(LIBRARY);
         let (before, saves) = (fs::read(&library)?, self.saves());
+        if is_loader(&before) {
+            report.say("     DefiladeSE's library was already in the game's folder");
+        }
 
         let (since, begun) = (SystemTime::now(), Instant::now());
         let (mut child, mut guard) = (None, None);
@@ -233,26 +252,39 @@ impl Trial<'_> {
             &format!("mods ran in a battle's own process: {battle}"),
             battle == two,
         );
+        pictures(&said["loading"], "from Play until the battle stood", report);
         for when in When::ALL {
             let name = when.name();
+            let file = helper.join(format!("{name}.json"));
+            let written = file.exists();
             report.check(
-                &format!("the numbers were written: {name}"),
-                helper.join(format!("{name}.json")).exists(),
+                &format!("the numbers were written: {name}, {written}"),
+                written == reading,
             );
-            for part in ["during", "after"] {
-                let m = &said[name][part];
-                let ms = |n: &str| m[n].as_f64().unwrap_or(-1.0);
-                report.say(&format!(
-                    "     {name}, {part} the reading: {} pictures, half of them under {:.1} ms, the longest {:.1} ms",
-                    m["pictures"], ms("half"), ms("longest")
-                ));
+            let (during, after) = match reading {
+                true => ("during the reading", "after the reading"),
+                false => ("the first 5 seconds", "the next 5 seconds"),
+            };
+            pictures(&said[name]["during"], &format!("{name}, {during}"), report);
+            pictures(&said[name]["after"], &format!("{name}, {after}"), report);
+            if written {
+                // Godot leaves control characters in its texts.
+                let mut text = fs::read(&file)?;
+                text.iter_mut().filter(|b| **b < 32).for_each(|b| *b = 32);
+                work(
+                    &serde_json::from_slice::<Value>(&text)?["work"],
+                    name,
+                    report,
+                );
             }
         }
-        let last = fs::read(helper.join("menu.json")).ok();
-        report.check(
-            "the battle left the menu's numbers alone",
-            first.is_some() && first == last,
-        );
+        if reading {
+            let last = fs::read(helper.join("menu.json")).ok();
+            report.check(
+                "the battle left the menu's numbers alone",
+                first.is_some() && first == last,
+            );
+        }
 
         let guard = guard.ok_or("no guard")?;
         let waiting = Instant::now();
@@ -263,14 +295,17 @@ impl Trial<'_> {
             return Err("a Defilade is still running, so the guard waits. Close it by hand".into());
         }
         guard.join().map_err(|_| "the guard panicked")??;
-        self.logs(processes, since, report);
+        self.logs(name, since, report);
         let at = Instant::now();
         numbers::collect(self.game, &self.store)?;
         report.say(&format!("     kept in {} ms", at.elapsed().as_millis()));
         report.check("the helper is gone", !helper.exists());
         report.check(
             "the game's own library is back",
-            fs::read(&library)? == before,
+            match fs::read(&library)? {
+                now if is_loader(&before) => !is_loader(&now),
+                now => now == before,
+            },
         );
         report.check("the copy's saves are as before", self.saves() == saves);
         Ok(())
@@ -294,8 +329,8 @@ impl Trial<'_> {
     }
 
     /// Keeps what the game and DefiladeSE wrote, and looks for trouble with our two mods.
-    fn logs(&self, processes: &str, since: SystemTime, report: &mut Report) {
-        let into = self.results.join(format!("logs-{processes}"));
+    fn logs(&self, round: &str, since: SystemTime, report: &mut Report) {
+        let into = self.results.join(format!("logs-{round}"));
         let _ = fs::create_dir_all(&into);
         let mut trouble = 0;
         let places = [
@@ -392,6 +427,14 @@ impl Trial<'_> {
             &format!("{name}: names that are gone: {}", now.missing.join(", ")),
             now.missing.is_empty(),
         );
+        report.say(&format!(
+            "     {name}: scripts the game hasn't loaded yet, so their numbers are left out: {}",
+            now.not_loaded.join(", ")
+        ));
+        report.check(
+            &format!("{name}: the game's version is known: {}", now.game),
+            !now.game.is_empty(),
+        );
         for s in &now.sheets {
             let cells = s.rows.iter().flatten();
             let empty = cells.filter(|c| c.is_null()).count();
@@ -487,6 +530,43 @@ impl Trial<'_> {
         fs::write(self.results.join("look.cmd"), look)?;
         Ok(())
     }
+}
+
+/// How long pictures took, as the small mod measured it.
+fn pictures(m: &Value, what: &str, report: &mut Report) {
+    let ms = |n: &str| m[n].as_f64().unwrap_or(-1.0);
+    report.say(&format!(
+        "     {what}: {} pictures, half of them under {:.1} ms, the longest {:.1} ms",
+        m["pictures"],
+        ms("half"),
+        ms("longest")
+    ));
+}
+
+/// What the helper noted about its own work. A picture waits for one piece at a time.
+fn work(work: &Value, name: &str, report: &mut Report) {
+    let ms = |n: &str| work[n].as_i64().unwrap_or(0);
+    let pieces = work["pieces"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let named: Vec<_> = pieces
+        .iter()
+        .map(|p| format!("{} {:.1} ms", p[0], p[1].as_f64().unwrap_or(-1.0)))
+        .collect();
+    report.say(&format!(
+        "     {name}: the reading took {} ms in all, its longest pieces: {}",
+        ms("ended") - ms("began"),
+        named.join(", ")
+    ));
+    let longest = pieces.first().and_then(|p| p[1].as_f64());
+    report.check(
+        &format!("{name}: no piece of it held up a picture for 50 ms"),
+        longest.is_some_and(|ms| ms < 50.0),
+    );
+}
+
+/// DefiladeSE's library, or another stand-in for the game's own.
+fn is_loader(library: &[u8]) -> bool {
+    let mark = b"libsentry_orig";
+    library.windows(mark.len()).any(|w| w == mark)
 }
 
 fn read(file: &Path) -> Result<Value> {
