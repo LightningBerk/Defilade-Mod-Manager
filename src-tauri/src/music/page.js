@@ -155,7 +155,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (all) {
         const tab = tabs.get(now.tab);
         fill(head, headOf(tab));
-        fill(alert, now.problem ? [el("div", "alert", icon("warn"), el("span", "", now.problem), iconButton("radio problem", "close", "Close", () => ((now.problem = ""), radio.draw())))] : []);
+        fill(alert, alertOf());
         fill(body, now.all ? tab.draw() : now.problem ? [] : [el("p", "muted radio-wait", "Reading your songs…")]);
         const panel = now.all && (panels.get(now.panel)?.() ?? tab.side?.());
         fill(side, panel ? [panel] : []);
@@ -181,6 +181,22 @@ document.addEventListener("DOMContentLoaded", () => {
     box.scrollTop = scroll;
   }
   root.addEventListener("focusout", (e) => e.target.matches("input, textarea") && setTimeout(() => e.target.isConnected && radio.draw())); // Not for a field that a drawing has just replaced.
+
+  /** Whether the mod is switched off. Everything here works all the same. */
+  radio.isOff = () => pageOf(currentEntry() ?? {})?.enabled === false;
+  async function turnOn() {
+    const { root: place, entry } = pages.at;
+    await setEnabled(pageOf(currentEntry()), true);
+    const mod = view.mods.find((m) => m.root === place && m.entry === entry); // It moved, so its key is another one.
+    if (!mod) return;
+    pages.at = keyOf(mod);
+    loadPages();
+  }
+  function alertOf() {
+    if (now.problem) return [el("div", "alert", icon("warn"), el("span", "", now.problem), iconButton("radio problem", "close", "Close", () => ((now.problem = ""), radio.draw())))];
+    if (radio.isOff()) return [el("div", "alert radio-off", icon("info"), el("span", "", el("b", "", "The radio is off. "), "Turn it on, and it plays the next time you press Play."), button("radio turn on", "primary", turnOn, "Turn it on"))];
+    return [];
+  }
 
   function headOf(tab) {
     const nav = el("div", "page-tabs", ...ORDER.filter((n) => tabs.has(n)).map((name) => {

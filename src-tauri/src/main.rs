@@ -1153,7 +1153,12 @@ fn settle(
 /// The mods that are on, for the list beside their pages.
 #[tauri::command(async)]
 fn mod_pages(app: AppHandle) -> Result<Vec<pages::Entry>> {
-    Ok(pages::all(&game(&app)?))
+    let game = game(&app)?;
+    #[allow(unused_mut)]
+    let mut all = pages::all(&game);
+    #[cfg(feature = "music")]
+    all.extend(music::switched_off(&game));
+    Ok(all)
 }
 
 /// A mod's own page. Asked for again and again while the game runs, so it doesn't wait for

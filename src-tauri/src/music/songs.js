@@ -99,7 +99,7 @@ document.addEventListener("DOMContentLoaded", () => {
       el("span", "", el("b", "", `${count(lost, "song")} can't play. `), `Drop the same ${lost === 1 ? "file" : "files"} here again, and ${lost === 1 ? "it is" : "they are"} back on ${lost === 1 ? "its station" : "their stations"}.`),
       button("radio look", "", lookInFolder, "Look in a folder"));
     if (!own.length) return el("div", "alert info radio-tell", icon("note"),
-      el("span", "", el("b", "", "Add your own songs. "), "Drop files or folders here. Your own files stay where they are."));
+      el("span", "", el("b", "", "Add your own songs. "), "Drop files or folders here: .mp3, .ogg, .wav, .flac, .m4a or .aiff from your PC. Not from Spotify or YouTube."));
     if (loose.length && now.station !== NONE) return el("div", "alert info radio-tell", icon("note"),
       el("span", "", el("b", "", `${count(loose.length, "of your songs is", "of your songs are")} on no station yet`), `, so ${loose.length === 1 ? "it doesn't" : "they don't"} play.`),
       button("radio sort them", "primary", () => radio.sortDesk(loose.map((s) => s.id)), loose.length === 1 ? "Choose one" : "Sort them"));

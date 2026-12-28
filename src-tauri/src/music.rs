@@ -66,11 +66,29 @@ fn script() -> String {
     )
 }
 
+/// Songs can be sorted while the mod is off too, and its page says that it is. New mods are off, so
+/// many see it like that first.
+pub fn switched_off(game: &Game) -> Vec<pages::Entry> {
+    let off = mods::list(game).into_iter().filter(|m| !m.enabled);
+    off.filter(|m| pages::has(&mods::path_of(game, m)))
+        .map(|m| Key::of(&m))
+        .filter(|key| pages::read(game, key, false).is_ok_and(|p| has_music(&p)))
+        .map(|key| pages::Entry {
+            key,
+            page: true,
+            settings: Vec::new(),
+        })
+        .collect()
+}
+
+fn has_music(page: &pages::Page) -> bool {
+    let mut parts = page.tabs.iter().flat_map(|t| &t.parts);
+    parts.any(|p| matches!(p, pages::Part::Music {}))
+}
+
 /// The folder for the mod whose page this is. Only for one that asks for songs on its page.
 pub fn store(game: &Game, key: &Key) -> Result<Store> {
-    let page = pages::read(game, key, false)?;
-    let asks = |p: &pages::Part| matches!(p, pages::Part::Music {});
-    if !page.tabs.iter().flat_map(|t| &t.parts).any(asks) {
+    if !has_music(&pages::read(game, key, false)?) {
         return Err("This mod's page has no songs.".into());
     }
     let mut all = mods::list(game).into_iter();

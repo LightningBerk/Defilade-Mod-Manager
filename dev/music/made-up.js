@@ -1,5 +1,5 @@
 // Made-up songs and stations for the page of Defilade - Radio in the preview (npm run preview).
-// ?state=radio (a few songs), radiofirst (none yet), radiogone (three can't play), radiomany (2,000),
+// ?state=radio (a few songs), radiofirst (none yet), radiooff (the mod is off), radiogone (three can't play), radiomany (2,000),
 // radiogame (the game runs and plays, on Auto), radiostation (tuned to a station), radiobetween (between
 // two), radiomission (a mission steers it), radiofifteen (that many stations). Files that are dropped or chosen come in one after the other:
 //   dragFiles("drop", ["C:/Music/x.mp3"], { x: 500, y: 300 })
@@ -115,7 +115,7 @@
     return (await new Promise((done) => c.toBlob(done))).arrayBuffer();
   };
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-  const WHY = { wma: "The game can't play .wma files. Save it as .mp3 or .ogg.", txt: "This isn't a kind of song that can be added." };
+  const WHY = { wma: "The radio can't read .wma. A free converter can turn it into .mp3.", txt: "This isn't a kind of song that can be added." };
   const commands = {
     music: ({ seen }) => {
       const all = structuredClone({ songs, removed, stations: { all: stations, removed: removedStations.map(({ s, ...r }) => r), auto, parked } });
@@ -139,7 +139,7 @@
         const same = songs.find((s) => name.startsWith(s.title));
         const file = { name, id: null, why: null };
         if (stop) file.why = "Stopped.";
-        else if (WHY[ending] || title.includes("take 4")) file.why = WHY[ending] ?? "This file is damaged, or isn't a song.";
+        else if (WHY[ending] || title.includes("take 4")) file.why = WHY[ending] ?? "This file is damaged or isn't a song. Get it again from where you have it.";
         else if (same) Object.assign(file, { id: same.id, why: "You have this song already." });
         else {
           file.id = nextId();
@@ -170,11 +170,12 @@
   const { listen } = tauri.event;
   tauri.event.listen = (name, f) => (name === "music-added" ? Promise.resolve((hear = f)) : listen(name, f));
   mods.push(mod("defilade_radio", "Defilade - Radio", "0.1.0", "NotInTheBand", "A radio with your own songs.", [number("volume", "Your music", 40, 0, 100), number("voices", "Mission voices", 80, 0, 100), number("sounds", "Mission sounds", 80, 0, 100), { ...bool("missions", "Missions with their own music", "Ask me"), kind: "choice", options: ["Ask me", "Always let them", "Keep mine"] }]));
+  if (state === "radiooff") mods.at(-1).active_folder = mods.at(-1).enabled = false;
   running = Boolean(plays);
   window.madeUp = () => ({ songs, stations, auto, plays, removedStations });
   pageFor.defilade_radio = () => ({ format: 1, title: "Defilade - Radio", text: "", live: false, left_out: false, tabs: [{ title: "Music", parts: [{ type: "music" }] }] });
   document.addEventListener("DOMContentLoaded", () => setTimeout(() => {
-    pages.at = { root: 0, entry: "defilade_radio", active_folder: true };
+    pages.at = { root: 0, entry: "defilade_radio", active_folder: state !== "radiooff" };
     showTab("pages");
   }, 400));
 }

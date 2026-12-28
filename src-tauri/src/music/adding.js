@@ -77,7 +77,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!choice.hidden) return closeChoice();
     const item = (id, sign, name, press) => button(id, "", () => (closeChoice(), press()), icon(sign), name);
     choice.replaceChildren(item("radio files", "note", "Choose songs", () => radio.add(null, to)), item("radio folder", "folder", "Choose a folder", () => radio.addFolder(to)),
-      el("p", "muted", "Or drop them on this page. Your own files stay where they are."));
+      el("p", "muted", "Or drop them on this page: .mp3, .ogg, .wav, .flac, .m4a or .aiff. Not from Spotify or YouTube. Songs are copied, and your own files stay where they are."));
     choice.hidden = false;
     const { left, right, bottom } = at.getBoundingClientRect();
     const x = Math.min(left, innerWidth - choice.offsetWidth - 8);
@@ -125,7 +125,7 @@ document.addEventListener("DOMContentLoaded", () => {
     Object.assign(bar, { max: of || 1, value: done });
     bar.setAttribute("aria-label", "Files read");
     return el("div", "radio-panel radio-work",
-      el("div", "radio-panel-head", el("div", "radio-names", el("h3", "", !busy ? (good ? `${count(good, "new song is", "new songs are")} in` : "No new songs") : of ? `${done} of ${count(of, "file is", "files are")} in` : "Looking for songs…"), el("small", "", "Your own files stay where they are.")),
+      el("div", "radio-panel-head", el("div", "radio-names", el("h3", "", !busy ? (good ? `${count(good, "new song is", "new songs are")} in` : "No new songs") : of ? `${done} of ${count(of, "file is", "files are")} in` : "Looking for songs…"), el("small", "", "Songs are copied. Your own files stay where they are.")),
         busy ? button("radio stop", "link", (e) => ((e.currentTarget.disabled = true), invoke("music_stop")), "Stop") : iconButton("radio work close", "close", "Close", radio.closePanel)),
       busy && bar,
       problem && el("div", "alert", icon("warn"), el("span", "", `They are among all songs, but on no station: ${problem}`)),

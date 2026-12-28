@@ -36,6 +36,8 @@ document.addEventListener("DOMContentLoaded", () => {
     [id, loading, bar] = ["", false, null];
     radio.draw();
   };
+  // Or the song here and the radio in the game would play at once.
+  document.addEventListener("click", (e) => e.target.closest("#play") && id && radio.quiet());
   /** The song that is heard here now, or nothing. */
   radio.heard = () => (id && !player.paused ? id : "");
   /** Goes to a part of the song, from 0 to 1. */

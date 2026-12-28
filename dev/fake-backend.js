@@ -473,7 +473,7 @@ const commands = {
   mod_settings: (a) => find(a).settings.map(withChanged),
   change_setting: changeLive((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
   reset_settings: changeLive((a) => { for (const s of find(a).settings) if (!a.setting || a.setting === s.key) s.value = s.default; }),
-  mod_pages: () => mods.filter((m) => m.active_folder && !m.switched_off && !m.problem).map((m) => ({ ...keyFrom(m), page: Boolean(pageFor[m.id]), settings: m.settings.map(withChanged) })),
+  mod_pages: () => mods.filter((m) => (m.active_folder || m.id === "defilade_radio") && !m.switched_off && !m.problem).map((m) => ({ ...keyFrom(m), page: Boolean(pageFor[m.id]), settings: m.settings.map(withChanged) })),
   mod_page: (a) => pageFor[find(a).id](),
   press_button: ({ button, row }) => {
     if (button === "restart") began = Date.now();

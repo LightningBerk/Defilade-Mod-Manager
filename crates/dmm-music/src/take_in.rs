@@ -66,7 +66,7 @@ pub fn from_file(path: &Path, stop: &Arc<AtomicBool>) -> Result<Taken> {
     if !ENDINGS.contains(&ending.as_str()) {
         return Err(match ending.as_str() {
             "opus" | "wma" | "webm" => {
-                format!("The game can't play .{ending} files. Save it as .mp3 or .ogg.")
+                format!("The radio can't read .{ending}. A free converter can turn it into .mp3.")
             }
             _ => "This isn't a kind of song that can be added.".into(),
         });
@@ -110,7 +110,7 @@ pub fn from_file(path: &Path, stop: &Arc<AtomicBool>) -> Result<Taken> {
     Ok(taken)
 }
 
-const DAMAGED: &str = "This file is damaged, or isn't a song.";
+const DAMAGED: &str = "This file is damaged or isn't a song. Get it again from where you have it.";
 const STOPPED: &str = "Stopped.";
 
 fn from_bytes(bytes: Vec<u8>, ending: &str, halted: &dyn Fn() -> bool) -> Result<Taken> {
@@ -144,7 +144,7 @@ fn from_bytes(bytes: Vec<u8>, ending: &str, halted: &dyn Fn() -> bool) -> Result
     };
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(params, &AudioDecoderOptions::default())
-        .map_err(|_| "This kind of file can't be read. It may be protected against copying.")?;
+        .map_err(|_| "The radio can't read this file. The shop it came from may have locked it.")?;
     let (mut meter, mut encoder) = (None, None);
     let (mut shape, mut frames) = ((0, 0), 0u64);
     let (mut good, mut bad) = (0u32, 0u32);
