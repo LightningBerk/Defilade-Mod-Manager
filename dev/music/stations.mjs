@@ -205,6 +205,21 @@ const tries = {
     assert(s.dial > 50, s.dial);
     assert(await page.locator('h3:has-text("Rainy days")').count());
   },
+  "a slow click straight from a field": async () => {
+    await open("radio");
+    await click("text=New station");
+    await page.keyboard.type("Slow");
+    for (const what of ['.station-tick >> nth=1', '[data-focus="radio make"]']) {
+      const at = await middle(what);
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.waitForTimeout(150);
+      await page.mouse.up();
+      await settle();
+    }
+    const s = await newest();
+    assert.deepEqual([s.name, s.songs.length], ["Slow", 1]);
+  },
   "a station from a friend": async () => {
     await open("radio");
     await click("text=New station");

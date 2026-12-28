@@ -770,7 +770,12 @@ impl Store {
         let place = all.iter().map(|p| p.place).fold(0.0, f64::max) + 1.0;
         let mut taken: HashSet<i64> = TAKEN.into();
         taken.extend(all.iter().map(|p| halves(p.dial)));
-        let dial = free_dial(dial, &mut taken);
+        let wish = if DIAL.contains(&halves(dial)) {
+            dial
+        } else {
+            roomiest(&taken)
+        };
+        let dial = free_dial(wish, &mut taken);
         // Time and a counter are enough: only this PC makes ids for this folder.
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let seed = SystemTime::now()
@@ -1060,6 +1065,18 @@ pub(crate) fn free_dial(wanted: f64, taken: &mut HashSet<i64>) -> f64 {
     let dial = up.into_iter().find(|d| !taken.contains(d)).unwrap_or(first);
     taken.insert(dial);
     dial as f64 / 2.0
+}
+
+/// The middle of the widest gap in the part of the dial that a new page shows, so that a new
+/// station is found with a short turn and its name has room.
+fn roomiest(taken: &HashSet<i64>) -> f64 {
+    let (from, to) = (86, 128);
+    let mut marks: Vec<i64> = (from..=to)
+        .filter(|d| [from, to].contains(d) || taken.contains(d))
+        .collect();
+    marks.dedup();
+    let widest = marks.windows(2).rev().max_by_key(|w| w[1] - w[0]);
+    widest.map_or(0.0, |w| ((w[0] + w[1]) / 2) as f64 / 2.0)
 }
 
 pub(crate) fn is_id(id: &str) -> bool {

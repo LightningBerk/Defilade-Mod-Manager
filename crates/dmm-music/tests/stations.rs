@@ -203,7 +203,7 @@ fn hostile_texts_stay_small() {
         .all(|s| s.line.title.chars().count() <= 120));
     let id = t.store.paste(&text, "", f64::NAN, &HashMap::new()).unwrap();
     let list = t.store.playlists().unwrap().pop().unwrap();
-    assert!(list.id == id && list.name.chars().count() <= 60 && list.dial == 30.0);
+    assert!(list.id == id && list.name.chars().count() <= 60 && list.dial == 58.0);
 }
 
 #[test]
