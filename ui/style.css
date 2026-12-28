@@ -429,7 +429,9 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #tabs button { height: 36px; padding: 0 16px; font-size: 14px; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 5px 5px 0 0; }
 #tabs button:hover { color: var(--text); }
 #tabs button[aria-selected=true] { color: var(--text); background: var(--bg); box-shadow: inset 0 2px var(--accent); }
-#top #play, #top #stop { height: 32px; margin-bottom: 5px; }
+#top #play, #top #stop, #discord { height: 32px; margin-bottom: 5px; }
+#discord { color: #fff; background: #5865f2; border-color: #5865f2; }
+#discord:hover { background: #4752c4; }
 .menu { top: 88px; }
 #options { max-height: calc(100vh - 100px); }
 #pages-side { width: 220px; flex: none; display: flex; flex-direction: column; padding: 10px 8px; background: var(--panel); border-right: 1px solid var(--line); }

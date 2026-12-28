@@ -10,7 +10,7 @@
 // tags (how mods are limited), agreed (the same in a development build with mods in agreed lobbies), scenarios, scenariosgame (running), addon (scenarios without The Scenario Box), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, updating (by Steam), failed, never or nomods.
-const state = new URLSearchParams(location.search).get("state");
+const state = new URLSearchParams(location.search).get("state") ?? "";
 let waits = { battle: "Go to Defilade's main menu first. In a battle, only some units would get the change.", starting: "Defilade is still starting. Wait until you see its main menu." }[state] ?? null;
 window.endBattle = () => { waits = null; };
 window.startBattle = () => { waits = "Go to Defilade's main menu first. In a battle, only some units would get the change."; };
@@ -339,7 +339,7 @@ const commands = {
   },
   keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
   open_mod_page: () => {}, find_on_nexus: () => {},
-  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: ({ copy }) => {
+  choose_game: () => true, open_mods: () => {}, open_discord: () => {}, open_mod: () => {}, open_page: () => {}, play: ({ copy }) => {
     if (state === "nocopy" && copy) throw "Your saves weren't copied. Could not copy your saves, because the disk is full. Make some room on it, then try again.";
     return { battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] };
   },
