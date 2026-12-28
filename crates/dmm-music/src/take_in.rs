@@ -42,6 +42,8 @@ const MOST_TITLE: usize = 120;
 #[derive(Debug, Default)]
 pub struct Taken {
     pub id: String,
+    /// The size of the file it was made from.
+    pub given: u64,
     /// `mp3`, `ogg` or `qoa`: what the game gets.
     pub kind: &'static str,
     pub data: Vec<u8>,
@@ -115,6 +117,7 @@ fn from_bytes(bytes: Vec<u8>, ending: &str, halted: &dyn Fn() -> bool) -> Result
     let bytes: Arc<[u8]> = bytes.into();
     let mut taken = Taken {
         id: id_of(&bytes),
+        given: bytes.len() as u64,
         ..Taken::default()
     };
     if bytes.starts_with(b"qoaf") {
