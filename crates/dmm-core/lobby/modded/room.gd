@@ -1172,8 +1172,17 @@ func _draw_status(people: Array) -> void:
 	elif not _am_ready():
 		text = _without_seat() if _seats.seat_of(_line.me()) == "" else "Press Ready when you want to play."
 	elif _not_ready(people).is_empty():
-		text = "Everybody is ready. %s starts the match." % _look.plain(_name_of(_line.owner_number()), NAME_MOST)
-		kind = "good"
+		var host: String = _look.plain(_name_of(_line.owner_number()), NAME_MOST)
+		var empty := _empty_side()
+		if empty != "":
+			text = "Everybody is ready, but nobody is on the %s side. %s starts the match." % [empty, host]
+			kind = "text"
+		elif _ready_left != "":
+			text = "You are still ready from the last match. %s starts the next one." % host
+			kind = "text"
+		else:
+			text = "Everybody is ready. %s starts the match." % host
+			kind = "good"
 	else:
 		text = "Waiting for %s." % _names(_not_ready(people))
 	if text == "" and _line.status() != "":
