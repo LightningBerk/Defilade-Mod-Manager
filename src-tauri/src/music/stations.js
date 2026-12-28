@@ -574,6 +574,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return list;
   }
 
+  const coverOf = (id) => (radio.songs().has(id) ? radio.cover(radio.songs().get(id), 30) : el("span", "station-hole", icon("music-note")));
   function heardOn(cover, song, ids) {
     if (song.gone || song.damaged) return cover;
     cover.append(radio.listenButton(song, ids));
@@ -615,7 +616,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Shows where the song would go, and scrolls at the edges.
   function holdSong(e, stationId, id, title) {
-    const picture = el("div", "station-lift", radio.cover(radio.songs().get(id), 30), el("b", "", title));
+    const picture = el("div", "station-lift", coverOf(id), el("b", "", title));
     const clear = () => document.querySelectorAll(".station-song.here, .station-songs.end").forEach((n) => n.classList.remove("here", "end"));
     let mouse = null;
     let turning = 0;
@@ -890,17 +891,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const song = radio.songs().get(playing.song);
     const station = known().all.find((s) => s.id === playing.station);
     const line = LINES.find((l) => l.id === playing.moment);
-    const title = song?.title || playing.title || (playing.song ? "A song" : playing.tuned ? "Nothing plays" : "Static");
+    const title = song?.title || playing.title || (playing.song || (playing.other && playing.length) ? "A song" : playing.tuned || playing.other ? "Nothing plays" : "Static");
     const where = playing.mission ? `Steered by ${playing.mission}`
       : playing.tuned === "auto" ? `Auto${line ? `, ${lowerFirst(line.name)}` : ""}${station ? `: ${station.name}` : ""}`
+      : playing.other ? `${at(playing.dial)}, ${playing.other}, only in the game`
       : station ? `${at(station.dial)}, ${station.name}` : `${at(playing.dial)}, between two stations`;
     const paused = isPaused(playing);
     const toggle = press("pause", "radio-play", () => asked(paused ? "resume" : "pause"), icon(paused ? "play" : "music-pause"));
     toggle.setAttribute("aria-label", paused ? "Go on in the game" : "Pause in the game");
     toggle.title = toggle.getAttribute("aria-label");
     const next = small("next", "music-next", "Next song in the game", () => asked("next"));
-    toggle.disabled = !playing.song;
-    next.disabled = !playing.song;
+    toggle.disabled = next.disabled = Boolean(playing.mission) || !playing.length;
     const place = el("i");
     place.style.width = `${playing.length ? Math.min(100, (playing.at / playing.length) * 100) : 0}%`;
     return el("div", "radio-bar station-bar", song ? radio.cover(song, 42) : el("span", "station-hole", icon("music-note")),
@@ -945,7 +946,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Every second only the foot is drawn. What plays shows on the dial and in the lists as well.
   const playsNow = () => {
     const p = known().playing;
-    return p && JSON.stringify([p.song, p.title, p.station, p.tuned, p.dial, p.moment, p.mission, p.problems]);
+    return p && JSON.stringify([p.song, p.title, p.station, p.tuned, p.dial, p.moment, p.other, p.mission, p.problems]);
   };
   const { read } = radio;
   let shown = null;

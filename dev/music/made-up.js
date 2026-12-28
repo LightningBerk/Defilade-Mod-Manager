@@ -1,7 +1,7 @@
 // Made-up songs and stations for the page of Defilade - Radio in the preview (npm run preview).
 // ?state=radio (a few songs), radiofirst (none yet), radiooff (the mod is off), radiogone (three can't play), radiomany (2,000),
 // radiogame (the game runs and plays, on Auto), radiostation (tuned to a station), radiobetween (between
-// two), radiomission (a mission steers it), radiofifteen (that many stations). Files that are dropped or chosen come in one after the other:
+// two), radioother (on a station of another mod), radiomission (a mission steers it), radiofifteen (that many stations). Files that are dropped or chosen come in one after the other:
 //   dragFiles("drop", ["C:/Music/x.mp3"], { x: 500, y: 300 })
 {
   const state = new URLSearchParams(location.search).get("state");
@@ -91,9 +91,10 @@
   let parked = { tuned: "auto", dial: 0 };
   const plays = {
     radiogame: {}, radiostation: { song: "own2", station: "a1", tuned: "a1", dial: 49.5 }, radiobetween: { song: "", station: "", tuned: "", dial: 55, length: 0 },
+    radioother: { song: "", title: "", station: "", tuned: "", other: "Desert Hits", dial: 63 },
     radiomission: { song: "", title: "Engine Room", station: "", mission: "Cold Engine", problems: [["old demo.mp3", "damaged"]] },
   }[state];
-  if (plays) for (const [name, value] of Object.entries({ song: "ambience-9", title: "", station: "ambience", tuned: "auto", dial: 0, moment: "battle", paused: false, length: 322, mission: "", problems: [] })) plays[name] ??= value;
+  if (plays) for (const [name, value] of Object.entries({ song: "ambience-9", title: "", station: "ambience", tuned: "auto", dial: 0, moment: "battle", paused: false, length: 322, mission: "", other: "", problems: [] })) plays[name] ??= value;
   const playing = () => plays ? { ...plays, at: plays.length && ((Date.now() - began) / 1000 + 127) % plays.length } : null;
   // A quiet tone, only so that the window has something to play here.
   const tone = () => {
