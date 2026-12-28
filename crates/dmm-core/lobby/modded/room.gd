@@ -129,9 +129,9 @@ func back() -> bool:
 	return false
 
 
-## One begins on what comes next, not on the first seat.
+## One begins on what comes next, not on the first seat. With a password, that is the field for it.
 func wants_foot() -> bool:
-	return true
+	return _line.at_door() == ""
 
 
 func foot() -> Array:
@@ -323,6 +323,8 @@ func refresh() -> void:
 	if _lobby != _line.number():
 		_begin()
 	var at_door: bool = _line.at_door() != ""
+	if at_door and not _door.visible:
+		_door_edit.grab_focus.call_deferred()     # it can be heard of only after the page has opened
 	_door.visible = at_door
 	_inside.visible = not at_door
 	if at_door:
