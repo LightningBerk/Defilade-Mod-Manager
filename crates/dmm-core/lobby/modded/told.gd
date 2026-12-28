@@ -23,15 +23,11 @@ const MOST_COUNT := 9999
 const NAME := 60
 const SHORT_NAME := 24
 const FIELDS := 7
-const LARGE := "[\\[,:]\\s*+-?[0-9.]*(?:[0-9]{16}|[0-9.][eE])"
-const QUOTED := "\"(?:[^\"\\\\]++|\\\\.)*+\""
 const ADDRESS := "(?i)://|www\\.|discord\\.|\\bdot\\s?com\\b|[a-z0-9-]\\.(com|net|org|gg|io|ru|cn|me|tv|xyz|info|shop|store|top|site|online|link|app|dev|co|cc|to|ly|gl|be)(?![a-z0-9])"
 
 var rules                            # consent.gd: what a good mod and plain text are
 
 var _address := RegEx.create_from_string(ADDRESS)
-var _large := RegEx.create_from_string(LARGE)
-var _quoted := RegEx.create_from_string(QUOTED)
 
 
 func _init(consent: GDScript) -> void:
@@ -115,11 +111,11 @@ func read(get_text: Callable) -> Dictionary:
 	if int(version) > int(VERSION):
 		found.newer = true
 		return found
-	var json := JSON.new()
-	if not _is_quiet(texts[MODS]) or json.parse(texts[MODS]) != OK or not json.data is Array:
+	var said = rules.read_list(texts[MODS])
+	if said == null:
 		return found
 	found.ok = true
-	var list: Array = json.data
+	var list: Array = said
 	if not list.is_empty() and list.back() is float:
 		found.more = int(clampf(list.pop_back(), 0, MOST_COUNT))
 	if list.size() > MOST_MODS:
@@ -154,14 +150,6 @@ static func _sits_not(seats: String, who: int) -> bool:
 
 static func _number(text: String, most: int) -> int:
 	return int(text) if text.length() <= most and text.is_valid_int() else 0
-
-
-# Godot writes a line into the log for each letter 0 and for each number that is far too large, and a lobby could hold a
-# thousand of them. Our own lists have neither.
-func _is_quiet(text: String) -> bool:
-	if text.length() > MOST_READ or not text.begins_with("[") or "\\u0000" in text:
-		return false
-	return _large.search(text) == null or _large.search(_quoted.sub(text, "0", true)) == null
 
 
 ## One mod of a list, or {} if it makes no sense. A newer version may put more behind it.
