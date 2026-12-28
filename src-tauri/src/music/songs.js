@@ -73,7 +73,9 @@ document.addEventListener("DOMContentLoaded", () => {
     return [top, chips(own, loose), chosen.length ? chosenBar(chosen, list) : tell(own, loose),
       el("div", "radio-heads", el("span", "", "Song"), el("span", "c-stations", "Station"), el("span", "c-added", "Added"), el("span", "c-length", "Length")),
       items.length ? list.box : el("p", "muted radio-wait", words() ? `Nothing here is called "${find.value.trim()}".` : now.station === NONE ? "Every song is on a station." : "There are no songs on this station yet."),
-      now.all.removed.length > 0 && el("div", "radio-below", button("radio removed", "link", () => ((show = "removed"), radio.closePanel()), `${count(now.all.removed.length, "removed song")}`))];
+      (own.length > 0 || now.all.removed.length > 0) && el("div", "radio-below",
+        now.all.removed.length > 0 && button("radio removed", "link", () => ((show = "removed"), radio.closePanel()), count(now.all.removed.length, "removed song")),
+        el("span", "gap"), button("radio songs folder", "link", () => invoke("music_show", { key: radio.key() }).catch(radio.failed), "Open the songs folder"))];
   }
   const playable = (items) => items.filter((s) => s.id && !isLost(s)).map((s) => s.id);
 

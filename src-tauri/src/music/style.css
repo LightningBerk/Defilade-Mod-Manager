@@ -94,7 +94,7 @@
 #radio .warn, .radio-desk .warn { color: var(--warn); }
 @container radio (max-width: 1000px) { .with-side .c-added { display: none; } .with-side .c-stations { width: 40%; } }
 @container radio (max-width: 560px) { .c-added { display: none; } }
-.radio-below { padding: 6px 14px; border-top: 1px solid var(--faint); font-size: 12px; }
+.radio-below { display: flex; gap: 12px; padding: 6px 14px; border-top: 1px solid var(--faint); font-size: 12px; }
 
 /* At the side */
 .radio-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px; overflow-y: auto; }
