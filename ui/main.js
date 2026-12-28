@@ -1549,6 +1549,7 @@ function checkSection(mod) {
   if (unasked(found).length) {
     const kinds = kindsOf(mod);
     const accept = button("trust", "", () => run(() => trust(mod, kinds)), icon("tick"), "I trust this mod");
+    accept.dataset.press = JSON.stringify(found.findings); // Only for what could be read when the press began.
     accept.disabled = !view.adding;
     section.append(accept);
   }
@@ -2442,21 +2443,24 @@ document.addEventListener("pointerdown", (e) => {
 
 // The window redraws by itself, also while somebody holds a mouse button. No click comes then: on Mac and
 // Linux not even if only the text of the button was set anew. So a press that ends on what it began on counts.
-// Not for touch, whose click comes later by itself.
+// Not for touch, whose click comes later by itself, and not with Ctrl or Shift, which such a click would lose.
+// `data-press` is for a button that can come to mean something else under the same name, such as in a row that moved up.
 const pressable = (e) => e.target.closest?.("button, input[type=checkbox]");
-const pressName = (node) => node && (node.dataset.focus ?? node.id) && JSON.stringify([node.dataset.focus ?? node.id, node.innerText, node.checked]);
+const pressName = (node) => node && (node.dataset.focus ?? node.id)
+  && JSON.stringify([node.dataset.focus ?? node.id, node.innerText, node.checked, node.dataset.press, node.closest("[data-mod]")?.dataset.mod]);
+const withKeys = (e) => e.ctrlKey || e.shiftKey || e.metaKey || e.altKey;
 let pressed = "";
 let clicked = false;
 window.addEventListener("pointerdown", (e) => {
   clicked = false;
-  pressed = e.pointerType === "mouse" && e.button === 0 ? pressName(pressable(e)) : "";
+  pressed = e.pointerType === "mouse" && e.button === 0 && !withKeys(e) ? pressName(pressable(e)) : "";
 }, true);
 window.addEventListener("pointercancel", () => (pressed = ""), true);
 window.addEventListener("click", () => (clicked = true), true);
 window.addEventListener("pointerup", (e) => {
   const [node, was] = [pressable(e), pressed];
   pressed = "";
-  if (!was || pressName(node) !== was) return;
+  if (!was || withKeys(e) || pressName(node) !== was) return;
   // The browser's own click comes first, if there is one.
   setTimeout(() => {
     if (!clicked && node.isConnected && !node.closest("[inert]")) node.click();
