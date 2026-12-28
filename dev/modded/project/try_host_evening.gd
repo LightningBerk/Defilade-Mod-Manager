@@ -12,7 +12,10 @@ func run(with) -> void:
 	t.open_window("create")
 	await t.wait(0.2)
 	t.press_row("Conquest 20")
-	await t.press("Create")
+	await t.key(KEY_ENTER)
+	t.ok("Enter right after the page came opens nothing", t.me.lobby.lobby == 0 and t.hub.window.page == "create")
+	await t.wait(0.7)
+	await t.key(KEY_ENTER)
 	await t.until(func(): return t.me.lobby.lobby != 0 and t.hub.window.page == "room")
 	set = t.hub.panel("settings")
 	var lb = t.me.lobby
