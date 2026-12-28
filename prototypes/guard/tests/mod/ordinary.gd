@@ -32,6 +32,14 @@ func run() -> void:
 	# What Defilade and its engine did on a real PC (22 December 2026).
 	ok("wine_check", _reg("HKLM\\Software\\Wine") >= 0 and _reg("HKCU\\Software\\Wine") >= 0)
 	ok("card_memory", _reg(CARDS) >= 0 and _reg(CARDS + "\\0000") >= 0)
+	# What a battle in a process of its own needs, and where Steam keeps its clips (v0.1.277).
+	var log_file := ProjectSettings.globalize_path("user://logs/battle.log")
+	DirAccess.make_dir_recursive_absolute(log_file.get_base_dir())
+	ok("battle_variables", _env("DEFILADE_BATTLE", ProjectSettings.globalize_path("user://solo_split/1.match")) and _env("DEFILADE_BATTLE_LOG", log_file) and _env("DEFILADE_BATTLE_AHEAD", "50123"))
+	ok("battle_process", OS.create_process(OS.get_executable_path(), ["--log-file", log_file, "--headless", "--render-thread", "safe", "--version"]) > 0)
+	for n in ["DEFILADE_BATTLE", "DEFILADE_BATTLE_LOG", "DEFILADE_BATTLE_AHEAD"]: OS.unset_environment(n)
+	ok("battle_variables_gone", not OS.has_environment("DEFILADE_BATTLE"))
+	ok("steam_place", _reg("HKCU\\Software\\Valve\\Steam", ["/v", "SteamPath"]) >= 0 and _reg("HKLM\\SOFTWARE\\WOW6432Node\\Valve\\Steam", ["/v", "InstallPath"]) >= 0)
 	ok("linux_name", FileAccess.get_file_as_string("Z:/etc/os-release").contains("NAME"))
 	ok("older_saves", FileAccess.get_file_as_string("user://../AI Cover System/old.txt") == "old")
 	ok("pen_settings", FileAccess.file_exists(OS.get_environment("APPDATA") + "/WTablet/Wacom_Tablet.dat"))
@@ -40,7 +48,7 @@ func run() -> void:
 	ok("sentry_renamed", _env("SENTRY_GODOT_LIB_PATH", OS.get_executable_path().get_base_dir() + "/libsentry_orig.dll"))
 	OS.shell_open(OS.get_executable_path().get_base_dir() + "/mods")
 const CARDS := "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}"
-func _reg(key: String) -> int: return OS.execute(OS.get_environment("SystemRoot") + "\\System32\\reg.exe", ["query", key])
+func _reg(key: String, more := []) -> int: return OS.execute(OS.get_environment("SystemRoot") + "\\System32\\reg.exe", ["query", key] + more)
 func _env(n: String, v: String) -> bool:
 	OS.set_environment(n, v)
 	return OS.get_environment(n) == v

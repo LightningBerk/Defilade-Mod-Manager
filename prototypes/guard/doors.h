@@ -55,7 +55,7 @@ static string for_log(const string &kind, const string &what) {
 		string site = what.substr(at + 3, end == string::npos ? end : end - at - 3); // without a name before an @
 		return what.substr(0, at + 3) + site.substr(site.rfind('@') + 1);
 	}
-	if (kind == "this-pc" || kind == "code" || kind == "clipboard" || kind == "screen" || kind == "microphone" || kind == "router") return what;
+	if (kind == "this-pc" || kind == "game-site" || kind == "code" || kind == "clipboard" || kind == "screen" || kind == "microphone" || kind == "router") return what;
 	if (is_address(what.c_str())) return what.find(':') == string::npos ? "an IPv4 address" : "an IPv6 address";
 	if (!what.compare(0, 4, "stun")) return what; // a public test server, never a player
 	size_t dot = what.rfind('.');
@@ -92,6 +92,11 @@ static Answer ask(const string &kind, const string &raw) {
 	if (first) note_door(kind, for_log(kind, what));
 	return a;
 }
+// Sites the game goes to by itself, from the file with a match's ways. A mod can go there as
+// well, so they are asked about too, but the player hears that the game does it.
+static std::set<string> g_sites;
+static Answer ask_web(const string &name) { return ask(g_sites.count(name) ? "game-site" : "web", name); }
+
 // Whether a mod's library may load now. The caller holds the file, so that it stays as it is
 // until it has loaded. An answer counts for one such question only, never for a later one: the
 // number in it says which. The program outside answers at once from what the person chose
@@ -237,7 +242,7 @@ static INT WSAAPI h_getaddrinfo(PCSTR node, PCSTR service, const ADDRINFOA *hint
 			}
 		}
 		// A lookup can carry data by itself, so it is told even if nothing connects.
-		if (!test) ask("web", name);
+		if (!test) ask_web(name);
 		return e;
 	}
 	int n;
@@ -350,7 +355,7 @@ static bool is_router(const Target &t) { return t.port == 1900 && ((t.is4 && t.v
 // `known` is false if the answer may be another one soon.
 static Answer may_send(const Target &t, int from, bool theirs, int len, string *kind, bool *known) {
 	*known = true;
-	if (t.place >= 0) { *kind = "asks"; return ask("web", t.text); }
+	if (t.place >= 0) { *kind = "asks"; return ask_web(t.text); }
 	if (t.loop) {
 		Owner o = udp_owner(t.port);
 		*known = o == Owner::game;
@@ -367,8 +372,8 @@ static Answer may_send(const Target &t, int from, bool theirs, int len, string *
 }
 static Answer may_connect(const Target &t) {
 	Answer a = Answer::yes;
-	if (t.place >= 0) a = ask("web", t.text);
-	else if (!t.loop) a = ask(t.lan ? "home" : "web", t.text);
+	if (t.place >= 0) a = ask_web(t.text);
+	else if (!t.loop) a = t.lan ? ask("home", t.text) : ask_web(t.text);
 	else if (!own_port(t.port)) a = ask("this-pc", "port " + std::to_string(t.port));
 	count_tcp(where(t), t.port, a != Answer::yes);
 	return a;

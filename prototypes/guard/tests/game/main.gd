@@ -6,6 +6,9 @@ func _ready() -> void:
 		if f: f.close()
 		get_tree().quit()
 		return
+	if "log" in OS.get_cmdline_user_args(): # only there to make a log somewhere
+		get_tree().quit()
+		return
 	var dir := OS.get_executable_path().get_base_dir().path_join("mods/test_mod")
 	for file in OS.get_environment("TRY").split(","):
 		var s := GDScript.new()

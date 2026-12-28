@@ -20,7 +20,7 @@ Until the person answers, a connection just looks slow to the mod, and the game 
 
 ## Matches
 
-A match started through a Steam lobby sends nothing by itself that the doors could hold: Steam's library carries it, and the game's own copies only talk to each other inside the PC. A match by address also uses the network directly. `DMM_DOORS_WAYS` names a text file with the ports a match uses, `port <name> <first> [<last>]`, and the test servers it asks, `test <server> <port>`. Those pass and are only counted. The file isn't here. Without it, nothing outside this PC counts as the game's own.
+A match started through a Steam lobby sends nothing by itself that the doors could hold: Steam's library carries it, and the game's own copies only talk to each other inside the PC. A match by address also uses the network directly. `DMM_DOORS_WAYS` names a text file with the ports a match uses, `port <name> <first> [<last>]`, and the test servers it asks, `test <server> <port>`. `site <name>` names a site the game goes to by itself, for clips. That one is asked about too, but the question says that the game does it. Those pass and are only counted. The file isn't here. Without it, nothing outside this PC counts as the game's own.
 
 `DMM_DOORS_NET` names a file, one for each copy of the game, in which every kind of connection is counted: near or far, which port of the list, who spoke first, how much. It has no address, no name and no account in it, so a player can send it to us after a match.
 
@@ -53,5 +53,7 @@ The log leaves out addresses and most of a link. Only the program outside gets t
 ## Tried
 
 In the official Godot 4.7.1 Windows release build, under Wine and on GitHub's Windows (`.github/workflows/joined-trial.yml`), and by hand under Wine with a made-up GodotSteam and Steam. Not tried: the real game and a real match. The files of the Steam test aren't in this repository.
+
+Made for Defilade v0.1.277. Its own clip sharing looks through the player's videos, desktop, downloads and Steam's recordings. While the guard only reports, that works and shows up in the log. While it blocks, only clips in the game's own folder are found.
 
 Known gaps: UDP to plain addresses in the normal setting, and a mod's library once it was agreed to.

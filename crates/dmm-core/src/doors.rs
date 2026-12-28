@@ -25,6 +25,8 @@ const MAX_LIBRARY: u64 = 256 * 1024 * 1024;
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     Web,
+    /// One the game goes to by itself.
+    GameSite,
     Home,
     ThisPc,
     Udp,
@@ -79,7 +81,11 @@ impl Kind {
                 "replyToFriendMessage",
                 "sendClanChatMessage",
             ],
-            Kind::SteamSignIn => &["getAuthSessionTicket", "EncryptedAppTicket"],
+            Kind::SteamSignIn => &[
+                "getAuthSessionTicket",
+                "getAuthTicketForWebApi",
+                "EncryptedAppTicket",
+            ],
             Kind::SteamFriends => &["getFriendCount", "getFriendByIndex", "getUserSteamFriends"],
             Kind::SteamItems => &["transferItemQuantity", "consumeItem", "subscribeItem"],
             Kind::SteamFiles => &["fileWrite", "fileRead", "fileDelete", "fileForget"],
@@ -392,6 +398,7 @@ fn is_web(link: &str) -> bool {
 fn sentence(kind: Kind, what: &str) -> String {
     match kind {
         Kind::Web => format!("A mod wants to connect to {what}. It could send or fetch anything."),
+        Kind::GameSite => format!("The game or a mod connects to {what}, a site of the game itself. The game does this when you share or watch clips."),
         Kind::Home => format!("A mod wants to connect to {what}, a device in your home network."),
         Kind::ThisPc => format!("A mod wants to connect to another program on this PC ({what})."),
         Kind::Udp => format!("The game or a mod sends data to {what}. Matches do this too."),
@@ -405,7 +412,7 @@ fn sentence(kind: Kind, what: &str) -> String {
         Kind::SteamSend => "A mod wants to send data through Steam to an account outside your lobby.".into(),
         Kind::SteamBrowser => "A mod wants to use Steam's browser, where you may be signed in.".into(),
         Kind::SteamName => "A mod wants to do something on Steam in your name, such as inviting or writing to friends.".into(),
-        Kind::SteamSignIn => "A mod wants a Steam sign-in ticket, which proves to others that it is you.".into(),
+        Kind::SteamSignIn => "The game or a mod wants a Steam sign-in ticket, which proves to others that it is you. The game does this when you share or watch clips.".into(),
         Kind::SteamFriends => "A mod wants to read your Steam friends or groups.".into(),
         Kind::SteamItems => "A mod wants to change your Steam items, purchases or Workshop.".into(),
         Kind::SteamFiles => "A mod wants to read or change files in your Steam Cloud for this game.".into(),
@@ -445,7 +452,7 @@ pub fn who(game: &Game, q: &Question) -> Who {
     let mut words: Vec<String> = vec![];
     match q.kind {
         Kind::Link => words.extend(host(&q.raw)),
-        Kind::Web | Kind::Home | Kind::Udp | Kind::UdpHome | Kind::Match => {
+        Kind::Web | Kind::GameSite | Kind::Home | Kind::Udp | Kind::UdpHome | Kind::Match => {
             words.push(q.raw.clone())
         }
         Kind::ThisPc => {}

@@ -96,7 +96,7 @@ static const Rule RULES[] = {
 	{ Way::setting, "steam-settings", "setGlobalConfigValue* setConnectionConfigValue* setConfigValue*" },
 	{ Way::kind, "steam-settings", "allowP2PPacketRelay setCertificate resetIdentity" },
 	{ Way::kind, "steam-browser", "createBrowser loadURL executeJavascript setCookie openDeveloperTools fileLoadDialogResponse" },
-	{ Way::kind, "steam-sign-in", "getAuthSessionTicket requestEncryptedAppTicket getEncryptedAppTicket requestStoreAuthURL initiateGameConnection* getCertificateRequest" },
+	{ Way::kind, "steam-sign-in", "getAuthSessionTicket getAuthTicketForWebApi requestEncryptedAppTicket getEncryptedAppTicket requestStoreAuthURL initiateGameConnection* getCertificateRequest" },
 	{ Way::kind, "steam-friends", "getFriendCount getFriendByIndex getFriendGamePlayed getFriendMessage getFriendsGroup* getFriendCountFromSource getFriendFromSourceByIndex getUserSteamFriends getUserSteamGroups "
 		"getClanByIndex getClanChatMessage getCoplayFriend* getRecentPlayers enumerateFollowingList getPlayerNickname getProfileItemProperty*" },
 	{ Way::kind, "steam-name", "inviteUserToGame replyToFriendMessage setListenForFriendsMessages sendClanChatMessage joinClanChatRoom openClanChatWindowInSteam setPersonaName setRichPresence "
@@ -106,7 +106,7 @@ static const Rule RULES[] = {
 		"addContentDescriptor removeContentDescriptor installDLC uninstallDLC markContentCorrupt" },
 	{ Way::kind, "steam-files", "fileWrite* fileRead* fileDelete fileForget fileShare setSyncPlatforms setCloudEnabledForApp beginFileWriteBatch" },
 	{ Way::kind, "steam-progress", "setAchievement clearAchievement indicateAchievementProgress resetAllStats storeStats setStat* updateAvgRateStat uploadLeaderboardScore attachLeaderboardUGC findOrCreateLeaderboard" },
-	// The rest is free: what the game itself uses (v0.1.261), what only reads, and what only
+	// The rest is free: what the game itself uses (v0.1.277), what only reads, and what only
 	// concerns this game's own window or controllers.
 	{ Way::free, "", "run_callbacks steamInit* initRelayNetworkAccess createLobby leaveLobby setLobby* sendLobbyChatMsg addRequestLobbyList* activateGameOverlay activateGameOverlayInviteDialog setPlayedWith "
 		"setTimeline* clearTimeline* addTimeline* addInstantaneousTimelineEvent addRangeTimelineEvent startRangeTimelineEvent updateRangeTimelineEvent endRangeTimelineEvent removeTimelineEvent startGamePhase endGamePhase setGamePhase* addGamePhaseTag openOverlayTo* "
@@ -297,7 +297,7 @@ static bool steam_door(Watched *w, const Given &g) {
 			break;
 		case Way::web:
 			for (int i = 0; i < 3 && s.empty(); i++) g.text(i, s);
-			return ask("web", web_host(s)) == Answer::yes;
+			return ask_web(web_host(s)) == Answer::yes;
 		case Way::page: {
 			g.text(0, s);
 			wstring u(s.size() + 1, 0);

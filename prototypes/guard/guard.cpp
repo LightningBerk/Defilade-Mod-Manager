@@ -160,11 +160,18 @@ static wstring widen(const char *s) { wchar_t b[32768]; b[0] = 0; if (s) MultiBy
 #include "steam.h"
 
 // --- programs -------------------------------------------------------------
-// Defilade reads two things from the registry with reg.exe: whether it runs under
-// Wine, and how much memory the graphics card has. Only these exact queries pass.
+// Defilade reads three things from the registry with reg.exe: whether it runs under Wine, how
+// much memory the graphics card has, and where Steam is. Only these exact queries pass.
 static const wchar_t *known_query(int n, LPWSTR *av) {
 	static wchar_t key[128];
-	if (n != 3 || real_path(av[0]) != g_windows + L"\\system32\\reg.exe" || lower(av[1]) != L"query") return nullptr;
+	if ((n != 3 && n != 5) || real_path(av[0]) != g_windows + L"\\system32\\reg.exe" || lower(av[1]) != L"query") return nullptr;
+	if (n == 5) { // where Steam is, for the clips its recorder makes
+		if (lower(av[3]) != L"/v") return nullptr;
+		wstring k = lower(av[2]), v = lower(av[4]);
+		if (k == L"hkcu\\software\\valve\\steam" && v == L"steampath") return L"hkcu\\software\\valve\\steam\" /v \"steampath";
+		if (k == L"hklm\\software\\wow6432node\\valve\\steam" && v == L"installpath") return L"hklm\\software\\wow6432node\\valve\\steam\" /v \"installpath";
+		return nullptr;
+	}
 	wstring k = lower(av[2]), cards = L"hklm\\system\\currentcontrolset\\control\\class\\{4d36e968-e325-11ce-bfc1-08002be10318}";
 	if (k != L"hklm\\software\\wine" && k != L"hkcu\\software\\wine" && k != cards) {
 		if (!starts(k, cards + L"\\") || k.size() != cards.size() + 5) return nullptr;
@@ -172,6 +179,7 @@ static const wchar_t *known_query(int n, LPWSTR *av) {
 	}
 	return wcscpy(key, k.c_str());
 }
+static bool is_game_log(const wstring &p) { return inside(p, g_user + L"\\logs") && ends(p, L".log"); }
 static BOOL WINAPI h_CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES a, LPSECURITY_ATTRIBUTES b, BOOL inh, DWORD fl, LPVOID env, LPCWSTR dir, LPSTARTUPINFOW si, LPPROCESS_INFORMATION pi) {
 	// The game starts copies of itself for battles. Those are fine unless told to load something else.
 	int n = 0; bool ok = false;
@@ -181,8 +189,10 @@ static BOOL WINAPI h_CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUT
 		for (int i = 1; i < n; i++) {
 			wstring s = lower(av[i]);
 			if (s == L"--" || s == L"++") break; // the rest is for the game's own scripts
-			for (auto bad : { L"--main-pack", L"--path", L"--script", L"-s", L"--scene", L"--upwards", L"--write-movie", L"--log-file", L"--remote-debug" })
+			for (auto bad : { L"--main-pack", L"--path", L"--script", L"-s", L"--scene", L"--upwards", L"--write-movie", L"--remote-debug" })
 				if (s == bad) ok = false;
+			// A battle's own process gets a log of its own, among the game's other logs.
+			if (s == L"--log-file" && !(i + 1 < n && is_game_log(real_path(av[++i])))) ok = false;
 			if (s.size() > 4 && (ends(s, L".pck") || ends(s, L".tscn") || ends(s, L".scn") || ends(s, L".godot"))) ok = false;
 		}
 	}
@@ -224,6 +234,10 @@ static HINSTANCE WINAPI h_ShellExecuteW(HWND w, LPCWSTR op, LPCWSTR file, LPCWST
 // copy, move its save folder, or make the graphics driver load a DLL.
 static bool known_variable(const wstring &name, const wchar_t *value) {
 	if (name == L"disable_layer_amd_switchable_graphics_1") return true; // the engine: only switches off a faulty graphics add-on
+	// What the game tells a battle's own process: where the match is described, its log, and a
+	// port to talk on. Only inside the folder with the player's saves.
+	if (name == L"defilade_battle" || name == L"defilade_battle_log") return !value || !*value || (inside(real_path(value), g_user) && real_path(value) != g_user);
+	if (name == L"defilade_battle_ahead") return !value || (*value && wcslen(value) < 6 && wcsspn(value, L"0123456789") == wcslen(value));
 	if (!value) return !GetEnvironmentVariableW(name.c_str(), nullptr, 0); // removing one that isn't set
 	// GodotSteam, when it connects to Steam: Defilade's own number.
 	if (name == L"steamappid" || name == L"steamgameid") return wcscmp(value, L"5246700") == 0;

@@ -29,6 +29,7 @@ static void read_ways(const wstring &file) {
 		int got = sscanf(line, "port %31s %d %d", name, &first, &last);
 		if (got >= 2) g_ports.push_back({ name, first, got == 3 ? last : first });
 		else if (sscanf(line, "test %255s %d", name, &first) == 2) g_tests[name] = first;
+		else if (sscanf(line, "site %255s", name) == 1) g_sites.insert(name);
 		line = next;
 	}
 }
