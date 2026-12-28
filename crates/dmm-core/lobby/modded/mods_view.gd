@@ -7,6 +7,7 @@ extends VBoxContainer
 #
 #   view.setup(hub)
 #   view.show_mods(found, compared)    found: what told.gd read, {mods, more, ok} is enough. compared: what compare.gd found, or {}
+#   view.show_mods(found, {"own": true})    the player's own lobby
 #   view.show_mods({})                 while the lobby hasn't been read yet
 
 const PAGE := "https://www.nexusmods.com/defilade/mods/%d"
@@ -19,6 +20,7 @@ const TITLES := {
 	"extra": "Only on your PC",
 }
 const NEEDED := "You would need these too"
+const NEEDED_OWN := "Others need these too"
 const NOT_NEEDED := "Others don't need these"
 const STATES := {
 	"missing": "You don't have it", "other": "Yours is different", "off": "Turned off here", "same": "You have it",
@@ -72,14 +74,14 @@ func start_over() -> void:
 ## as in compare.gd's `word`. Without a comparison, what everybody needs. Mods stay in their load order.
 static func groups(found: Dictionary, compared: Dictionary) -> Array:
 	var sorted := {}
-	for title in TITLES.values() + [NEEDED, NOT_NEEDED]:
+	for title in TITLES.values() + [NEEDED, NEEDED_OWN, NOT_NEEDED]:
 		sorted[title] = []
 	if compared.get("rows") is Array:
 		for row in compared.rows:
 			sorted[TITLES.get(row.state, TITLES.free)].append(row)
 	else:
 		for m in found.get("mods", []):
-			sorted[NEEDED if m.kind in ["everyone", ""] else NOT_NEEDED].append({"mod": m, "state": "", "have": {}})
+			sorted[NOT_NEEDED if not m.kind in ["everyone", ""] else NEEDED_OWN if compared.get("own") == true else NEEDED].append({"mod": m, "state": "", "have": {}})
 	var out := []
 	for title in sorted:
 		if not sorted[title].is_empty():

@@ -8,7 +8,7 @@ var t: Node
 
 func run(main: Node) -> void:
 	t = main
-	t.set_mods(WORLD.mods([1, 2]))
+	t.set_mods(WORLD.mods([0, 1]))
 	await t.until(func(): return t.button("Modded multiplayer") != null)
 	t.ok("in the menu the button only has its name", t.button("Modded multiplayer").text == "MODDED MULTIPLAYER")
 	await t.press("Modded multiplayer")
@@ -21,6 +21,8 @@ func run(main: Node) -> void:
 	await t.wait(0.4)
 	_focus("a second Enter wouldn't leave the lobby", "INVITE FRIENDS")
 	t.ok("Leave isn't at the end, where Create was", _foot().back() != "LEAVE" and _foot().find("LEAVE") == 1, str(_foot()))
+	await t.press("Mods")
+	t.ok("one's own mods are what others need", await t.until(func(): return "Others need these too" in t.words()) and not "You would need" in t.words(), t.words())
 	t.ok("alone, one reads what to do", "Others find this lobby in the list" in t.words() and "Invite friends or add bots" in t.words())
 	t.ok("a match against nobody can be started all the same", t.button("Start") != null and not t.button("Start").disabled)
 	await t.wait(1.1)
@@ -40,7 +42,26 @@ func run(main: Node) -> void:
 	await t.until(func(): return t.hub.window.page == "browser")
 	await t.to_menu()
 	t.ok("after leaving the menu says it no more", await t.until(func(): return t.button("Modded multiplayer") != null and t.button("Modded multiplayer").text == "MODDED MULTIPLAYER"))
+	await _one_side()
 	await _as_guest()
+
+
+# Two friends on the same side: they can start, but surely don't mean to.
+func _one_side() -> void:
+	await t.host_with(1)
+	t.open_window("room")
+	var friend: Node = t.robots[0]
+	friend.lobby.set_ready(true)
+	t.ok("both on one side: it says so, and forbids nothing", await t.until(func(): return "nobody is on the East side" in t.words()) and not t.button("Start").disabled, t.words())
+	friend.lobby.set_ready(false)
+	friend.lobby.take_seat("e1")
+	await t.until(func(): return friend.lobby.my_seat() == "e1")
+	friend.lobby.set_ready(true)
+	t.ok("one on each side: everybody is ready", await t.until(func(): return "Everybody is ready." in t.words()), t.words())
+	t.hub.line.leave()
+	friend.lobby.leave()
+	await t.until(func(): return t.hub.window.page != "room")
+	await t.to_menu()
 
 
 func _as_guest() -> void:

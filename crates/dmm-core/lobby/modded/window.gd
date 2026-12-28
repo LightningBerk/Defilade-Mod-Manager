@@ -234,11 +234,14 @@ func redraw_foot() -> void:
 	wanted.append_array(_pages[page].foot())
 	var shape := wanted.map(func(b): return [b.text, b.get("main", false)])
 	var had := ""
+	var had_at := -1                 # only if a button of the same page may stand in its place under another name
 	if shape != _foot_was:
 		# Whoever was on a button stays on the one with its name. Another one could have come to its place, such as Leave.
 		for b in _foot.get_children():
 			if b.has_focus():
 				had = b.get_meta("name_of", "-")
+				if shape.size() == _foot_was.size():
+					had_at = _foot_was.map(func(one): return one[0]).find(had)
 		for b in _foot.get_children():
 			_foot.remove_child(b)
 			if b != _news:
@@ -268,6 +271,8 @@ func redraw_foot() -> void:
 			_news.add_theme_color_override("font_color", _look.SOFT)
 	if had != "":
 		var same := buttons.filter(func(b): return b.get_meta("name_of") == had and not b.disabled)
+		if same.is_empty() and had_at >= 0 and not buttons[had_at].disabled:
+			same = [buttons[had_at]]
 		if same.is_empty():
 			focus_main()
 		else:
