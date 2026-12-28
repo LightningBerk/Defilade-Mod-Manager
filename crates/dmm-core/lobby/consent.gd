@@ -43,6 +43,9 @@ const KEPT_FOR := 3.0                 # it takes a moment until a lobby is known
 const ONE_BY_ONE := 4.0               # the same after somebody turned on a mod: they may turn on another
 const AWAY := 300.0                   # so long the others are told that somebody is restarting
 
+static var _large: RegEx              # see `read_list`
+static var _quoted: RegEx
+
 var line                             # lobby_line.gd
 var outside := Callable()             # whether somebody is only in the lobby while the others play. See `_is_outside` in main.gd
 var coming_late := Callable()         # whether this player could go into a running match without turning anything off. See `_could_fit` there
@@ -910,9 +913,9 @@ func _look_at_chat() -> void:
 	if text.length() > 2000 or not ";" in text:
 		return
 	for part in text.get_slice(";", 1).split(","):
-		var id := part.get_slice("=", 0)
-		if id.is_valid_int() and part.get_slice("=", 1) in ["y", "n"]:
-			_from_chat[int(id)] = {"said": part.ends_with("=y"), "code": text.get_slice(";", 0)}
+		var id := number_of(part.get_slice("=", 0))
+		if id != 0 and part.get_slice("=", 1) in ["y", "n"]:
+			_from_chat[id] = {"said": part.ends_with("=y"), "code": text.get_slice(";", 0)}
 
 
 func _read_answer(id: int, text: String) -> Variant:
@@ -964,7 +967,7 @@ func _next_host() -> int:
 		line.set_mark(HOST, str(here))
 		return here
 	var said: String = line.mark_of(line.owner(), HOST)
-	return int(said) if said.length() < 20 and said.is_valid_int() and _people.has(int(said)) else here
+	return number_of(said) if _people.has(number_of(said)) else here
 
 
 func _tell() -> void:
@@ -1012,7 +1015,7 @@ func _why_unreadable(id: int) -> String:
 	if _way(id) != "unreadable":
 		return ""
 	if _people[id].get("other", false):
-		return "newer" if int(line.mark_of(id, HAS)) > int(RULES) else "older"
+		return "newer" if number_of(line.mark_of(id, HAS)) > int(RULES) else "older"
 	return "many" if id == line.me() or _people[id].raw == "!" else "broken"
 
 
@@ -1095,14 +1098,14 @@ static func can_show(m: Dictionary) -> bool:
 
 ## A list from another player, or null if anything in it is wrong.
 static func unpack(text: String) -> Variant:
-	var json := JSON.new()
-	if text.length() > 8192 or not text.begins_with("[") or json.parse(text) != OK or not json.data is Array or json.data.size() > MOST_MODS + 1:
+	var list = read_list(text)
+	if list == null or list.size() > MOST_MODS + 1:
 		return null
-	if not json.data.is_empty() and json.data.back() is float:
-		json.data.pop_back()         # see `left_out`
+	if not list.is_empty() and list.back() is float:
+		list.pop_back()              # see `left_out`
 	var out := []
 	var ids := {}
-	for x in json.data:
+	for x in list:
 		if not x is Array or x.size() != 8 or not range(5).all(func(i): return x[i] is String) or not x[5] is float or not x[6] is float or not x[7] is String:
 			return null
 		var m := {"id": x[0], "name": plain(x[1], 60), "version": plain(x[2], 24), "print": x[3], "kind": x[4], "asks": int(clampf(x[5], 0, 3)), "page": int(clampf(x[6], 0, 1e7)), "hint": _hint(x[7])}
@@ -1113,6 +1116,27 @@ static func unpack(text: String) -> Variant:
 	return out
 
 
+## A list that somebody else wrote, or null. Godot writes a line into the log for each letter 0 and for each number that is
+## far too large. A lobby could hold a thousand of them, and it is read again and again, so that would fill the disk. Our own
+## lists have neither.
+static func read_list(text: String) -> Variant:
+	if text.length() > 8192 or not text.begins_with("[") or "\\u0000" in text:
+		return null
+	if _large == null:
+		_quoted = RegEx.create_from_string("(?s)\"(?:[^\"\\\\]++|\\\\.?)*+\"?")
+		_large = RegEx.create_from_string("[0-9]{16}|[0-9.][eE]")
+	if _large.search(_quoted.sub(text, "\"\"", true)) != null:
+		return null
+	var json := JSON.new()
+	return json.data if json.parse(text) == OK and json.data is Array else null
+
+
+# A number that somebody else wrote, 0 for anything else. The largest are Steam's, with 17 digits. Each one that is too
+# large would be a line in the log, too.
+static func number_of(text: String) -> int:
+	return int(text) if text.length() < 19 and text.is_valid_int() else 0
+
+
 static func _is_good(m: Dictionary) -> bool:
 	return m.id != "" and plain(m.id, 100) == m.id and m.print.length() == 12 and m.print.is_valid_hex_number() and m.kind in KINDS
 
@@ -1120,7 +1144,7 @@ static func _is_good(m: Dictionary) -> bool:
 ## How many mods a list doesn't name, because it was too long or because of their ids.
 static func left_out(text: String) -> int:
 	var number := text.get_slice(",", text.get_slice_count(",") - 1).trim_prefix("[").trim_suffix("]")
-	return clampi(int(number), 0, 9999) if text.ends_with("]") and number.is_valid_int() else 0
+	return clampi(number_of(number), 0, 9999) if text.ends_with("]") else 0
 
 
 ## One line without characters that are invisible or turn text around. It only ever goes into labels.
@@ -1130,7 +1154,8 @@ static func plain(text: Variant, most: int) -> String:
 		var u := c.unicode_at(0)
 		if (u >= 0x2000 and u <= 0x200a) or u == 0x3000:
 			out += " "               # wide and narrow spaces, or a name could look like nothing
-		elif u in [0x115f, 0x1160, 0x17b4, 0x17b5, 0x180e, 0x2800, 0xffa0]:
+		elif u in [0x34f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x2800, 0xffa0] or (u >= 0x180b and u <= 0x180f) or (u >= 0xfe00 and u <= 0xfe0f) or (u >= 0xfff0 and u <= 0xfffb) \
+				or (u >= 0x1bca0 and u <= 0x1bca3) or (u >= 0x1d173 and u <= 0x1d17a):
 			continue                 # letters that nobody can see
 		elif u < 32 or (u >= 0x7f and u <= 0xa0) or u == 0xad or u == 0x61c or u == 0x3164 or (u >= 0x200b and u <= 0x200f) or (u >= 0x2028 and u <= 0x202e) \
 				or (u >= 0x2060 and u <= 0x206f) or u == 0xfeff or (u >= 0xe0000 and u <= 0xe0fff):
