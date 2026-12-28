@@ -114,7 +114,7 @@ func foot() -> Array:
 		out.append({"text": "Get them first" if _sent == "" else "Send the new list" if _has_changed() else "Send the list again", "press": _hand_over, "main": _sent == "" or _has_changed(), "off": ""})
 	if _hub.line.joining() != 0:
 		return [{"text": "Joining ...", "press": _join, "main": true, "off": "On the way into the lobby. Back stops it."}]
-	out.append({"text": "Join" if short == 0 else "Join anyway", "press": _join, "main": short == 0 or not (_can_hand_over() or _is_taken), "off": ""})
+	out.append({"text": "Join" if short == 0 else "Join anyway", "press": _join, "main": short == 0 or not (_can_hand_over() or _is_taken), "off": _barred()})
 	return out
 
 
@@ -239,6 +239,28 @@ func _is_older(mine: String, theirs: Variant) -> bool:
 
 # What happens if they join as things are now. The two kinds of mods come to different ends.
 func _what_it_means() -> String:
+	var now := _state_of_lobby()
+	return now + " " + _about_mods() if now != "" and not _is_gone else _about_mods()
+
+
+# What has happened to the lobby itself. Getting mods takes a while, and it goes on meanwhile.
+func _state_of_lobby() -> String:
+	var barred := _barred()
+	if barred != "":
+		return barred
+	if _lobby.get("state", "open") in ["starting", "ready", "playing"]:
+		return "The battle has begun. You can still go into the lobby."
+	if int(_lobby.get("places", 0)) > 0 and int(_lobby.get("people", 0)) >= int(_lobby.places):
+		return "All places are taken at the moment. You can still try."
+	return ""
+
+
+# Why nobody gets in, by the same rules as in the list.
+func _barred() -> String:
+	return _hub.part("browser_rules").barred({"removed": _lobby.get("removed") == true, "same_game": _lobby.get("same_game") != false})
+
+
+func _about_mods() -> String:
 	if _is_gone:
 		return "The list no longer has this lobby. It may be full, playing or closed. You can still try."
 	if _fit.state == "unknown" and _lobby.get("newer") == true:

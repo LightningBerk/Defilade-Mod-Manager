@@ -4,7 +4,7 @@ extends RefCounted
 
 const WORLD := preload("res://world.gd")
 const LIST := {
-	"browser": ["some", "none", "hundred", "slow", "no_answer", "hostile", "offline"],
+	"browser": ["some", "none", "hundred", "slow", "no_answer", "hostile", "offline", "picking"],
 	"create": ["plain", "saved"],
 	"join": ["missing", "same", "nothing_told", "hostile"],
 	"room": ["host", "alone", "guest", "full", "door", "hostile"],
@@ -25,7 +25,7 @@ func go(page: String, state: String) -> bool:
 		"browser":
 			match state:
 				"some": WORLD.many(steam, 7)
-				"hundred", "slow": WORLD.many(steam, 100)
+				"hundred", "slow", "picking": WORLD.many(steam, 100)
 				"hostile": WORLD.hostile(steam)
 				"no_answer":
 					main.me.steam.faults.no_list = true
@@ -34,8 +34,11 @@ func go(page: String, state: String) -> bool:
 			if state == "slow":
 				main.me.steam.faults.list_ms = 6000
 			main.open_window("browser")
-			if state in ["hundred", "hostile"]:
+			if state in ["hundred", "hostile", "picking"]:
 				await main.until(func() -> bool: return main.hub.window.page_of("browser")._lines.size() > 0, 6.0)
+			if state == "picking":
+				await main.wait(0.4)
+				await main.press("Mod:")
 		"create":
 			if state == "saved":
 				_save_some()

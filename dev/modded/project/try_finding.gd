@@ -93,10 +93,29 @@ func run(main: Node) -> void:
 	t.hub.line.leave()
 	await t.wait(0.4)
 
+	# Waiting for a lobby in another window.
+	t.hub.window.close()
+	for id in [quiet, zombies, closed, private]:
+		steam.alter(id, func(l: Dictionary) -> void: l.joinable = false)
+	steam.friends = []
+	await t.press("Modded multiplayer")
+	await t.until(func(): return page._ever and page._shown.is_empty())
+	page._is_here = func(): return false
+	var before: int = steam.asked
+	page._next = 0.0
+	await t.wait(0.3)
+	t.ok("in the background it doesn't ask every few seconds", steam.asked == before)
+	steam.alter(quiet, func(l: Dictionary) -> void: l.joinable = true)
+	page._next = page.AGAIN - page.AWAY
+	t.ok("but once a minute, and calls the player when somebody hosts", await t.until(func(): return page.called == 1 and page._shown.size() == 1))
+	page._next = page.AGAIN - page.AWAY
+	await t.wait(0.6)
+	t.ok("only once", page.called == 1)
+	page._is_here = func(): return true
+
 	# More than Steam gives at once, and the first hundred are battles that run.
 	for id in [quiet, zombies, closed, private]:
 		DirAccess.remove_absolute(steam.folder.path_join("lobbies/%d" % id))
-	steam.friends = []
 	for n in 104:
 		steam.put_lobby(WORLD.texts("Battle %d" % n, [], {"state": "playing"}), {steam.FIRST_PLAYER + 20000 + n: {"name": "B%d" % n}}, 4, 2, steam.FIRST_LOBBY + n)
 	steam.put_lobby(WORLD.texts("The open one", []), {steam.FIRST_PLAYER + 30000: {"name": "Last"}}, 4, 2, steam.FIRST_LOBBY + 9000000000)

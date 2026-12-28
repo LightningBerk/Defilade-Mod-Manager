@@ -7,6 +7,7 @@ extends Control
 # Mods that differ never keep anybody out: they are named, and Join goes on to the page that helps with them.
 
 const AGAIN := 10.0                  # seconds between two looks while the page is open
+const AWAY := 60.0                    # and while the player is in another window, waiting for somebody to host
 const SLOW := 4.0                    # so long until it says that Steam takes its time
 const SIDE := 400.0                  # width of what is told about the chosen lobby
 const NARROW := 1180.0               # a page less wide than this gives that part less room
@@ -22,6 +23,8 @@ const COLUMNS := {"people": 78.0}
 # How the others share the rest.
 const GROWS := {"title": 1.1, "game": 1.0, "mods": 1.15}
 const HEADS := {"title": "Lobby", "game": "Game and map", "people": "Players", "mods": "Mods"}
+
+var called := 0                      # how often the player was called back, for tries
 
 var _hub
 var _look
@@ -41,6 +44,8 @@ var _next := 0.0
 var _told := {}                      # what the side shows at the moment, so that it is only built anew when it changes
 var _typing := 0.0
 var _on_the_way := 0                  # the lobby that we are joining
+var _blinked := false                # the player was called back and hasn't come yet
+var _is_here := func() -> bool: return get_window().has_focus()
 var _due := false                    # there are lines still to be built
 
 var _field: LineEdit
@@ -153,6 +158,8 @@ func foot() -> Array:
 func _process(delta: float) -> void:
 	if not _open and not _is_watching():
 		return
+	if _blinked and _is_here.call():
+		_blinked = false
 	_search.tick()
 	if _hub.line.joining() != _on_the_way:
 		_on_the_way = _hub.line.joining()
@@ -167,8 +174,8 @@ func _process(delta: float) -> void:
 		_put_lines()
 	_typing = maxf(_typing - delta, 0.0)
 	_next -= delta
-	# Nobody looks at a window in the background, and Steam needn't be asked for it.
-	if _next <= 0.0 and _typing == 0.0 and _on_the_way == 0 and not _search.searching and (is_visible_in_tree() or not _open) and get_window().has_focus():
+	# Nobody looks at a window in the background, so Steam is asked less often for it.
+	if _next <= 0.0 and _typing == 0.0 and _on_the_way == 0 and not _search.searching and (is_visible_in_tree() or not _open) and (_next <= AGAIN - AWAY or _is_here.call()):
 		_look_now()
 	_say_count()
 
@@ -189,10 +196,16 @@ func _on_found(rows: Array) -> void:
 	var first := not _ever
 	_ever = true
 	_trouble = ""
+	var was_empty := not first and _shown.is_empty()
 	_rows = rows
 	# Nobody has aimed at a line yet when the page was only just opened, so the order from the last time doesn't count.
 	_fill(first)
 	_choose_best(first)
+	# Whoever waits for a lobby in another window sees ours blink in the task bar, once.
+	if was_empty and not _blinked and not _shown.is_empty() and not _is_here.call():
+		_blinked = true
+		get_window().request_attention()
+		called += 1
 
 
 # Whoever comes here to play should only have to press what stands out, and not open one more lobby where nobody is. So
@@ -651,7 +664,7 @@ func _side_how() -> void:
 	_side_box.add_child(_look.gap(6))
 	for text in ["Each lobby here says which mods its host has on, and whether you have them, too.",
 			"You can always join. If mods are missing, you see beforehand which ones and what comes of it.",
-			"In the lobby everyone is asked before mods that change the match are on.",
+			"Mods that hold back online are only turned on once everyone in the lobby has agreed.",
 			"Friends without Defilade Mod Management can join, too: host a lobby and invite them through Steam."]:
 		_side_box.add_child(_look.paragraph(text, 5, 15, _look.SOFT))
 		_side_box.add_child(_look.gap(6))
@@ -702,7 +715,7 @@ func _what_comes(r: Dictionary) -> String:
 		_rules.Fit.TURN_ON:
 			return "All on your PC, but not all turned on. You can join all the same."
 		_rules.Fit.GET:
-			return "Join shows what is missing and helps you get it. You can play without it, too."
+			return "Join shows what is missing and helps you get it. You can join without it, too."
 	return "Nobody can tell whether you have these. You can join all the same."
 
 
