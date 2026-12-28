@@ -73,6 +73,8 @@ const MAX_INPUT: u64 = 4 * 1024 * 1024;
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3?tab=files";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
 const SEARCH_PAGE: &str = "https://www.nexusmods.com/games/defilade/mods";
+/// The invite must never expire, because copies of the app keep it for good.
+const DISCORD: &str = "https://discord.gg/24GhreBjgg";
 /// As in `tauri.conf.json`. A test compares the two.
 const IDENTIFIER: &str = "io.github.notintheband.defilade-mod-manager";
 const SETTINGS: &str = "settings.json";
@@ -1680,6 +1682,11 @@ fn open_in_browser(app: &AppHandle, url: &str) -> Result<()> {
 }
 
 #[tauri::command(async)]
+fn open_discord(app: AppHandle) -> Result<()> {
+    open_in_browser(&app, DISCORD)
+}
+
+#[tauri::command(async)]
 fn find_on_nexus(app: AppHandle, name: String) -> Result<()> {
     let url = search_page(&name)?;
     open_in_browser(&app, &url)
@@ -2200,6 +2207,7 @@ fn main() {
             changelog,
             open_mod_page,
             find_on_nexus,
+            open_discord,
             choose_game,
             choose_mods,
             scan_mods,
