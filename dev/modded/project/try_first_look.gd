@@ -44,6 +44,38 @@ func run(main: Node) -> void:
 	t.ok("after leaving the menu says it no more", await t.until(func(): return t.button("Modded multiplayer") != null and t.button("Modded multiplayer").text == "MODDED MULTIPLAYER"))
 	await _one_side()
 	await _as_guest()
+	await _host_goes()
+
+
+# The host leaves just before one presses Ready. Start comes to that place, and nobody may start a match by that.
+func _host_goes() -> void:
+	t.hub.line.leave()
+	await t.until(func(): return t.me.lobby.lobby == 0)
+	await t.to_menu()
+	var host: Node = t.robot("Olga")
+	host.open_modded(WORLD.texts("Late evening", WORLD.mods([1])))
+	await t.until(func(): return host.lobby.lobby != 0)
+	t.hub.line.join(host.lobby.lobby)
+	await t.until(func(): return t.hub.window.page == "room")
+	var other: Node = t.robot("Ole")
+	other.lobby.join(host.lobby.lobby)
+	await t.until(func(): return other.lobby.lobby != 0)
+	other.lobby.set_ready(true)
+	await t.wait(0.5)
+	_focus("before that one is on Ready", "READY")
+	var spot: Vector2 = t.button("Ready").get_global_rect().get_center()
+	host.lobby.leave()
+	t.ok("Start comes when the host has gone", await t.until(func(): return t.button("Start") != null and not t.button("Start").disabled))
+	t.ok("in the place of Ready", t.button("Start").get_global_rect().has_point(spot))
+	await t.press("Start")
+	t.ok("a click for Ready doesn't start the match, and says why", t.me.lobby.state == "open" and "has just changed" in t.words(), t.me.lobby.state)
+	await t.key(KEY_ENTER)
+	await t.wait(0.3)
+	t.ok("neither does Enter", t.me.lobby.state == "open", t.me.lobby.state)
+	if t.hub.window.page == "":
+		await t.press("Modded multiplayer")
+	other.lobby.leave()
+	t.ok("nobody claims to know who finds this lobby", await t.until(func(): return "Nobody else is here any more" in t.words()), t.words())
 
 
 # Two friends on the same side: they can start, but surely don't mean to.

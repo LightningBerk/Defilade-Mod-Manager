@@ -17,6 +17,7 @@ const NO_NAME := "a player"          # as the game says it
 const MOST_TITLE := 40
 const MOST_LINES := 100
 const NO_ANSWER := 20.0              # seconds until opening counts as failed
+const JOIN_ANSWER := 20.0            # and joining
 const LOST := 60.0                   # after that, no answer will come any more
 const LOOK_EVERY := 0.5
 const NEEDS := {
@@ -42,6 +43,7 @@ var _late := false                   # given up, but Steam may still answer
 var _asked = null                    # the game's own note of our wish, while it waits for Steam
 var _wait := 0.0
 var _joining := 0
+var _join_wait := 0.0
 var _wanted := false                 # leaving was the player's wish
 var _lost := false                   # out of our lobby, and nobody has heard it yet
 var _unlabelled := 0                 # a lobby that isn't ours any more, although we are still in it
@@ -49,6 +51,7 @@ var _lines := []
 var _count := 0
 var _next := 0.0
 var _looking := false
+var _opened := 0                     # the lobby that this PC opened last
 
 
 func setup(get_game: Callable, rules = null) -> void:
@@ -70,6 +73,11 @@ func _process(seconds: float) -> void:
 				_late = true
 				_wait = LOST - NO_ANSWER
 				failed.emit("Steam didn't answer. Try again in a minute.")
+	if _joining != 0:
+		_join_wait -= seconds
+		if _join_wait <= 0.0:
+			stop_joining()
+			failed.emit("Steam didn't answer. Try again, or choose another lobby.")
 	_next -= seconds
 	if _next <= 0.0:
 		_next = LOOK_EVERY
@@ -168,6 +176,8 @@ func why_not() -> String:
 		return "Steam is still opening a lobby. Try again in a moment."
 	if _lb.in_lobby():
 		return "Leave the lobby you are in first."
+	if _joining != 0:
+		return "You are on the way into a lobby already."
 	if _lb._making():
 		return "The game is opening a lobby. Try again in a moment."
 	return ""
@@ -234,6 +244,7 @@ func _on_created(result: int, id: int) -> void:
 	if too_late:
 		_lb.leave()
 		return
+	_opened = id
 	_lb._put("mm", VERSION)
 	_lb._put("mm_title", _short(what.get("title", "")))
 	var words = what.get("words")
@@ -251,11 +262,28 @@ func join(id: int) -> void:
 		failed.emit(why)
 		return
 	_joining = id
+	_join_wait = JOIN_ANSWER
 	_lb.join(id)
 	# As above: refused without a word.
 	if _joining == id and _lb.lobby != id and _lb.get("_pending") is int and _lb.get("_pending") != id:
 		_joining = 0
 		failed.emit("Defilade can't join a lobby right now. Leave the quick match first.")
+
+
+## The lobby that we are on the way into, or 0.
+func joining() -> int:
+	return _joining
+
+
+## The player doesn't want to wait any longer. If Steam still lets us in later, the game leaves again by itself.
+func stop_joining() -> void:
+	if _joining == 0:
+		return
+	var was := _joining
+	_joining = 0
+	# Only this one. The player may have taken somebody's invitation meanwhile.
+	if is_instance_valid(_lb) and int(_lb.lobby) == 0 and _lb.get("_pending") in [was, null]:
+		_lb.leave()
 
 
 func leave() -> void:
@@ -412,9 +440,9 @@ func _on_message(id: int, user: int, text: String, _kind: int) -> void:
 	changed.emit()
 
 
-## Whether strangers find it in the list.
-func is_public() -> bool:
-	return _lb.get("public") != false
+## Whether strangers find it in the list. Null if another PC opened it, because only that one knows.
+func is_public() -> Variant:
+	return _lb.get("public") != false if _opened != 0 and _opened == number() else null
 
 
 func invite() -> void:
