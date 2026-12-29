@@ -239,6 +239,8 @@ func _mod_unload() -> void:
 		_se.disconnect("mods_changed", _look_at_list)
 	# While the game closes, we are out of the tree already, and what is below us goes with us.
 	# It keeps nothing. The next one finds the lobby by its label.
+	if _rest_page != null and is_inside_tree():
+		_rest_page.close()               # it asks the two below
 	if _modded != null and is_inside_tree():
 		_modded.let_go()
 		remove_child(_modded)
