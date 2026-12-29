@@ -53,8 +53,12 @@ if ($Prepare) {
         Set-JobValue SIGN_CERTIFICATE ''
     } else {
         $made = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Made up for a try' -CertStoreLocation Cert:\CurrentUser\My
-        Export-Certificate $made -FilePath "$dir\made.cer" | Out-Null
-        Import-Certificate "$dir\made.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+        # Among the computer's own, because Windows would ask somebody about the user's.
+        $public = Get-Item "Cert:\CurrentUser\My\$($made.Thumbprint)"
+        $trusted = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
+        $trusted.Open('ReadWrite')
+        $trusted.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new($public.RawData))
+        $trusted.Close()
         Set-JobValue SIGN_CERTIFICATE $made.Thumbprint
     }
     $command = @{ cmd = 'pwsh'; args = @('-NoProfile', '-NonInteractive', '-File', $PSCommandPath, '%1') }
