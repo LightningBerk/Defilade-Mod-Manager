@@ -676,6 +676,17 @@ Without them it says that nobody knows, so write them once you have tried it, an
   After everybody's yes, `api.is_online_mp()` answers "not online" to the mods they agreed to, and the truth again as soon as that no
   longer holds. So keep asking, each time. The guide: https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/main/docs/lobby-mods-for-authors.md
 
+A mod that needs others lists their ids in `depends` or `requires`. DefiladeSE refuses a mod whose `depends` is missing, and doesn't
+read `requires`. **[mods]** For each of them, `needed_mods` can hold a `name`, its `page` number on Nexus Mods and the oldest `version`
+that works, which the manager reads from 0.6.3 on:
+
+```json
+"requires": ["other_mod"],
+"needed_mods": {"other_mod": {"name": "The other mod", "page": 123, "version": "0.2.0"}}
+```
+
+Only write a page number you have looked up. The guide: https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/main/docs/needed-mods.md
+
 ## Ways to change the game, safest first
 
 1. **Listen.** `api.on(...)`, and signals of the game's objects. `soldier_spawned`, `squad_spawned` and `vehicle_spawned`

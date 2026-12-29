@@ -6,6 +6,9 @@ Only versions that players could download are listed, newest first. The manager 
 
 - **Mod inspector**: press F6 in a game started with **Play** to see all your mods, and a page for each with what it changes, clashes, warnings and settings. At the main menu you can turn mods on and off there too. It hasn't been tried in a lobby yet.
 - **Edit** your scenarios for The Scenario Box from the **Scenarios** tab: in Defilade, where the editor opens by itself, or without the game in the World Editor, a program of its own that isn't out yet. Scenarios made by others open as a copy.
+- When you add a mod that needs others you don't have, a window names them right away and opens their pages on Nexus Mods. If its author didn't say where they are, you get a search instead.
+- The manager tells you when a mod needs a newer version of another one than you have. A mod's details now list all the mods it needs.
+- For people who make mods: say in `mod.json` where the mods that yours needs are found, and the oldest versions that work. The guide is `docs/needed-mods.md` on our GitHub page.
 - Modded Multiplayer: if two sides in a lobby have the same army, the second one is now called **Blue II**, for example, as in the match.
 - Fixed: a mod could keep saying **Update available** although you had the update, if you unpacked it over the old one by hand, or if the author brought it out as another mod. Open the mod to see why the manager isn't sure.
 

@@ -9,6 +9,7 @@ use crate::{
     game::Game,
     install,
     mods::{self, sibling},
+    needed::is_older,
     nexus::{self, Source},
     share::same_version,
     unpack::{has_file, MAX_BYTES},
@@ -211,6 +212,9 @@ pub struct Wanted {
     /// The installed copy has the right version, but not the right files.
     #[serde(default)]
     pub other_files: bool,
+    /// The oldest version that helps, if another mod needs this one. Empty if any will do.
+    #[serde(default)]
+    pub at_least: String,
 }
 
 /// What is in the downloads folder of the mods somebody is looking for.
@@ -325,7 +329,7 @@ fn arrived_within(
     let mut print = DefaultHasher::new();
     (&files, &folders).hash(&mut print);
     for w in wanted {
-        (&w.id, &w.version, w.other_files).hash(&mut print);
+        (&w.id, &w.version, w.other_files, &w.at_least).hash(&mut print);
         have(&w.id).map(|m| &m.version).hash(&mut print);
     }
     let mut mark = format!("{:016x}", print.finish());
@@ -338,8 +342,9 @@ fn arrived_within(
         };
     }
     let same = |a: &str, b: &str| b.is_empty() || same_version(a, b);
-    let missing =
-        |w: &&Wanted| w.other_files || have(&w.id).is_none_or(|m| !same(&m.version, &w.version));
+    let fits =
+        |version: &str, w: &Wanted| same(version, &w.version) && !is_older(version, &w.at_least);
+    let missing = |w: &&Wanted| w.other_files || have(&w.id).is_none_or(|m| !fits(&m.version, w));
     let missing: Vec<&Wanted> = wanted.iter().filter(missing).collect();
     let mut found: Vec<DownloadedMod> = Vec::new();
     let newest = files.first().cloned();
@@ -392,10 +397,14 @@ fn arrived_within(
                 let Some(w) = missing.iter().find(|w| w.id == id) else {
                     continue;
                 };
-                let right = same(&version, &w.version);
+                let right = fits(&version, w);
                 // Another version is only worth something if there is none at all. A third one is
                 // told, so that nobody wonders why the download doesn't help.
                 if !right && have(&id).is_some_and(|m| same(&version, &m.version)) {
+                    continue;
+                }
+                // One that is too old as well helps nobody.
+                if have(&id).is_some() && is_older(&version, &w.at_least) {
                     continue;
                 }
                 // The very file that the installed copy came from.
@@ -410,7 +419,7 @@ fn arrived_within(
                     saved: seconds(saved),
                 };
                 match found.iter_mut().find(|f| f.id == file.id) {
-                    Some(f) if right && !same(&f.version, &w.version) => *f = file,
+                    Some(f) if right && !fits(&f.version, w) => *f = file,
                     Some(_) => {}
                     None => found.push(file),
                 }
@@ -954,6 +963,7 @@ mod tests {
             id: id.into(),
             version: version.into(),
             other_files: false,
+            at_least: String::new(),
         };
         let list = [
             want("a", "1.0"),
@@ -1001,6 +1011,21 @@ mod tests {
         let both = [d.clone(), other];
         let far = arrived(&g, &both, &[want("far", "1")], "");
         assert_eq!(far.files.unwrap()[0].id, "far");
+
+        // Another mod needs a newer one than the installed.
+        let least = |id: &str, version: &str| Wanted {
+            at_least: version.into(),
+            ..want(id, "")
+        };
+        for (id, version, found) in [
+            ("other", "3", 1),
+            ("other", "2", 0),
+            ("other", "4", 0),
+            ("a", "9", 1),
+        ] {
+            let files = arrived(&g, &dirs, &[least(id, version)], "").files.unwrap();
+            assert_eq!(files.len(), found, "{id} {version}");
+        }
 
         // Neither the installed version nor the one on the list.
         zip(&d.join("third.zip"), "have", "3");
