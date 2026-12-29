@@ -90,4 +90,5 @@ foreach ($wait in 5, 20, 0) {
 $signature = Get-AuthenticodeSignature -LiteralPath $File
 if ($signature.Status -ne 'Valid') { throw "The signature of $File is not valid: $($signature.StatusMessage)" }
 if (!$signature.TimeStamperCertificate) { throw "The signature of $File has no time" }
-Write-Host "Signed $File as $($signature.SignerCertificate.Subject)"
+# Not who signed it: anybody can read the log, and it is somebody's own name.
+Write-Host "Signed $File"
