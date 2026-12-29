@@ -60,6 +60,7 @@ const needOf = (id, page = null) => {
 };
 const scene = (pack, name, title, group, minutes, seats, about, needs, more = {}) => ({ pack, scenario: name, title, group, minutes, seats, about, unfinished: false, mine: group === "Made by you", needs: ["scenario_box", ...needs].map((n) => needOf(n)), ...more });
 const lobby = (title, people, seats, needs, more = {}) => ({ title, about: "", minutes: 20, people, seats, versus: false, state: "open", locked: false, same_game: true, have: false, needs: needs.map((n) => needOf(...n)), ...more });
+const inEditor = new Set();
 let worldEditor = null;
 let lobbiesAt = Date.now() - 25 * 60000;
 const snapshot = () => ({ on: mods.filter((m) => m.active_folder).map((m) => m.entry), order: mods.map((m) => m.entry) });
@@ -575,7 +576,13 @@ const commands = {
   // /?state=scenarios knows no World Editor at first.
   world_editor: () => worldEditor,
   choose_world_editor: () => { worldEditor = "C:\\Tools\\Scenario Box World Editor\\Scenario Box World Editor.exe"; return true; },
-  edit_scenario: ({ which }) => { console.log("World Editor", JSON.stringify(which)); },
+  edit_scenario: ({ which }) => {
+    console.log("World Editor", JSON.stringify(which));
+    const same = JSON.stringify(which);
+    if (which?.mine && inEditor.has(same)) return false;
+    inEditor.add(same);
+    return true;
+  },
   open_need_page: () => {},
   snapshot_list: () => ({ list: snapshots, state: running ? asked : null }),
   snapshot_ask: ({ ask }) => {
