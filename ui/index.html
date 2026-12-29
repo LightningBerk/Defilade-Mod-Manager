@@ -132,6 +132,11 @@
     <h2>Removed mods</h2>
     <p>Mods you remove and versions you replace are kept.</p>
     <button id="removed-open">Put back a mod</button>
+    <div id="editor-options" hidden>
+      <h2>World Editor</h2>
+      <p id="editor-text"></p>
+      <button id="editor-choose">Choose the program</button>
+    </div>
     <h2>Developer mode</h2>
     <label class="tick"><input id="dev-on" type="checkbox">Show tools for making mods</label>
   </div>
@@ -165,6 +170,7 @@
       <div class="scenes-head">
         <h2>Scenarios</h2>
         <label id="scenes-search"><svg><use href="#i-search"/></svg><input id="scenes-find" type="search" aria-label="Filter scenarios and lobbies" placeholder="Filter"></label>
+        <button id="editor-open" title="Make a new scenario without starting Defilade">World Editor</button>
       </div>
       <div id="scenes-list"></div>
     </div>

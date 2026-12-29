@@ -36,7 +36,7 @@ use dmm_core::{
     report::{self, LastGame},
     saves::{self, Saves},
     scan::{self, Candidate, Download, InDownloads, Scan, Wanted},
-    scenarios::{self, Scenario, Seen, Wish},
+    scenarios::{self, Scenario, Seen, Which, Wish},
     session::{self, News},
     settings::{self, BattleProcess, Setting, SoloBattles, Switch},
     share::{self, Shared},
@@ -255,6 +255,8 @@ struct Settings {
     add_from: Option<PathBuf>,
     /// Read the game's numbers with every game that Play starts.
     numbers: bool,
+    /// The program that edits scenarios without the game, once the player showed where it is.
+    world_editor: Option<PathBuf>,
     /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
     kept: Vec<String>,
     /// "Allow Multiplayer Mods". Experimental.
@@ -273,6 +275,7 @@ impl Default for Settings {
             splash: true,
             add_from: None,
             numbers: false,
+            world_editor: None,
             kept: vec![],
             #[cfg(feature = "lobby-mods")]
             multiplayer_mods: false,
@@ -1988,6 +1991,58 @@ fn scenario_wish(app: AppHandle, busy: State<Busy>, wish: Wish) -> Result<()> {
     scenarios::wish(&game(&app)?, &wish)
 }
 
+/// The World Editors that we started, with what each was started for.
+#[derive(Default)]
+struct Editors(Mutex<Vec<(Which, std::process::Child)>>);
+
+/// Where the World Editor is. Nothing if the player never said, or if it is gone.
+#[tauri::command(async)]
+fn world_editor(app: AppHandle) -> Result<Option<PathBuf>> {
+    Ok(read_settings(&app).world_editor.filter(|p| p.is_file()))
+}
+
+/// Returns false if the person closed the picker.
+#[tauri::command(async)]
+fn choose_world_editor(app: AppHandle) -> Result<bool> {
+    let picker = app.dialog().file().set_title("Choose the World Editor");
+    let Some(picked) = picker.blocking_pick_file() else {
+        return Ok(false);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let program = scenarios::editor_program(&path)?;
+    change_settings(&app, |s| s.world_editor = Some(program))?;
+    Ok(true)
+}
+
+/// Opens a scenario in the World Editor, or its first page. It needs no game and no mod.
+#[tauri::command(async)]
+fn edit_scenario(app: AppHandle, editors: State<Editors>, which: Option<Which>) -> Result<()> {
+    let program = world_editor(app.clone())?.ok_or("Choose the World Editor first")?;
+    let mut command = scenarios::edit(&game(&app)?, &program, which.as_ref())?;
+    // In its own group, so it isn't closed along with the terminal the app is in.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut open = editors.0.lock().unwrap_or_else(|e| e.into_inner());
+    open.retain_mut(|(_, child)| matches!(child.try_wait(), Ok(None)));
+    // Two windows on the same file would write over each other. Copies are files of their own.
+    if which
+        .as_ref()
+        .is_some_and(|w| w.mine && open.iter().any(|(o, _)| o == w))
+    {
+        return Err("This scenario is already open in the World Editor".into());
+    }
+    let child = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Could not start the World Editor: {e}"))?;
+    if let Some(which) = which {
+        open.push((which, child));
+    }
+    Ok(())
+}
+
 /// Opens a page for Defilade on Nexus Mods. The number may come from a stranger's lobby, so it
 /// can be the wrong mod, but never another website.
 #[tauri::command(async)]
@@ -2311,6 +2366,7 @@ fn main() {
         .manage(Busy::default())
         .manage(splash::Splash::default())
         .manage(Names::default())
+        .manage(Editors::default())
         .manage(Early::default())
         .manage(Inspector::default())
         .setup(|app| {
@@ -2419,6 +2475,9 @@ fn main() {
             scenario_list,
             lobby_list,
             scenario_wish,
+            world_editor,
+            choose_world_editor,
+            edit_scenario,
             open_need_page,
             listed_downloads,
             closed_pages,
