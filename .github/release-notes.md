@@ -11,7 +11,7 @@ Defilade Mod Management installs and manages mods for [Defilade](https://store.s
 | Steam Deck and most Linux systems | `Defilade-Mod-Management-{{version}}-linux.AppImage` |
 | Ubuntu, Debian and similar | `Defilade-Mod-Management-{{version}}-linux.deb` |
 
-These builds aren't signed with a paid certificate, so your system may warn you the first time:
+Your system may warn you the first time you open a new version:
 
 - **Windows:** if SmartScreen appears, choose **More info**, then **Run anyway**.
 - **Mac:** drag the app to Applications and try to open it. Then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
