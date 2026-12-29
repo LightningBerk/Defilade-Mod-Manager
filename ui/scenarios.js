@@ -111,7 +111,9 @@ async function drawEditor() {
 async function inWorldEditor(scene = null) {
   if (!(await haveEditor())) return;
   const which = scene && { pack: scene.pack, scenario: scene.scenario, mine: scene.mine };
-  await run(() => invoke("edit_scenario", { which }), "Opening the World Editor. What you save there shows up here.");
+  await run(() => invoke("edit_scenario", { which }), (opened) => (opened
+    ? "Opening the World Editor. What you save there shows up here."
+    : `${scene.title} is already open in the World Editor. Look for its window.`));
 }
 
 // Two ways: the World Editor, which needs nothing, or the editor in the game, which needs the mod.

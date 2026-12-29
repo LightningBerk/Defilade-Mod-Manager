@@ -2021,9 +2021,10 @@ fn choose_world_editor(app: AppHandle) -> Result<bool> {
     Ok(true)
 }
 
-/// Opens a scenario in the World Editor, or its first page. It needs no game and no mod.
+/// Opens a scenario in the World Editor, or its first page. It needs no game and no mod. False
+/// if this one is open there already.
 #[tauri::command(async)]
-fn edit_scenario(app: AppHandle, editors: State<Editors>, which: Option<Which>) -> Result<()> {
+fn edit_scenario(app: AppHandle, editors: State<Editors>, which: Option<Which>) -> Result<bool> {
     let program = world_editor(app.clone())?.ok_or("Choose the World Editor first")?;
     let mut command = scenarios::edit(&game(&app)?, &program, which.as_ref())?;
     // In its own group, so it isn't closed along with the terminal the app is in.
@@ -2036,7 +2037,7 @@ fn edit_scenario(app: AppHandle, editors: State<Editors>, which: Option<Which>) 
         .as_ref()
         .is_some_and(|w| w.mine && open.iter().any(|(o, _)| o == w))
     {
-        return Err("This scenario is already open in the World Editor".into());
+        return Ok(false);
     }
     let child = command
         .stdin(std::process::Stdio::null())
@@ -2047,7 +2048,7 @@ fn edit_scenario(app: AppHandle, editors: State<Editors>, which: Option<Which>) 
     if let Some(which) = which {
         open.push((which, child));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Opens a page for Defilade on Nexus Mods. The number may come from a stranger's lobby, so it
