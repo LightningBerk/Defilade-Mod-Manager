@@ -11,6 +11,7 @@ Only versions that players could download are listed, newest first. The manager 
 - For people who make mods: say in `mod.json` where the mods that yours needs are found, and the oldest versions that work. The guide is `docs/needed-mods.md` on our GitHub page.
 - Modded Multiplayer: if two sides in a lobby have the same army, the second one is now called **Blue II**, for example, as in the match.
 - Fixed: a mod could keep saying **Update available** although you had the update, if you unpacked it over the old one by hand, or if the author brought it out as another mod. Open the mod to see why the manager isn't sure.
+- Fixed: after you took a mod out while Defilade ran, the manager could say that it left the sound volume changed although it hadn't, for example with Warhammer 40K.
 
 ## 0.6.2 (2026-12-28)
 

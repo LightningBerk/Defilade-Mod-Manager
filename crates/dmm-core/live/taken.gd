@@ -133,7 +133,7 @@ func left(texts: Array, others: Array, was: Dictionary) -> Array:
 	for key in engine:
 		var name: String = key.get_slice(" ", 0)
 		if engine[key] != _godot.get(key) and name in all and (was.get(key) == engine[key] or not name in rest) \
-				and not _is_theirs(key, all, rest):
+				and not _is_theirs(key, engine[key], all):
 			found.append(key)
 	var sources := {}
 	for text in texts:
@@ -154,10 +154,13 @@ func left(texts: Array, others: Array, was: Dictionary) -> Array:
 			found.append(str(node.name))
 	return found
 
-# A sound channel that is new since the start, and that only a mod that goes on running names.
-func _is_theirs(key: String, all: String, rest: String) -> bool:
-	var bus := key.get_slice(" ", 1) if "_bus_" in key and not _godot.has(key) else ""
-	return bus != "" and bus in rest and not bus in all
+# A sound channel that is new since the start. The game makes some of its own only in a battle, and a mod that
+# goes on running can have some, too. Nobody noted how loud such a one was, so it counts only if the mod names it
+# and either makes channels itself or left it silent.
+func _is_theirs(key: String, value, all: String) -> bool:
+	if not "_bus_" in key or _godot.has(key):
+		return false
+	return not key.get_slice(" ", 1) in all or not ("set_bus_name" in all or key.begins_with("set_bus_mute") and value == true)
 
 # The same names with their values now, to tell whether something that stayed is as before.
 func now() -> Dictionary:
