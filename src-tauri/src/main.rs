@@ -5,6 +5,8 @@ mod command;
 #[cfg(feature = "lobby-mods")]
 mod lobby;
 mod mcp;
+#[cfg(feature = "music")]
+mod music;
 mod once;
 mod splash;
 
@@ -1227,7 +1229,12 @@ fn settle(
 /// The mods that are on, for the list beside their pages.
 #[tauri::command(async)]
 fn mod_pages(app: AppHandle) -> Result<Vec<pages::Entry>> {
-    Ok(pages::all(&game(&app)?))
+    let game = game(&app)?;
+    #[allow(unused_mut)]
+    let mut all = pages::all(&game);
+    #[cfg(feature = "music")]
+    all.extend(music::switched_off(&game));
+    Ok(all)
 }
 
 /// A mod's own page. Asked for again and again while the game runs, so it doesn't wait for
@@ -2345,13 +2352,19 @@ fn main() {
     // this stops that. The first part is Tauri's default.
     #[cfg(windows)]
     for window in &mut context.config_mut().app.windows {
-        window.additional_browser_args = Some(
+        let mut args = String::from(
             "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
              --disable-background-networking --disable-component-update --disable-sync \
              --disable-domain-reliability --no-pings \
-             --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE *.localhost\""
-                .into(),
+             --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE *.localhost\"",
         );
+        // These take the place of what the system sets, so the tries in dev/music couldn't reach the
+        // window. Never in a download, which is always a release build.
+        let more = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+        if let (true, Ok(more)) = (cfg!(debug_assertions), more) {
+            args = format!("{args} {more}");
+        }
+        window.additional_browser_args = Some(args);
     }
     let builder = tauri::Builder::default();
     #[cfg(feature = "github")]
@@ -2360,6 +2373,10 @@ fn main() {
     let builder = builder
         .plugin(lobby::toggle())
         .manage(lobby::back::Left::default());
+    #[cfg(feature = "music")]
+    let builder = builder
+        .plugin(music::page())
+        .manage(music::Adding::default());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -2399,6 +2416,32 @@ fn main() {
             update_outcome,
             set_check_updates,
             set_splash,
+            #[cfg(feature = "music")]
+            music::music,
+            #[cfg(feature = "music")]
+            music::music_add,
+            #[cfg(feature = "music")]
+            music::music_stop,
+            #[cfg(feature = "music")]
+            music::music_replace,
+            #[cfg(feature = "music")]
+            music::music_find,
+            #[cfg(feature = "music")]
+            music::music_show,
+            #[cfg(feature = "music")]
+            music::music_choose,
+            #[cfg(feature = "music")]
+            music::music_do,
+            #[cfg(feature = "music")]
+            music::music_listen,
+            #[cfg(feature = "music")]
+            music::music_cover,
+            #[cfg(feature = "music")]
+            music::music_look,
+            #[cfg(feature = "music")]
+            music::stations::station_do,
+            #[cfg(feature = "music")]
+            music::stations::station_paste,
             set_numbers,
             numbers_state,
             numbers,

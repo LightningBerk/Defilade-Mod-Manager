@@ -1163,7 +1163,7 @@ $("review").addEventListener("keydown", (e) => {
 
 function onDrag({ payload }) {
   const { type, paths } = payload;
-  if (type === "over") return;
+  if (window.dropSongs?.(payload) || type === "over") return;
   // Nothing in `paths` means it isn't a file, such as text dragged from a browser.
   // The window with mods to download takes them too.
   const waiting = $("missing").open && document.querySelectorAll("dialog[open]").length === 1 && !document.body.inert;
@@ -1546,7 +1546,7 @@ function drawDetails() {
   const unpublished = !mod.source && view.developer?.mods.includes(mod.id);
   if (!mod.problem && !unpublished) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
-  body.append(needsSection(mod), addonSection(mod), tagSection(mod), checkSection(mod));
+  body.append(needsSection(mod), addonSection(mod), ...tagSection(mod), checkSection(mod));
 
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");

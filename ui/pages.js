@@ -249,6 +249,8 @@ function drawPart(entry, part, at, settings) {
     case "table": return pageTable(entry, part, at);
     case "settings": return settingsPart(entry, part.keys.map((k) => settings.get(k)).filter(Boolean));
     case "buttons": return el("div", "buttons wrap", ...part.items.map((b, i) => pageButton(entry, b, `press ${at} ${i}`)));
+    // The page for Defilade - Radio draws this one itself. A build without that page only says that it is missing.
+    case "music": return el("div", "alert info", icon("info"), el("span", "", "Own songs and stations need a newer version of the manager."));
   }
 }
 

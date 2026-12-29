@@ -31,7 +31,7 @@ const PAD := {JOY_BUTTON_A: KEY_ENTER, JOY_BUTTON_B: KEY_ESCAPE, JOY_BUTTON_DPAD
 	JOY_BUTTON_DPAD_UP: KEY_UP, JOY_BUTTON_DPAD_DOWN: KEY_DOWN}
 
 const KIND := {
-	"visual": ["Visual", "Only changes the picture on the PC that has it."],
+	"visual": ["Visual", "Only changes the picture or sound on the PC that has it."],
 	"host": ["Host only", "Runs on the PC that hosts the match."],
 	"everyone": ["Needed by everyone", "Works only if every player has the same version."],
 	"never": ["Not for online", "Its author keeps it out of online matches."],

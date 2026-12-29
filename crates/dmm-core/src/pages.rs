@@ -91,6 +91,9 @@ pub enum Part {
     Buttons {
         items: Vec<Button>,
     },
+    /// The player's own songs and playlists. All of it is the manager's: the mod only says that
+    /// it wants them.
+    Music {},
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -441,6 +444,10 @@ impl<'a> Reader<'a> {
                 Part::Buttons {
                     items: items.iter().filter_map(|b| self.button(b)).collect(),
                 }
+            }
+            "music" => {
+                self.only(p, &["type"]);
+                Part::Music {}
             }
             _ => {
                 self.left_out = true;

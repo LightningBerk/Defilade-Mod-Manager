@@ -58,6 +58,7 @@ pub mod share;
 mod signin;
 pub mod snapshots;
 pub mod starting;
+pub mod stations;
 pub mod suggest;
 pub mod tags;
 mod text;

@@ -43,7 +43,7 @@ if (state === "twice") mods.push(mod("Winter camo", "Winter Camouflage", "1.1.0"
 const boxed = state?.startsWith("scenarios");
 if (boxed) mods.push(mod("scenario_box", "The Scenario Box", "0.1.0", "NotInTheBand", "Scenarios and campaigns."), mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: state === "scenariosgame", needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.2.0", box_is_older: true } }));
 // The same mod just added, without The Scenario Box.
-if (state === "addon") mods.push(mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: false, needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.1.0", box_is_older: false } }));
+if (state === "addon") mods.push(mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: false, needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.1.0", box_is_older: false } }), mod("winter_road", "Winter Road", "1.0.0", "Kestrel", "A station for Defilade - Radio."));
 // What mods say about those they need, by their ids.
 const NEEDED = { input_helper: { name: "Input Helper", page: 41 }, scenario_box: { page: 300 } };
 if (state === "needs") {
@@ -314,6 +314,8 @@ const commands = {
   mod_tags: () => {
     // As in tags.rs. The state agreed adds what src-tauri/src/lobby/marks.rs says.
     const adds = mods.filter((m) => m.addon).map((m) => ({ ...keyFrom(m), tags: [{ about: "addon", label: "Scenario Box addon", text: `Adds ${m.addon.scenarios} scenarios to The Scenario Box, which it needs. In the game, they are under Scenarios.`, more: null, sure: true, listed: true }] }));
+    const road = mods.find((m) => m.id === "winter_road");
+    if (road) adds.push({ ...keyFrom(road), tags: [{ about: "station", label: "Radio station", text: 'Adds the station "Winter road" with 2 songs to Defilade - Radio, which it needs. In the game, it has a place of its own on the dial.', more: null, sure: true, listed: true }] });
     if (!["tags", "agreed"].includes(state)) return adds;
     const online = (label, text, more = null, sure = true, listed = true) => ({ about: "online", label, text, more: state === "agreed" ? more : null, sure, listed });
     const battle = (label, text, more = null, sure = true, listed = true) => ({ about: "battle", label, text, more, sure, listed });
@@ -326,7 +328,7 @@ const commands = {
     const unsaid = battle("One process", "While this mod is on, all your solo battles run in one process, because its author hasn't said whether it works with two. Big battles can run less smoothly.", f9, false);
     const two = battle("Two processes", "Its author says it also works when Defilade runs a solo battle in a process of its own, which makes big battles smoother.", null, true, false);
     const by = {
-      sight: [limited(agreed), unsaid], drone: [online("Needed by everyone", "Online, it works only if every player has the same version."), two], names: [online("Visual", "Only changes the picture on the PC that has it."), two],
+      sight: [limited(agreed), unsaid], drone: [online("Needed by everyone", "Online, it works only if every player has the same version."), two], names: [online("Visual", "Only changes the picture or sound on the PC that has it."), two],
       radio: [quiet, unsaid], tunnel: [limited(stays), one], night: [online("Host only", "Online, only the PC that hosts the match needs it."), unsaid],
       winter: [online("Online: not known", "The manager can't tell whether this mod holds back in online matches, because it can't look inside all of its files: winter.pck is packed.", null, false), two],
       maps: [online("Not for online", "Its author keeps it out of online matches.", { ...stays, text: "Its author or its licence doesn't want that." }), one],
@@ -525,7 +527,7 @@ const commands = {
   mod_settings: (a) => find(a).settings.map(withChanged),
   change_setting: changeLive((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
   reset_settings: changeLive((a) => { for (const s of find(a).settings) if (!a.setting || a.setting === s.key) s.value = s.default; }),
-  mod_pages: () => mods.filter((m) => m.active_folder && !m.switched_off && !m.problem).map((m) => ({ ...keyFrom(m), page: Boolean(pageFor[m.id]), settings: m.settings.map(withChanged) })),
+  mod_pages: () => mods.filter((m) => (m.active_folder || m.id === "defilade_radio") && !m.switched_off && !m.problem).map((m) => ({ ...keyFrom(m), page: Boolean(pageFor[m.id]), settings: m.settings.map(withChanged) })),
   mod_page: (a) => pageFor[find(a).id](),
   press_button: ({ button, row }) => {
     if (button === "restart") began = Date.now();
@@ -748,7 +750,7 @@ window.calls = [];
 // What a try can put into the downloads folder, and what the lobby says about files.
 Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], broken: [], failing: {}, slow: {}, closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; order = []; remains = []; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
-const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
+const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths, position) => f({ payload: { type, paths, position } }); } }) };
 let progress;
 const event = { listen: async (name, f) => { if (name === "update-progress") progress = f; } };
 window.__TAURI__ = { webview, event, core: { invoke: async (name, args = {}) => {

@@ -13,7 +13,7 @@ use crate::{
     mods::{self, read_strict_json, Mod},
     needed::{self, NEEDED},
     order::Key,
-    pages, settings,
+    pages, settings, stations,
     text::{json_from_godot, one_line, without_user_name},
     unpack::holds,
     Result,
@@ -162,6 +162,9 @@ fn check_manifest(m: &Mod, dir: &Path, add: &mut impl FnMut(&str, Option<usize>,
             return add(FILE, line, e, true);
         }
     };
+    if let Some(why) = stations::mistake(dir) {
+        add(stations::FILE, None, why, true);
+    }
     let mut say = |text: String, sure| add(FILE, None, text, sure);
     let folder = developer::linked_to(dir).unwrap_or_default();
     if json["id"].as_str().unwrap_or_default().is_empty() {
@@ -179,7 +182,10 @@ fn check_manifest(m: &Mod, dir: &Path, add: &mut impl FnMut(&str, Option<usize>,
     let packs = json["packs"].as_array().into_iter().flatten();
     let packs: Vec<&str> = packs.filter_map(|p| p.as_str()).collect();
     let patches = json["patches"].as_str().unwrap_or_default();
-    if !entry.is_empty() && !holds(dir, entry) {
+    // One that only brings scenarios or a station has none on purpose.
+    let brings = m.addon.is_some() || stations::has_file(dir);
+    let only_data = brings && json["entry"].is_null();
+    if !entry.is_empty() && !only_data && !holds(dir, entry) {
         // Without packs or patches there is nothing else for it to do.
         let sure = packs.is_empty() && patches.is_empty();
         say(
@@ -750,6 +756,26 @@ mod tests {
         let c = check_mod(&[("mod.json", "{\n\"id\": \"mine\",\n}")], None);
         // It has no id we can read, so it goes by its folder.
         assert_eq!(lines(&c), [("mod.json", Some(3), true)]);
+        let addon = [
+            ("mod.json", r#"{"id":"mine"}"#),
+            ("pack.json", r#"{"scenarios":["a"]}"#),
+        ];
+        assert!(check_mod(&addon, None).mistakes.is_empty());
+        let station = |text| {
+            let files = [
+                ("mod.json", r#"{"id":"mine"}"#),
+                ("radio_station.json", text),
+            ];
+            check_mod(&files, None)
+        };
+        // It plays all the same, and the author still hears of it.
+        let comma = r#"{"format":1,"songs":["a.ogg",]}"#;
+        assert!(!station(comma).mistakes.is_empty());
+        assert!(station(r#"{"format":1,"songs":["a.ogg"]}"#)
+            .mistakes
+            .is_empty());
+        let c = station(r#"{"format":1,"songs":["a.ogg",]}"#);
+        assert_eq!(lines(&c), [("radio_station.json", None, true)]);
         let good = [
             ("mod.json", r#"{"id":"mine"}"#),
             ("main.gd", "extends Node\n"),
