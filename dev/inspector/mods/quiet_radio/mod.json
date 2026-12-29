@@ -1,0 +1,7 @@
+{
+  "id": "quiet_radio",
+  "name": "Quiet Radio Chatter",
+  "version": "1.1.0",
+  "author": "Haldt",
+  "description": "Radio messages are quieter and come less often.", "priority": 40
+}

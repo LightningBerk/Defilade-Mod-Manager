@@ -156,7 +156,7 @@ pub struct Update {
     pub published: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Found {
     #[serde(flatten)]
     pub key: Key,

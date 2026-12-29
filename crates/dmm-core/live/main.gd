@@ -514,7 +514,8 @@ func _load_late(late: Array) -> void:
 # Those in `back` start again right after that, in the order given. That is how mods get the order of a
 # normal start: a mod that changes the same thing as others takes along those that came after it, so
 # that each puts back what it found, and then all of them go in as they belong.
-func _take_out(out: Array, back: Array, number: int) -> void:
+# Without a number nobody waits for an answer in a file. Returns why nothing was done, or "".
+func _take_out(out: Array, back: Array, number := 0) -> String:
 	var problem := _busy()
 	out = out.map(func(id): return str(id))
 	back = back.map(func(id): return str(id)).filter(func(id): return id in out)
@@ -526,10 +527,12 @@ func _take_out(out: Array, back: Array, number: int) -> void:
 	if problem == "" and not back.all(runs):
 		problem = "Other mods run by now. Try again."
 	if problem != "":
-		_save(ANSWER, {"number": number, "problem": problem, "left": []})
-		return
+		if number != 0:
+			_save(ANSWER, {"number": number, "problem": problem, "left": []})
+		return problem
 	_taking = true
-	_save(ANSWER, {"number": number, "begun": true})
+	if number != 0:
+		_save(ANSWER, {"number": number, "begun": true})
 	var off := out.filter(func(id): return not id in back)
 	var titles := off.map(func(id): return _title(id) if _se.mods.has(id) else "").filter(func(t): return t != "")
 	# Off until the manager has moved it, in case a match starts in between.
@@ -586,8 +589,48 @@ func _take_out(out: Array, back: Array, number: int) -> void:
 		_say("%s is out." % titles[0])
 	elif not back.is_empty():
 		_say("Your mods are in their usual order again.")
-	_save(ANSWER, {"number": number, "problem": "", "left": left})
+	if number != 0:
+		_save(ANSWER, {"number": number, "problem": "", "left": left})
 	_taking = false
+	return ""
+
+## For the mod inspector: turns a mod of the mods folder on or off, as the F9 menu does, but with
+## everything this does for a mod that comes late or leaves. Returns why it didn't, or "".
+func turn(id: String, on: bool) -> String:
+	if _taking:
+		return "Another mod is being turned on or off. Try again in a moment."
+	var why := why_not_now()
+	var known = _se.mods.get(id)
+	if why != "" or not known is Dictionary:
+		return why if why != "" else "Defilade doesn't know this mod."
+	var dir := str(known.get("dir", ""))
+	var manifest = known.get("manifest", {})
+	if on:
+		why = _load(id, dir.get_file())
+		if why == "":
+			return ""
+	else:
+		why = await _take_out([id], [])
+		if why != "":
+			return why
+		# The player's own choice, not one that ends when the manager has moved the files.
+		_held.erase(id)
+	# It stays in the list, so that it can be turned on again here or under F9.
+	if not _se.mods.has(id):
+		var failed: bool = on and known.get("status") == "error"
+		_se.mods[id] = {"id": id, "dir": dir, "manifest": manifest, "status": "error" if failed else "disabled", "error": known.get("error", "") if failed else "", "script": null, "instance": null, "api": null, "nodes": []}
+		_se.mod_order.append(id)
+	_note()
+	_refresh_menu()
+	return why
+
+## Why mods can't be turned on or off right now, or "".
+func why_not_now() -> String:
+	return _problem if _problem != "" else _busy()
+
+## Whether a part of the mod waits for the next start.
+func is_partly(id: String) -> bool:
+	return id in _partly
 
 func _title(id: String) -> String:
 	return str(_se.mods[id].get("manifest", {}).get("name", id)) if _se.mods.has(id) else id

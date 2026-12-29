@@ -1,0 +1,7 @@
+{
+  "id": "longer_sight",
+  "name": "Longer Sight Ranges",
+  "version": "0.9.1",
+  "author": "Marl",
+  "description": "Soldiers and tank crews see further, by day and in fog. Meant for large maps.", "priority": 10
+}
