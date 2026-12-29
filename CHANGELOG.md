@@ -2,6 +2,10 @@
 
 Only versions that players could download are listed, newest first. The manager shows this file under **Options**, **What's new**. A version starts with `## 1.2.3`, with `(2026-12-31)` after it once it is out, and each change is one line.
 
+## 0.6.3
+
+- **Mod inspector**: press F6 in a game started with **Play** to see all your mods, and a page for each with what it changes, clashes, warnings and settings. At the main menu you can turn mods on and off there too. It hasn't been tried in a lobby yet.
+
 ## 0.6.2 (2026-12-28)
 
 - Scenarios for The Scenario Box install like any mod, and are marked as an addon for it. Open one to see how many scenarios it adds. The manager says when The Scenario Box is missing or older than the version they were made with.

@@ -103,7 +103,7 @@ pub(crate) fn is_ours(dir: &Path) -> bool {
             .is_ok_and(|m| crate::leftovers::same_manifest(&m, &manifest()))
 }
 
-pub(crate) fn prepare(game: &Game) -> Result<()> {
+pub fn prepare(game: &Game) -> Result<()> {
     let what = "Could not set up loading mods while Defilade runs";
     clean(game);
     let dir = folder(game).ok_or("No mod folder found")?;

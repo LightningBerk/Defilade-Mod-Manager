@@ -20,6 +20,7 @@ mod files;
 #[cfg(feature = "lobby-mods")]
 pub mod fresh;
 pub mod game;
+pub mod inspector;
 pub mod install;
 pub mod keys;
 pub mod later;

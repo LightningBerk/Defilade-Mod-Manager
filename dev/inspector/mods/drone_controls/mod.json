@@ -1,0 +1,7 @@
+{
+  "id": "drone_controls",
+  "name": "Drone Controls Plus",
+  "version": "2.0.3",
+  "author": "Osprey9",
+  "description": "New keys for drones, and one to call them back.", "priority": 20, "depends": ["input_helper"], "lobby_mods": "everyone"
+}
