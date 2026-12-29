@@ -17,7 +17,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Looks through each mod's files, and warns you before you add one that can do things outside the game.
-- Shows when a mod needs another mod that is missing or off.
+- Tells you which other mods a mod needs, right after you add it, and shows when one is missing, off or too old.
 - Points out mods that clash, and lets you change a key or turn off just the part that clashes.
 - Tells you which mods didn't load in your last game and why, and when Defilade was updated since.
 - Points out mods that use something an update of Defilade removed or changed.
@@ -139,11 +139,11 @@ Violet tags are about solo battles, with DefiladeSE 1.3.0 or newer:
 
 A dashed outline means that nobody has said, or that the manager can't tell. No tag doesn't mean that a mod works online. **Show all** in a mod's details lists every mod with the same tag.
 
-Do you make mods? The guide that developer mode writes into your mod's folder explains the two lines in `mod.json` behind these tags, under "What mod.json tells players".
+Do you make mods? The guide that developer mode writes into your mod's folder explains the lines in `mod.json` behind these tags, under "What mod.json tells players".
 
 ### Turn many mods on or off
 
-A new mod is off until you turn it on. Turning on a mod also turns on the mods it needs, if they are installed. An update stays on or off as the old version was. The mods you just added are selected, so **Turn on** at the bottom of the list turns them all on.
+A new mod is off until you turn it on. Turning on a mod also turns on the mods it needs, if they are installed. If some are missing, or older than the mod asks for, a window names them right after you add it and opens their pages on Nexus Mods. You can also do that later or play without them. A mod's details list everything it needs, as far as its author wrote it down. If you make mods, see [how to say what yours needs](docs/needed-mods.md). An update stays on or off as the old version was. The mods you just added are selected, so **Turn on** at the bottom of the list turns them all on.
 
 To select mods yourself:
 

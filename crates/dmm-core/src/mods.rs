@@ -9,6 +9,7 @@ use crate::{
     extender::EXTENDER_FOLDER,
     game::Game,
     inspector, keys, leftovers, live, names,
+    needed::{self, Want},
     nexus::Source,
     numbers,
     order::{self, Key},
@@ -42,6 +43,8 @@ pub struct Manifest {
     pub author: String,
     pub description: String,
     pub depends: Vec<String>,
+    /// What it says about each of those.
+    pub wants: Vec<Want>,
     /// The part of `depends` that DefiladeSE reads.
     pub after: Vec<String>,
     pub priority: i64,
@@ -67,13 +70,18 @@ impl Manifest {
         // The loader reads `depends`; some mods write `requires` instead.
         let after = ids("depends");
         let mut depends = after.clone();
-        depends.extend(ids("requires"));
+        for id in ids("requires") {
+            if !depends.contains(&id) {
+                depends.push(id);
+            }
+        }
         Ok(Manifest {
             id: id(&text("id")),
             name: line("name"),
             version: line("version"),
             author: line("author"),
             description: paragraphs(&text("description"), MAX_DESCRIPTION),
+            wants: depends.iter().map(|id| needed::read(&json, id)).collect(),
             depends,
             after,
             priority: order::priority(&json),
@@ -227,6 +235,8 @@ pub struct Mod {
     pub missing: Vec<String>,
     /// Ids of all mods it needs, also those that are on.
     pub needs: Vec<String>,
+    /// What it says about each of those.
+    pub wants: Vec<Want>,
     #[serde(skip)]
     pub(crate) after: Vec<String>,
     #[serde(skip)]
@@ -275,10 +285,14 @@ pub fn list(game: &Game) -> Vec<Mod> {
         .map(|m| m.id.clone())
         .collect();
     for m in &mut found {
-        m.missing
-            .retain(|d| !d.eq_ignore_ascii_case(EXTENDER_FOLDER) && !active.contains(d));
+        // The loader is no mod to look for.
+        let is_mod = |id: &str| !id.eq_ignore_ascii_case(EXTENDER_FOLDER);
+        m.needs.retain(|d| is_mod(d));
+        m.wants.retain(|w| is_mod(&w.id));
+        m.missing.retain(|d| is_mod(d) && !active.contains(d));
     }
     scenarios::compare_with_box(&mut found);
+    needed::compare(&mut found);
     order::sort(found)
 }
 
@@ -339,6 +353,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             enabled: false,
             needs: manifest.depends.clone(),
             missing: manifest.depends,
+            wants: manifest.wants,
             after: manifest.after,
             priority: manifest.priority,
             both_processes: manifest.both_processes,

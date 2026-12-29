@@ -247,7 +247,7 @@ fn read_item(line: &str) -> Option<Item> {
 }
 
 /// Only the number of a Defilade page on Nexus Mods is ever taken from a link.
-fn read_page(page: &str) -> Option<u32> {
+pub(crate) fn read_page(page: &str) -> Option<u32> {
     let bare = page.strip_prefix("https://").unwrap_or(page);
     let bare = bare.strip_prefix("www.").unwrap_or(bare);
     let id = bare

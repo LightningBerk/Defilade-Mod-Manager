@@ -93,7 +93,11 @@ function ask(text, yes, other = "") {
 
 const keyOf = (mod) => ({ root: mod.root, entry: mod.entry, active_folder: mod.active_folder });
 const sameKey = (a, b) => a.root === b.root && a.entry === b.entry && a.active_folder === b.active_folder;
-const nameOf = (id) => view.mods.find((m) => m.id === id)?.name ?? (id === BOX ? "The Scenario Box" : id);
+// What a mod says about one it needs, or else what any other mod says about that one.
+const wantOf = (id, by = null) => [by, ...view.mods].map((m) => m?.wants.find((w) => w.id === id && (w.name || w.page))).find(Boolean);
+const nameOf = (id, by = null) => view.mods.find((m) => m.id === id)?.name ?? (id === BOX ? "The Scenario Box" : wantOf(id, by)?.name || id);
+// What this mod needs in a newer version than the one that is here.
+const tooOld = (mod) => mod.wants.filter((w) => w.older);
 const loadable = () => view.mods.filter((m) => !m.problem);
 
 const placeOf = (mod) => `${mod.root}/${mod.entry}`;
@@ -782,7 +786,8 @@ const occupied = () => document.body.inert || Boolean(document.querySelector("di
 // `prefer` can choose among copies, and `ready` runs before anything is installed. If it gives false,
 // nothing is.
 // `expected` says of a running mod that the window told already that it gets replaced.
-async function addMods(getPaths, prefer = () => {}, expected = () => false) {
+// `tell` says whether a window may come up about mods that are still needed.
+async function addMods(getPaths, prefer = () => {}, expected = () => false, tell = true) {
   closeMenus();
   let found;
   await run(async () => {
@@ -796,7 +801,7 @@ async function addMods(getPaths, prefer = () => {}, expected = () => false) {
   if (!mods.length) return say(nothingFound(failed, other), true);
   prefer(mods);
   const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && isPlain(mods[0]);
-  return install(simple ? mods : await review(found), expected);
+  return install(simple ? mods : await review(found), expected, tell);
 }
 
 // Nothing about it needs a decision.
@@ -806,7 +811,14 @@ const isPlain = (found) => !unasked(found).length && !found.changes?.pages;
 let unadded = [];
 const without = (all, picks) => all.filter((a) => !picks.some((p) => p.id.toLowerCase() === a.id.toLowerCase()));
 
-async function install(picks, expected = () => false) {
+async function install(picks, expected = () => false, tell = true) {
+  const before = lackedBy(view.mods);
+  const done = await putIn(picks, expected);
+  if (tell && done?.length) tellNeeded(done, before);
+  return done;
+}
+
+async function putIn(picks, expected) {
   const running = view.live && !view.live_problem ? runningCopies(picks) : [];
   // The game reads some files where they are until it closes.
   // It may also go on using what was switched off under F9 or taken out meanwhile.
@@ -1235,6 +1247,7 @@ function status(mod) {
   if (down) return el("span", "warn", icon("warn"), isOpen() ? "Check this" : down.flag);
   if (unasked(checkOf(mod)).length) return el("span", "warn", icon("warn"), "Check this");
   if (hasClash(mod)) return el("span", "warn", icon("warn"), "Clash");
+  if (tooOld(mod).length) return el("span", "new", icon("info"), isOpen() ? "Needs newer" : "Needs a newer mod");
   if (mod.enabled && otherVersion(mod)) return el("span", "new", icon("info"), "Other version");
   if (onNexus(mod)?.update) return el("span", "new", icon("up"), isOpen() ? "Update" : "Update available");
   return view.extender === "installed" ? "Ready" : "Needs DefiladeSE";
@@ -1517,9 +1530,11 @@ function drawDetails() {
   const wants = mod.enabled && otherVersion(mod);
   if (wants) body.append(el("div", "alert info", icon("info"), el("span", "", `The list this preset came from has version ${wants}. You have ${mod.version}.`)));
   for (const id of mod.enabled ? mod.missing : []) {
-    const { text, action } = need(id, "Needs");
+    const { text, action } = need(id, "Needs", mod);
     body.append(el("div", "alert", icon("warn"), el("span", "", text), action));
   }
+  for (const want of mod.enabled ? tooOld(mod) : [])
+    body.append(el("div", "alert info", icon("info"), el("span", "", `Needs ${newerText(want)}`), getNewer(want, mod)));
 
   for (const clash of clashesOf(mod)) {
     const others = named([...new Set(clash.parts.filter((p) => !sameKey(p.key, keyOf(mod))).map((p) => p.name))]);
@@ -1531,7 +1546,7 @@ function drawDetails() {
   const unpublished = !mod.source && view.developer?.mods.includes(mod.id);
   if (!mod.problem && !unpublished) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
-  body.append(addonSection(mod), tagSection(mod), checkSection(mod));
+  body.append(needsSection(mod), addonSection(mod), tagSection(mod), checkSection(mod));
 
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");
@@ -1722,7 +1737,7 @@ function settingRow(mod, setting, box, changed = null) {
 // ---- Things to look at ----
 
 // What to say, and offer, about a mod that another one needs.
-function need(id, start) {
+function need(id, start, by = null) {
   const other = view.mods.find((m) => m.id === id);
   if (other && !other.problem) {
     const on = button(`need ${id}`, "link", () => (view.live ? bringNeeded(other) : setEnabled(other, true)), "Turn it on");
@@ -1730,8 +1745,37 @@ function need(id, start) {
     return { text: `${start} ${other.name}, which is off.`, action: on };
   }
   const wanted = gone().find((g) => g.id === id);
-  const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : findOnNexus(nameOf(id))), "Find it");
-  return { text: `${start} ${wanted?.name ?? nameOf(id)}, which ${!other ? "isn't installed" : other.may_load ? "can't be read" : "won't load"}.`, action: page };
+  const page = wanted?.mod_id != null ? button(`need ${id}`, "link", () => openGone(wanted), "Get it") : toItsPage(id, by, wanted?.name);
+  return { text: `${start} ${wanted?.name ?? nameOf(id, by)}, which ${!other ? "isn't installed" : other.may_load ? "can't be read" : "won't load"}.`, action: page };
+}
+
+// To the files of a needed mod, if somebody said where they are, or to a search for its name. The
+// page can be the wrong one, but it is always one for Defilade on Nexus Mods.
+function toItsPage(id, by, name = nameOf(id, by), page = wantOf(id, by)?.page) {
+  const go = button(`need ${id}`, "link", () => (page ? run(() => invoke("open_need_page", { page, files: true })) : findOnNexus(name)), page ? "Get it" : "Find it");
+  go.setAttribute("aria-label", page ? `Open the Nexus Mods page for ${name}` : `Find ${name} on Nexus Mods`);
+  return go;
+}
+
+// Where the copy that is here came from is surer than what another mod says.
+const getNewer = (want, by) => toItsPage(want.id, by, undefined, copyOf(want)?.source?.mod_id ?? want.page ?? wantOf(want.id)?.page);
+const newerText = (want) => `${nameOf(want.id)} ${want.version} or newer, and you have ${copyOf(want)?.version || "an older one"}.`;
+
+// In a mod's details: everything it needs, and whether it is here.
+function needsSection(mod) {
+  if (!mod.needs.length) return "";
+  const row = (id) => {
+    const other = copyOf({ id });
+    const old = tooOld(mod).find((w) => w.id === id);
+    const want = mod.wants.find((w) => w.id === id);
+    const good = other && !old && (other.enabled || !mod.enabled);
+    const state = !other ? "Not installed" : old ? `You have ${other.version}` : other.enabled ? "On" : mod.enabled ? "Off" : "Off, comes on with this";
+    const name = [nameOf(id, mod), want?.version && `${want.version} or newer`].filter(Boolean).join(" ");
+    // One that is on has these buttons further up.
+    return el("li", "", icon(good ? "tick" : "warn"), el("span", "", name), el("span", good ? "muted" : "warn", state),
+      !mod.enabled && !other && toItsPage(id, mod), !mod.enabled && old && getNewer(old, mod));
+  };
+  return el("section", "", el("h3", "", "Mods it needs"), el("ul", "needs here", ...mod.needs.map(row)));
 }
 
 // ---- The last game with mods ----
@@ -1927,9 +1971,11 @@ function drawIssues() {
     add(true, `${takenDown(mod).said} ${mod.name}.`, showButton(mod), !view.running && button(`off ${placeOf(mod)}`, "link", () => setEnabled(mod, false), "Turn off"));
   for (const mod of view.mods.filter((m) => m.enabled))
     for (const id of mod.missing) {
-      const { text, action } = need(id, `${mod.name} needs`);
+      const { text, action } = need(id, `${mod.name} needs`, mod);
       add(true, text, action);
     }
+  for (const mod of view.mods.filter((m) => m.enabled))
+    for (const want of tooOld(mod)) add(false, `${mod.name} needs ${newerText(want)}`, getNewer(want, mod));
   for (const mod of view.mods.filter((m) => m.enabled && unasked(checkOf(m)).length))
     add(true, `${mod.name} needs a closer look before you play.`, showButton(mod));
   for (const mod of view.mods.filter((m) => m.problem))

@@ -10,6 +10,7 @@ use crate::{
     game::Game,
     manager::version,
     mods::{self, read_json, Mod},
+    needed::{self, is_older},
     order::Key,
     text::{one_line, paragraphs},
     unpack::is_safe_name,
@@ -17,6 +18,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,6 +36,8 @@ const MAX_PACKS: usize = 200;
 /// In one pack.
 const MAX_SCENARIOS: usize = 50;
 const MAX_NEEDS: usize = 30;
+/// Mods that a pack names a page for.
+const MAX_PAGES: usize = 200;
 const MAX_LOBBIES: usize = 200;
 const MAX_TITLE: usize = 80;
 const MAX_ABOUT: usize = 400;
@@ -81,6 +85,9 @@ pub struct Addon {
     pub made_with: String,
     /// The installed one is older than that. Most scenarios can be played all the same.
     pub box_is_older: bool,
+    /// Where its maker says that the mods for it are found.
+    #[serde(skip)]
+    pub(crate) pages: HashMap<String, u32>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -160,8 +167,14 @@ fn need(mods: &[Mod], id: &str, page: Option<u32>) -> Need {
         name: m.map_or_else(|| one_line(id, MAX_ID), |m| m.name.clone()),
         key: m.map(Key::of),
         on: m.is_some_and(|m| m.enabled),
-        page: own_page.or(page),
+        page: own_page.or(page).or_else(|| said_page(mods, id)),
     }
+}
+
+/// Where an installed mod that needs this one says it is.
+fn said_page(mods: &[Mod], id: &str) -> Option<u32> {
+    let all = mods.iter().flat_map(|m| &m.wants);
+    all.filter(|w| w.id == id).find_map(|w| w.page)
 }
 
 fn names_of(pack: &Value) -> impl Iterator<Item = &str> {
@@ -179,8 +192,16 @@ fn made_with(pack: &Value) -> String {
     }
 }
 
-fn is_older(own: &str, wanted: &str) -> bool {
-    matches!((version(own), version(wanted)), (Some(own), Some(wanted)) if own < wanted)
+/// Pages on Nexus Mods by the ids of mods.
+fn pages(pack: &Value) -> HashMap<String, u32> {
+    let all = pack["pages"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .take(MAX_PAGES);
+    all.filter(|(id, _)| is_id(id))
+        .filter_map(|(id, page)| Some((id.clone(), needed::page(page)?)))
+        .collect()
 }
 
 /// What a mod's folder says about the scenarios in it. Nothing if there are none.
@@ -196,6 +217,7 @@ pub(crate) fn addon(dir: &Path) -> Option<Addon> {
         scenarios,
         made_with: made_with(&pack),
         box_is_older: false,
+        pages: pages(&pack),
     })
 }
 
@@ -389,8 +411,7 @@ fn pack(dir: &Path, group: &str, mods: &[Mod], owner: Option<&Mod>) -> Vec<Scena
     let mut needs = with_theirs(mods, ids);
     for n in needs.iter_mut().filter(|n| n.page.is_none()) {
         // The maker can write down where the mods for it are found.
-        let page = number(&about["pages"][&n.id], 9_999_999);
-        n.page = Some(page).filter(|p| *p > 0);
+        n.page = needed::page(&about["pages"][&n.id]);
     }
     let own = copy_of(mods, BOX).map_or("", |m| &m.version);
     let made_with = Some(made_with(&about)).filter(|v| is_older(own, v));

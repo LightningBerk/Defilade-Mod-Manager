@@ -429,6 +429,11 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .needs li { display: flex; align-items: center; gap: 10px; padding: 3px 0; border-top: 1px solid var(--faint); }
 .needs li span:first-child { flex: 1; min-width: 0; }
 .needs li span:last-child { flex: none; }
+.needs.here svg { flex: none; color: var(--accent); }
+.needs.here svg:has(~ .warn) { color: var(--warn); }
+.needs.here li span { overflow-wrap: anywhere; }
+.needs.here li span:nth-of-type(1) { flex: 1; min-width: 0; }
+.needs.here li span:nth-of-type(2) { flex: none; max-width: 50%; }
 #top { height: 42px; flex: none; display: flex; align-items: flex-end; gap: 8px; padding: 0 12px; background: var(--deep); border-bottom: 1px solid var(--line); }
 #tabs { flex: 1; display: flex; gap: 2px; }
 #tabs button { height: 36px; padding: 0 16px; font-size: 14px; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 5px 5px 0 0; }

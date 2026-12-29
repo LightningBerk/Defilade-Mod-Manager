@@ -32,6 +32,10 @@ const begins = {
   "somebody new learns that mods need DefiladeSE": "first",
   "another version counts before the game starts, too": "none",
   "the window with snapshots notices that the game started": "none",
+  "adding a mod tells what it still needs, and gets all of it": "none",
+  "a needed mod that is too old": "none",
+  "nothing is said about mods that are here": "none",
+  "an unfinished list stays": "shared",
   "the way back follows a preset with another name": "lobbylacks",
   "two copies of a mod are one line": "twice",
   "a list doesn't turn on a mod with warnings unasked": "risky",
@@ -847,6 +851,69 @@ const tries = {
     await t.click("#missing-close");
     await choose("Realism");
     await t.hidden("#missing");
+  },
+  "adding a mod tells what it still needs, and gets all of it": async (t) => {
+    await t.page.evaluate(() => {
+      needing.river = ["box"];
+      needing.box = ["seats"]; // Which nobody can know before the box is here.
+      sayNeeded({ box: { name: "The Box", page: 57, version: "0.2" }, seats: { name: "Seats", page: 61 } });
+    });
+    await t.drop("river@1.0");
+    await t.has("#missing-title", "river needs other mods, too");
+    await t.has("#missing-list", "The Box");
+    await t.has("#missing-list", "river needs version 0.2 or newer");
+    await t.has("#missing-about", "You can also go on as it is");
+    await t.picture("needs-1");
+    await t.click("#missing-next", 450);
+    await t.has("#missing-list", "page opened");
+    t.is((await t.calls("open_need_page"))[0].page, 57);
+    await t.arrive("box@0.2");
+    await t.click("#missing-found");
+    await t.has("#missing-list", "box needs it");
+    await t.picture("needs-2");
+    await t.arrive("seats@1.0");
+    await t.click("#missing-found", 450);
+    await t.has("#missing-about", "All of them are here");
+    await t.picture("needs-3");
+    await t.click("#missing-on", 450);
+    await t.hidden("#missing");
+    await t.page.waitForFunction(() => ["river", "box", "seats"].every((id) => view.mods.find((m) => m.id === id).enabled), null, { timeout: 5000 });
+  },
+  "a needed mod that is too old": async (t) => {
+    await t.page.evaluate(() => { needing.river = ["radio"]; sayNeeded({ radio: { version: "1.2" } }); });
+    await t.drop("river@1.0");
+    await t.has("#missing-list", "You have 1.1.0, and river needs 1.2 or newer");
+    await t.has("#missing-about", "Quiet Radio Chatter is here, but too old");
+    await t.picture("needs-old");
+    await t.arrive("radio@1.2");
+    await t.click("#missing-found");
+    await t.has("#missing-about", "All of them are here");
+    t.is((await t.calls("listed_downloads"))[0].wanted[0].at_least, "1.2");
+  },
+  "nothing is said about mods that are here": async (t) => {
+    await t.page.evaluate(() => { needing.river = ["night", "radio"]; sayNeeded({ radio: { version: "1.1.0" } }); });
+    await t.drop("river@1.0");
+    await t.has("#message", "Added river");
+    await t.hidden("#missing");
+    // An update that needs the same as before says nothing again.
+    await t.page.evaluate(() => { needing.lake = ["box"]; });
+    await t.drop("lake@1.0");
+    await t.has("#missing-title", "lake needs other mods, too");
+    await t.click("#missing-close", 450);
+    await t.drop("lake@1.1");
+    await t.page.waitForFunction(() => view.mods.find((m) => m.id === "lake").version === "1.1");
+    await t.has("#message", "Added lake");
+    await t.hidden("#missing");
+  },
+  "an unfinished list stays": async (t) => {
+    await t.page.evaluate(() => { getForPreset(); });
+    await t.click("#missing-close", 450);
+    await t.page.evaluate(() => { needing.river = ["box"]; });
+    await t.drop("river@1.0");
+    await t.has("#message", "river needs other mods, too");
+    await t.hidden("#missing");
+    await t.click("#get-link");
+    await t.has("#missing-list", "Better Bridges");
   },
   "the window notices that Defilade was closed": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT));

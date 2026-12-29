@@ -53,15 +53,12 @@ function addonSection(mod) {
   if (!mod.addon) return "";
   const box = boxMod();
   const n = mod.addon.scenarios;
-  // One that is on says above that it is missing something.
-  const lacks = !box && !mod.enabled && need(BOX, "This mod needs");
   const show = box && button("show-scenes", "", () => {
     $("scenes-find").value = mod.name;
     showTab("scenarios");
   }, n === 1 ? "Show it" : `Show all ${n}`);
   return el("section", "addon-about", el("h3", "", "Scenarios"),
     el("p", "", `Adds ${count(n, "scenario")} to The Scenario Box. You find ${n === 1 ? "it" : "them"} in the game under Scenarios${mod.enabled ? "" : ", once this is on"}.`),
-    lacks && el("div", "alert", icon("warn"), el("span", "", lacks.text), lacks.action),
     mod.addon.box_is_older && el("p", "warn", madeWith(mod.addon.made_with)),
     show);
 }

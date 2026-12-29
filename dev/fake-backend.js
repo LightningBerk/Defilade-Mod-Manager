@@ -2,7 +2,7 @@
 // Add ?state=held (newer files that may be there already), se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, unreadable (two mods the manager can't read, one of which may load), noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, bynexus (the download from Nexus Mods), apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
-// failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
+// needs (a mod whose needed mods have pages and versions, one too old and one missing), failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
 // lobbychosen (chosen from the list of modded lobbies, and not in it yet),
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
@@ -44,6 +44,16 @@ const boxed = state?.startsWith("scenarios");
 if (boxed) mods.push(mod("scenario_box", "The Scenario Box", "0.1.0", "NotInTheBand", "Scenarios and campaigns."), mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: state === "scenariosgame", needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.2.0", box_is_older: true } }));
 // The same mod just added, without The Scenario Box.
 if (state === "addon") mods.push(mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: false, needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.1.0", box_is_older: false } }));
+// What mods say about those they need, by their ids.
+const NEEDED = { input_helper: { name: "Input Helper", page: 41 }, scenario_box: { page: 300 } };
+if (state === "needs") {
+  Object.assign(NEEDED, { radio: { page: 11, version: "1.2.0" }, optics: { name: "Better Optics", page: 58, version: "2.0" }, home: {} });
+  mods.find((m) => m.id === "sight").needs = ["names", "radio", "optics", "night", "home"];
+}
+window.needing = {}; // What a mod that is added needs, by its id.
+const isOlder = (own, least) => Boolean(own && least) && own.localeCompare(least, "en", { numeric: true }) < 0;
+const wantsOf = (m) => m.needs.map((id) => ({ id, name: "", page: null, version: "", ...NEEDED[id], older: isOlder(mods.find((o) => o.id === id)?.version, NEEDED[id]?.version) }));
+window.sayNeeded = (all) => Object.assign(NEEDED, all);
 const needOf = (id, page = null) => {
   const m = mods.find((x) => x.id === id);
   return { id, name: m?.name ?? id, key: m ? { root: 0, entry: m.entry, active_folder: m.active_folder } : null, on: Boolean(m?.active_folder), page };
@@ -336,7 +346,7 @@ const commands = {
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches, solo,
       extender: ["nogame", "gonegame"].includes(state) ? null : none ? "missing" : "installed",
       extender_version: none ? null : solo ? "1.3.0" : "1.1.3",
-      mods: mods.map(({ settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: m.needs.filter((n) => !on.has(n)) })),
+      mods: mods.map(({ settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), wants: wantsOf(m), missing: m.needs.filter((n) => !on.has(n)) })),
       presets: damaged || ["nogame", "gonegame", "problem"].includes(state) ? null : {
         list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset, own_settings: Boolean(p.settings), mods: mods.filter((m) => !m.problem && p.on.includes(m.id)).map(keyFrom) })),
         edited: !same || Boolean(preset.settings && JSON.stringify(preset.settings) !== JSON.stringify(settingsNow())), gone: notInstalled(),
@@ -433,7 +443,7 @@ const commands = {
       if (now) {
         removed.unshift({ root: 0, entry: `${Date.now()}-${id}`, name: now.name, version: now.version, at: Date.now() / 1000 });
         now.version = version;
-      } else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false, ...(window.pageOf?.[id] && { source: { mod_id: window.pageOf[id], size: 1 } }) }));
+      } else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false, needs: window.needing[id] ?? [], ...(window.pageOf?.[id] && { source: { mod_id: window.pageOf[id], size: 1 } }) }));
     }
     for (const now of mods.filter((m) => ids.includes(m.id) && ["radio", "sight"].includes(m.id))) if (!items.some((i) => i.path.includes("@"))) now.version = { radio: "1.2.0", sight: "1.0" }[now.id];
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
