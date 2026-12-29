@@ -88,11 +88,15 @@ const picture = async (name) => fs.writeFileSync(join(pictures, `${name}.png`), 
 // a debug build opens (main.rs), and the driver goes in there.
 async function openOnWindows() {
   const told = [];
+  const open = async () => (await fetch("http://127.0.0.1:9222/json", { signal: AbortSignal.timeout(2000) })).json();
+  // The window of the try before can take a moment to go, and holds the door meanwhile.
+  await until(() => open().then(() => false, () => true), 20);
   const own = spawn(program, [], { env: { ...env, WEBVIEW2_USER_DATA_FOLDER: join(work, "webview"), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" } });
   started.push(own);
   for (const from of [own.stdout, own.stderr]) from.on("data", (text) => told.push(text));
   own.on("exit", (code) => told.push(`it ended with ${code}\n`));
-  const pages = await until(async () => (await (await fetch("http://127.0.0.1:9222/json", { signal: AbortSignal.timeout(2000) })).json()).length, 60);
+  // At first there is only an empty page.
+  const pages = await until(async () => (await open()).some((p) => p.type === "page" && p.url && p.url !== "about:blank"), 60);
   if (pages) return;
   console.log(`The window can't be reached. It said: ${told.join("")}`);
   console.log(spawnSync("powershell", ["-Command", "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'defilade|webview' } | Format-List Name, CommandLine"], { encoding: "utf8" }).stdout);
@@ -102,7 +106,8 @@ async function openWindow() {
   if (windows) await openOnWindows();
   // Windows takes long for its first one.
   session = (await ask("", { capabilities: { alwaysMatch: wants } }, "POST", 90)).sessionId;
-  await until(() => run("return document.getElementById('tab-pages')?.checkVisibility()"), 10);
+  const there = await until(() => run("return document.getElementById('tab-pages')?.checkVisibility()"), 30);
+  if (!there) throw Error(`the window shows no tabs, only ${await run("return `${location.href} ${document.readyState}: ${document.body?.innerText.slice(0, 300)}`")}`);
   await run("document.getElementById('tab-pages').click()");
 }
 /** Closes everything and says how it went. */
