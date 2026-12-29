@@ -5,8 +5,8 @@ Installs and manages mods for Defilade. Unofficial community project.
 WINDOWS
   1. Unpack this .zip into a folder of your choice, not the game folder.
   2. Open "Defilade Mod Management.exe". There is nothing to install.
-     Windows may warn you, because the program isn't signed with a paid
-     certificate: choose More info, then Run anyway.
+     Windows may warn you about a version that few people have opened yet:
+     choose More info, then Run anyway.
      If no window opens, install Microsoft's WebView2 Runtime. Windows 11
      has it already.
 
@@ -38,10 +38,20 @@ UPDATES
   downloads anything by itself. To turn this off, open Options and
   untick "Look for updates by itself".
 
-To update, press Update at the bottom of the window. It shows the steps
-and opens the page. In short: close Defilade and the manager, then
-replace the program with the newer one. Your mods, presets and settings stay. To remove it, close
-Defilade, open the manager once, then delete the program.
+  To update, press Update at the bottom of the window. It shows the
+  steps and opens the page. In short: close Defilade and the manager,
+  then replace the program with the newer one. Your mods, presets and
+  settings stay. To remove it, close Defilade, open the manager once,
+  then delete the program.
+
+MODDED LOBBIES (EXPERIMENTAL)
+  Off until you turn on "Allow Multiplayer Mods" under Options. It adds
+  Modded Multiplayer to Defilade's main menu. That menu has never been
+  tried with other players, so expect faults and tell us about them.
+  Everybody in a lobby with you can see which mods you have on. Leave
+  the manager open while you play: it then looks for a newer version of
+  itself about every 20 minutes, because these lobbies pause while an
+  update is out.
 
 LICENCE AND SOURCE
   GNU General Public License 3.0, see LICENSE.txt. The licences of the

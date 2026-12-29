@@ -380,11 +380,7 @@ func _side_name(lb, side: int, many: int) -> String:
 	if lb.rts():
 		var rts = _line.script_of("modes/rts_lobby.gd")
 		if rts != null and _knows(rts, ["side_word"]):
-			# "WEST II" keeps its number.
-			var words := PackedStringArray()
-			for word in str(rts.side_word(lb, side)).split(" ", false):
-				words.append(word if word.lstrip("IVX") == "" else word.capitalize())
-			return " ".join(words)
+			return _as_name(str(rts.side_word(lb, side)))
 	if many > 2:
 		return "Team %d" % (side + 1)
 	return "West" if side == 0 else "East"
@@ -397,11 +393,25 @@ func _armies(lb) -> Array:
 	var factions = _line.script_of("core/faction.gd")
 	if rts == null or not _knows(rts, ["armies"]):
 		return []
-	var names = factions.get_script_constant_map().get("NAME", []) if factions != null else []
+	var known: Dictionary = factions.get_script_constant_map() if factions != null else {}
 	var out := []
+	var had := []
 	for kind in rts.armies(lb):
-		out.append(str(names[kind]).capitalize() if kind is int and names is Array and kind >= 0 and kind < names.size() else "")
+		# With more than two sides, the second one of an army has a name of its own in the match, too.
+		var names = known.get("ALT_NAME" if out.size() >= 2 and kind in had else "NAME")
+		if not names is Array:
+			names = known.get("NAME")
+		out.append(_as_name(str(names[kind])) if kind is int and names is Array and kind >= 0 and kind < names.size() else "")
+		had.append(kind)
 	return out
+
+
+# "WEST II" keeps its number.
+static func _as_name(text: String) -> String:
+	var words := PackedStringArray()
+	for word in text.split(" ", false):
+		words.append(word if word.lstrip("IVX") == "" else word.capitalize())
+	return " ".join(words)
 
 
 func _is_defended(lb) -> bool:

@@ -12,6 +12,7 @@ use crate::{
     ctx,
     game::Game,
     mods::{self, read_json, Manifest},
+    newest,
     order::Key,
     updates::{ask, Failed, Upload},
     write_json, Result,
@@ -19,13 +20,16 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Our own file, inside the mod's folder.
 pub(crate) const RECORD: &str = "dmm-source.json";
 const PAGE: &str = "https://www.nexusmods.com/defilade/mods/";
 /// Mods asked about in one request.
 const AT_ONCE: usize = 10;
+/// How much later than our own note a file has to be to have come after it.
+const LATER: Duration = Duration::from_secs(10 * 60);
 /// Far more than anybody downloads by hand for one lobby.
 const MOST_PAGES: usize = 100;
 /// Requests on top, for finding the mods that Nexus can't answer for.
@@ -38,6 +42,10 @@ pub struct Source {
     pub size: u64,
     /// The mod's version then, to notice when its files were replaced by hand.
     version: String,
+    /// Fingerprint of its files then, because not every author raises the version. Empty in
+    /// notes from before 0.6.3.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    print: String,
 }
 
 impl Source {
@@ -47,6 +55,7 @@ impl Source {
             mod_id: name_parts(archive.file_stem()?.to_str()?)?.0,
             size: fs::metadata(archive).ok()?.len(),
             version: version.into(),
+            print: String::new(),
         })
     }
 
@@ -58,6 +67,19 @@ impl Source {
 
     pub fn page(&self) -> String {
         page(self.mod_id)
+    }
+
+    /// Whether the mod's files were replaced since, such as by unpacking an update over them.
+    fn is_outdated(&self, mod_dir: &Path) -> bool {
+        if !self.print.is_empty() {
+            return self.print != newest::fingerprint(mod_dir, &self.version);
+        }
+        let written = |path: &Path| fs::metadata(path).ok()?.modified().ok();
+        let Some(noted) = written(&mod_dir.join(RECORD)) else {
+            return false;
+        };
+        let after = |path: &Path| written(path).is_some_and(|t| t > noted + LATER);
+        newest::parts(mod_dir).iter().any(|(_, path)| after(path))
     }
 }
 
@@ -75,7 +97,8 @@ pub fn files(mod_id: u32) -> String {
 pub(crate) fn record(mod_dir: &Path, source: Option<Source>) -> Result<()> {
     let path = mod_dir.join(RECORD);
     match source {
-        Some(s) => {
+        Some(mut s) => {
+            s.print = newest::fingerprint(mod_dir, &s.version);
             let json = serde_json::to_value(s).map_err(|e| e.to_string())?;
             write_json(&path, &json, "Could not save where the mod came from")
         }
@@ -117,6 +140,8 @@ pub struct Details {
     /// Version Nexus shows for the installed file.
     pub version: String,
     pub update: Option<Update>,
+    /// A newer file that the person may have already, so nobody is reminded of it.
+    pub held: Option<Held>,
     pub trouble: Option<Trouble>,
 }
 
@@ -156,7 +181,23 @@ pub struct Update {
     pub published: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Held {
+    pub why: Doubt,
+    /// In seconds since 1970.
+    pub published: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doubt {
+    /// The mod's files aren't the ones we installed any more.
+    Changed,
+    /// It is installed as another mod: authors rename mods, or put several into one.
+    Added,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Found {
     #[serde(flatten)]
     pub key: Key,
@@ -177,16 +218,28 @@ struct Page {
 /// Looks up every mod whose page is known. Mods that Nexus doesn't recognise are left out.
 pub fn check(game: &Game, app_version: &str) -> Result<Vec<Found>> {
     let mods = mods::list(game).into_iter();
-    let mods: Vec<(Key, Source)> = mods
-        .filter_map(|m| Some((Key::of(&m), m.source?)))
+    let mods: Vec<(Key, PathBuf, Source)> = mods
+        .filter_map(|m| Some((Key::of(&m), mods::path_of(game, &m), m.source?)))
         .collect();
-    let ids: BTreeSet<u32> = mods.iter().map(|(_, s)| s.mod_id).collect();
+    let ids: BTreeSet<u32> = mods.iter().map(|(_, _, s)| s.mod_id).collect();
     let ids: Vec<u32> = ids.into_iter().collect();
     let pages = look_up(&ids, |query| ask(query, app_version))?;
-    let found = mods.into_iter().filter_map(|(key, source)| {
+    let found = mods.iter().filter_map(|(key, dir, source)| {
         let (author, status, files) = pages.get(&source.mod_id)?;
-        let details = judge(author, status, files, source.size)?;
-        Some(Found { key, details })
+        let here = mods.iter().filter(|(_, _, s)| s.mod_id == source.mod_id);
+        let here: Vec<u64> = here.map(|(_, _, s)| s.size).collect();
+        let mut details = judge(author, status, files, source.size, &here)?;
+        // Only now, because it reads all of the mod's files.
+        if let Some(update) = details.update.take_if(|_| source.is_outdated(dir)) {
+            details.held = Some(Held {
+                why: Doubt::Changed,
+                published: update.published,
+            });
+        }
+        Some(Found {
+            key: key.clone(),
+            details,
+        })
     });
     Ok(found.collect())
 }
@@ -266,13 +319,15 @@ fn query(ids: &[u32]) -> String {
     format!("{{ {}}}", parts.collect::<String>())
 }
 
-fn judge(author: &str, status: &str, files: &[Upload], size: u64) -> Option<Details> {
+/// `here` has the sizes of all downloads from this page that are installed, ours too.
+fn judge(author: &str, status: &str, files: &[Upload], size: u64, here: &[u64]) -> Option<Details> {
     if files.is_empty() {
         // A removed page can lose its files too, and then only its number is left to go by.
         return Some(Details {
             author: author.into(),
             version: String::new(),
             update: None,
+            held: None,
             trouble: Some(Trouble::of(status, None)?),
         });
     }
@@ -293,12 +348,25 @@ fn judge(author: &str, status: &str, files: &[Upload], size: u64) -> Option<Deta
     // Nothing can be downloaded from a page that is closed.
     let open = Trouble::of(status, None).is_none();
     let newer = files.iter().filter(replaces).filter(|_| open);
-    let best = newer.max_by_key(|f| (plain_name(&f.name) == plain_name(&mine.name), f.date));
+    let namesake = |f: &Upload| plain_name(&f.name) == plain_name(&mine.name);
+    // The newer file can bring a mod with another id. That one is added beside ours, which
+    // would be reminded of it for ever.
+    let is_here = |f: &Upload| here.iter().any(|s| f.size_in_bytes == Some(s.to_string()));
+    let (added, missing): (Vec<&Upload>, Vec<&Upload>) = newer.partition(|f| is_here(f));
+    let best = missing.into_iter().max_by_key(|f| (namesake(f), f.date));
+    let added = added.into_iter().max_by_key(|f| (namesake(f), f.date));
+    // With several files to choose from, only one of the same name settles it.
+    let added = added.filter(|f| best.is_none() || namesake(f));
+    let best = best.filter(|_| added.is_none());
     Some(Details {
         author: author.into(),
         version: mine.version.clone().unwrap_or_default(),
         update: best.map(|f| Update {
             version: f.version.clone().unwrap_or_default(),
+            published: f.date,
+        }),
+        held: added.map(|f| Held {
+            why: Doubt::Added,
             published: f.date,
         }),
         trouble,
@@ -367,7 +435,7 @@ mod tests {
             file("Mod V2", "MAIN", 2, 20),
         ];
         let look = |status, files: &[Upload]| {
-            let d = judge("A", status, files, 10)?;
+            let d = judge("A", status, files, 10, &[10])?;
             Some((d.trouble, d.update.is_some()))
         };
         assert_eq!(look("published", &files), Some((None, true)));
@@ -382,7 +450,7 @@ mod tests {
         }
         assert_eq!(look("published", &[]), None);
         // The number in the file's name was misleading.
-        assert!(judge("A", "wastebinned", &files, 99).is_none());
+        assert!(judge("A", "wastebinned", &files, 99, &[99]).is_none());
 
         // Only our own file counts, and a flagged one is never offered as an update.
         files[1].scan = Some("QUARANTINED".into());
@@ -416,7 +484,7 @@ mod tests {
         read(&mut data, &[168, 207, 187, 157, 61, 5], &mut pages);
         let trouble = |id, size| {
             let (author, status, files) = pages.get(&id)?;
-            judge(author, status, files, size).map(|d| d.trouble)
+            judge(author, status, files, size, &[size]).map(|d| d.trouble)
         };
         assert_eq!(trouble(168, 11_931_356), Some(Some(Trouble::Staff)));
         assert_eq!(trouble(207, 1), Some(Some(Trouble::Gone)));
@@ -484,8 +552,9 @@ mod tests {
             file("Foot Soldier 0.2 Standalone", "MAIN", 4, 40),
             file("Extras", "OLD_VERSION", 5, 50),
         ];
-        let update =
-            |size| judge("A", "published", &files, size).map(|d| d.update.map(|u| u.published));
+        let update = |size| {
+            judge("A", "published", &files, size, &[size]).map(|d| d.update.map(|u| u.published))
+        };
         assert_eq!(update(10), Some(Some(3)));
         assert_eq!(update(20), Some(Some(4)));
         assert_eq!(update(30), Some(None));
@@ -495,12 +564,67 @@ mod tests {
         // Not from this page after all.
         assert_eq!(update(60), None);
 
+        // A later one of that name is there already, as another mod.
+        let look = |size, here: &[u64]| {
+            let d = judge("A", "published", &files, size, here).unwrap();
+            (d.update.map(|u| u.published), d.held.map(|h| h.why))
+        };
+        assert_eq!(look(10, &[10, 30]), (None, Some(Doubt::Added)));
+        // The other edition doesn't count while ours can still be had.
+        assert_eq!(look(10, &[10, 40]), (Some(3), None));
+
+        // The author put a single mod into a pack.
+        let pack = [
+            file("Field Radio", "OLD_VERSION", 1, 1),
+            file("Situational Pack (3.11.0)", "MAIN", 2, 2),
+        ];
+        let held = |here: &[u64]| {
+            let d = judge("A", "published", &pack, 1, here).unwrap();
+            (d.update.is_some(), d.held.map(|h| h.why))
+        };
+        assert_eq!(held(&[1]), (true, None));
+        assert_eq!(held(&[1, 2]), (false, Some(Doubt::Added)));
+
         // Not every author marks the old file as old.
         let both = [
             file("Mod V1.0", "MAIN", 1, 1),
             file("Mod V1.1", "MAIN", 2, 2),
         ];
-        assert!(judge("A", "published", &both, 1).unwrap().update.is_some());
+        assert!(judge("A", "published", &both, 1, &[1])
+            .unwrap()
+            .update
+            .is_some());
+    }
+
+    #[test]
+    fn notices_files_that_were_replaced_by_hand() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path();
+        let write = |name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
+        write("mod.json", r#"{"id":"cool","version":"1"}"#);
+        write("main.gd", "one");
+        let archive = dir.join("Cool 12 3 2026-12-21T00-23Z lFH2U6TA0.zip");
+        fs::write(&archive, "x").unwrap();
+        record(dir, Source::of(&archive, "1")).unwrap();
+        let read = || Source::read(dir, &Manifest::read(dir).unwrap()).unwrap();
+        // Its settings and its place in the load order aren't an update.
+        write("saved.json", "{}");
+        write("mod.json", r#"{"id":"cool","version":"1","priority":5}"#);
+        assert!(!read().is_outdated(dir));
+        // The author forgot to raise the version.
+        write("main.gd", "two");
+        assert!(read().is_outdated(dir));
+
+        // A note from before 0.6.3 has only its date to go by.
+        let old = Source {
+            print: String::new(),
+            ..read()
+        };
+        assert!(!old.is_outdated(dir));
+        let file = fs::File::options().write(true).open(dir.join("main.gd"));
+        let later = std::time::SystemTime::now() + LATER * 2;
+        file.unwrap().set_modified(later).unwrap();
+        assert!(old.is_outdated(dir));
     }
 
     #[test]

@@ -28,7 +28,12 @@ func setup(look, of) -> void:
 	layer = 124
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	hide()
-	set_process(false)
+
+
+# Not in `setup`: Godot turns it on again when a node comes into the tree. Hidden, this page would go on working, and its
+# buttons would take the focus from whatever the player is writing in.
+func _ready() -> void:
+	set_process(visible)
 
 
 ## The look of Modded Multiplayer, which has the game's own font.
@@ -131,13 +136,15 @@ func _fill() -> void:
 func _fit() -> void:
 	var room := get_viewport().get_visible_rect().size
 	var least := _pane.get_combined_minimum_size() + Vector2(24, 24)
-	var by: float = maxf(minf(text_size.call(), minf(room.x / least.x, room.y / least.y)), 0.5)
+	# In a released game, calling what is gone crashes.
+	var wanted: float = text_size.call() if text_size.is_valid() else 1.0
+	var by: float = maxf(minf(wanted, minf(room.x / least.x, room.y / least.y)), 0.5)
 	scale = Vector2.ONE * by
 	_root.size = room / by
 
 
 func _input(event: InputEvent) -> void:
-	if not visible or is_covered.call() or not (event is InputEventKey or event is InputEventJoypadButton):
+	if not visible or (is_covered.is_valid() and is_covered.call()) or not (event is InputEventKey or event is InputEventJoypadButton):
 		return
 	if event.is_action_pressed("ui_cancel") and not event.is_echo():
 		get_viewport().set_input_as_handled()

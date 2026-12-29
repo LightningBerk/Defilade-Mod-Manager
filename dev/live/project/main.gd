@@ -43,6 +43,8 @@ func _ready() -> void:
 	_check("and what the game knows, with names for those that run", _noted().known.get("plain") == "plain" and _noted().known.get("needy") == "" and not _noted().known.has("late"))
 	se.toast_requested.connect(func(_who, text, _kind, _time): said_there.append(text))
 
+	_check("one that can't start stays in the list with its reason", "needs" in await se.mods.dmm_live.instance.turn("needy", true) and se.mods.needy.status == "error" and "switched" in se.mods.needy.error)
+
 	_turn_on("late")
 	game.arena = Node.new()
 	await get_tree().create_timer(0.6).timeout
@@ -109,6 +111,14 @@ func _ready() -> void:
 		FileAccess.open(other.path_join(file), FileAccess.WRITE).store_string(FileAccess.get_file_as_string(mods.path_join("plain").path_join(file)).replace("plain", "twin"))
 	_check("the right one of two folders with the same name", await _ask("twin", "plain") == "" and _runs("twin"))
 	_check("nothing outside the mods folder", "can't be read" in await _ask("late2", "../late"))
+	# The mod inspector asks for the same without files.
+	var live: Node = se.mods.dmm_live.instance
+	_check("off from inside the game", await live.turn("twin", false) == "" and se.mods.twin.status == "disabled" and "twin" in _off())
+	_check("and on again", await live.turn("twin", true) == "" and _runs("twin") and not "twin" in _off())
+	game.arena = Node.new()
+	_check("but not in a battle", "main menu" in await live.turn("twin", false) and _runs("twin"))
+	game.arena.free()
+	game.arena = null
 	# As when the manager or a virus scanner has the file open on Windows.
 	var in_the_way := mods.path_join("dmm_live/answer.json")
 	DirAccess.remove_absolute(in_the_way)
@@ -143,7 +153,7 @@ func _ready() -> void:
 	_check("also in the middle of taking one out", "reloaded" in await _answer("answer.json", number))
 	await _ask("child", "child", "load")
 	_check("a reload keeps them, once each", ["plain", "late", "child", "lobbied", "switched"].all(func(id): return _runs(id) and _copies(id) == 1))
-	_check("what stayed behind is still known, the late order isn't", _noted().remains == ["rules", "messy", "share_d"] and _noted().late == ["child"])
+	_check("what stayed behind is still known, the late order isn't", _noted().remains == ["rules", "careless", "messy", "share_d"] and _noted().late == ["child"])
 	se.set_mod_enabled("late", false)
 	se.set_mod_enabled("late", true)
 	_check("one that was off and on again in the F9 menu comes last, too", _noted().late == ["child", "late"])
@@ -212,6 +222,13 @@ func _taking_out(rule) -> void:
 	_check("an update brings all of its files", before == [1, 1, 1, 0.5] and se.mods.parts.nodes[0].versions == [2, 2, 2, 0.75])
 	_check("one that brought files says so", await _ask("rules", "rules", "unload") == "" and _noted().remains == ["rules"] and _noted().partly == [] and _left().size() == 1 and "files" in _left()[0])
 	await _ask("rules")
+	for id in ["player", "careless"]:
+		_turn_on(id)
+		await _ask(id)
+	_check("a mod that leaves its sound channel behind is told, without the channel of one that goes on playing",
+			await _ask("careless", "careless", "unload") == "" and _left() == ["set_bus_mute CarelessChannel", "set_bus_volume_db CarelessChannel"])
+	AudioServer.remove_bus(AudioServer.get_bus_index("CarelessChannel"))
+	_check("one that takes it away leaves nothing", await _ask("player", "player", "unload") == "" and _left() == [])
 	_turn_on("messy")
 	var fps := Engine.max_fps
 	await _ask("messy")

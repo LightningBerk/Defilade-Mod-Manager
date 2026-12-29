@@ -53,15 +53,12 @@ function addonSection(mod) {
   if (!mod.addon) return "";
   const box = boxMod();
   const n = mod.addon.scenarios;
-  // One that is on says above that it is missing something.
-  const lacks = !box && !mod.enabled && need(BOX, "This mod needs");
   const show = box && button("show-scenes", "", () => {
     $("scenes-find").value = mod.name;
     showTab("scenarios");
   }, n === 1 ? "Show it" : `Show all ${n}`);
   return el("section", "addon-about", el("h3", "", "Scenarios"),
     el("p", "", `Adds ${count(n, "scenario")} to The Scenario Box. You find ${n === 1 ? "it" : "them"} in the game under Scenarios${mod.enabled ? "" : ", once this is on"}.`),
-    lacks && el("div", "alert", icon("warn"), el("span", "", lacks.text), lacks.action),
     mod.addon.box_is_older && el("p", "warn", madeWith(mod.addon.made_with)),
     show);
 }
@@ -86,6 +83,57 @@ async function playScene(scene) {
   const wish = { what: "scenario", pack: scene.pack, scenario: scene.scenario };
   await inGame(wish, `Go to Defilade's main menu. ${scene.title} is chosen there.`);
 }
+
+// ---- Editing ----
+
+const NO_EDITOR = "The World Editor is the editor of The Scenario Box as a program of its own, so it works without Defilade. It isn't out yet. If you have it already, show the manager where it is.";
+
+// True once the manager knows where the World Editor is.
+async function haveEditor() {
+  if (await invoke("world_editor").catch(() => null)) return true;
+  if (!(await ask(NO_EDITOR, "Choose the program"))) return false;
+  return chooseEditor();
+}
+
+async function chooseEditor() {
+  let chosen = false;
+  await run(async () => { chosen = await invoke("choose_world_editor"); });
+  drawEditor();
+  return chosen;
+}
+
+async function drawEditor() {
+  $("editor-options").hidden = !boxMod();
+  const path = await invoke("world_editor").catch(() => null);
+  $("editor-text").textContent = path ? plain(path) : "Edits scenarios without Defilade. The manager doesn't know where it is.";
+}
+
+async function inWorldEditor(scene = null) {
+  if (!(await haveEditor())) return;
+  const which = scene && { pack: scene.pack, scenario: scene.scenario, mine: scene.mine };
+  await run(() => invoke("edit_scenario", { which }), "Opening the World Editor. What you save there shows up here.");
+}
+
+// Two ways: the World Editor, which needs nothing, or the editor in the game, which needs the mod.
+async function editScene(scene) {
+  // Mods that a scenario only plays with don't matter here.
+  const needs = scene.needs.filter((n) => n.id === BOX || n.id === scene.pack);
+  const inGameToo = !view.running || (canAskGame() && !off(needs).length);
+  const text = [
+    `Where do you want to edit "${scene.title}"?`,
+    scene.mine ? "" : "It opens as a copy. Once you save that, it's in this list under Made by you, and the original stays as it is.",
+    "The World Editor works without Defilade. In Defilade you see the real battlefield and can play the scenario right away.",
+    inGameToo ? "" : "Defilade is running without what this needs, so close it first if you want to edit there.",
+  ].filter(Boolean).join(" ");
+  const where = await ask(text, "World Editor", inGameToo ? "In Defilade" : "");
+  if (where === true) return inWorldEditor(scene);
+  if (where !== "other" || !(await turnOn(needs))) return;
+  const wish = { what: "edit", pack: scene.pack, scenario: scene.scenario, mine: scene.mine };
+  await inGame(wish, `Go to Defilade's main menu. ${scene.title} opens in the editor there.`);
+}
+
+$("editor-open").onclick = () => inWorldEditor();
+$("editor-choose").onclick = chooseEditor;
 
 // In the game that runs, or in a new one.
 async function inGame(wish, done) {
@@ -130,6 +178,8 @@ function sceneCard(scene) {
   const label = canAskGame() ? "Show in Defilade" : n ? `Turn on ${n === 1 ? "1 mod" : `${n} mods`} and play` : "Play";
   const play = button(`play ${id}`, "primary", () => playScene(scene), label);
   play.setAttribute("aria-label", `${label}: ${scene.title}`);
+  const edit = button(`edit ${id}`, "", () => editScene(scene), "Edit");
+  edit.setAttribute("aria-label", `Edit: ${scene.title}`);
   play.disabled = missing.length > 0 || scene.unfinished || (view.running && (!canAskGame() || n > 0));
   const why = scene.unfinished ? "Its map isn't chosen yet, so it can't be played."
     : missing.length ? `Needs ${named(missing.map((m) => m.name))}, which you don't have.`
@@ -137,7 +187,7 @@ function sceneCard(scene) {
   const get = missing.length > 0 && button(`get ${id}`, "", () => getNeeds(scene.title, scene.needs), missing.length === 1 ? "Get it" : `Get these ${missing.length}`);
   return el("section", "scene",
     el("div", "scene-top", el("div", "", el("h3", "", scene.title),
-      el("p", "muted", dotted([scene.group, minutes(scene.minutes), scene.seats > 1 && `1 to ${scene.seats} players`]))), play),
+      el("p", "muted", dotted([scene.group, minutes(scene.minutes), scene.seats > 1 && `1 to ${scene.seats} players`]))), edit, play),
     scene.about && el("p", "scene-about", scene.about),
     needList(others, id),
     scene.made_with && el("p", "warn", madeWith(scene.made_with)),
@@ -208,6 +258,7 @@ function drawScenes() {
   const there = Boolean(boxMod());
   $("tab-scenarios").hidden = !there;
   if (!there && openTab === "scenarios") showTab("mods");
+  if ($("editor-options").hidden === there) drawEditor();
   if (openTab !== "scenarios") return;
   const { seen, error } = scenes;
   const list = scenes.list.filter((s) => fits(s.title, s.group, s.about));

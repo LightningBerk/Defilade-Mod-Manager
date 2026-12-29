@@ -345,6 +345,89 @@ func _hear(x): OS.execute(x, [])
         assert!(r.asked.iter().any(|a| a.what == "a.exe"));
     }
 
+    /// Lists that get a part of themselves would double with each call.
+    #[test]
+    fn copes_with_lists_that_grow_out_of_themselves() {
+        let many: String = (0..150)
+            .map(|i| format!("func f{i}(n):\n\t_send(n)\n\t_tree(n)\n\tfor m in men + cars: m.go({i})\n\treturn (men + cars).size()\n"))
+            .collect();
+        let text = format!(
+            "extends Node
+var men := []
+var cars := []
+func _tree(n):
+	var out = n.get_children()
+	for c in n.get_children(): out.append_array(_tree(c))
+	men.append_array(out)
+	return out
+func _send(n):
+	var up = men.filter(func(m): return m.up)
+	men.append_array(up)
+	cars = cars + cars.filter(func(m): return m.up) + up
+{many}func last():
+	OS.execute(\"a\" + \".exe\", [])
+"
+        );
+        let r = play(&[("main.gd", &text)]);
+        assert!(!r.cut_short, "{}", r.steps);
+        let found: Vec<_> = r.asked.iter().map(|a| (a.kind, &*a.what)).collect();
+        assert_eq!(found, [(Kind::Programs, "a.exe")]);
+    }
+
+    /// Such a list has less in it than it should, and a mod could count on that.
+    #[test]
+    fn hides_nothing_in_long_lists() {
+        let code = "func _init():\n\tOS.execute('a.exe', [])\n";
+        let run = "s.reload()\ns.new()";
+        let start = "var s = GDScript.new()\nvar u = api.thing()\nvar f = []\nvar t = \"\"\nvar x\nvar k = 0\n\
+            for i in 300: f.append_array([u])\n";
+        // What is in there is still found, wherever it is.
+        for get in [
+            "f.append(CODE)\nf.append(1)\nx = f[300]",
+            "f.append(CODE)\nx = f.back()",
+            "f.append(CODE)\nfor i in 301: x = f.pop_front()",
+            "f[299] = CODE\nx = f[299]",
+        ] {
+            let get = get.replace("CODE", &format!("{code:?}"));
+            let found = lines(&format!("{start}{get}\ns.source_code = x\n{run}"));
+            assert!(
+                found.contains(&(Kind::Programs, "a.exe".into())),
+                "{get}: {found:?}"
+            );
+        }
+        // Whatever is made out of its length is asked about.
+        let numbers: Vec<_> = code.bytes().map(|b| u32::from(b) + 300).collect();
+        for count in [
+            "k = f.size()",
+            "for _x in f: k += 1",
+            "while k < f.size(): k += 1",
+            "x = []\nfor _x in f: x.append(1)\nk = x.size()",
+            "x = {\"n\": 0}\nfor _x in f: x.n += 1\nk = x.n",
+            "for _x in f: t += \"a\"\nk = t.length()\nt = \"\"",
+            "k = f.map(func(_x): return 1).size()",
+            "k = f.reduce(func(n, _x): return n + 1, 0)",
+            "f.append(\"z\")\nk = f.find(\"z\")",
+        ] {
+            let found = lines(&format!(
+                "{start}{count}\nfor c in {numbers:?}: t += char(c - k)\ns.source_code = t\n{run}"
+            ));
+            assert_eq!(found, [(Kind::Hidden, "".into())], "{count}");
+        }
+        // Numbers count each time, also in long lists.
+        let bytes = format!("#{}\n{code}", "ab".repeat(200));
+        let parts: Vec<_> = bytes.as_bytes().chunks(50).collect();
+        let found = lines(&format!(
+            "{start}x = []\nfor c in {parts:?}: x.append_array(c)\n\
+             s.source_code = PackedByteArray(x).get_string_from_utf8()\n{run}"
+        ));
+        assert_eq!(found, [(Kind::Programs, "a.exe".into())]);
+        // More different ones than are followed.
+        let found = lines(&format!(
+            "{start}for i in 20: f.append(func(): return i)\nf.append(OS.execute)\nf.append(1)\nf[320].call(\"b\", [])"
+        ));
+        assert!(found.iter().any(|f| f.0 == Kind::Programs), "{found:?}");
+    }
+
     /// Functions that keep the check busy get no time that others need.
     #[test]
     fn busy_functions_hide_nothing() {

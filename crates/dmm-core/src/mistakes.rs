@@ -11,9 +11,10 @@ use crate::{
     extender,
     game::Game,
     mods::{self, read_strict_json, Mod},
+    needed::{self, NEEDED},
     order::Key,
     pages, settings, stations,
-    text::{json_from_godot, without_user_name},
+    text::{json_from_godot, one_line, without_user_name},
     unpack::holds,
     Result,
 };
@@ -208,10 +209,22 @@ fn check_manifest(m: &Mod, dir: &Path, add: &mut impl FnMut(&str, Option<usize>,
             );
         }
     }
-    // With `depends`, a mod silently stays off when the other one is missing. So `requires` is
-    // right for a mod that goes on without it, or says itself what it needs.
     if !json["requires"].is_null() && json["depends"].is_null() {
-        say("Only this app reads \"requires\", to tell players which mods go with yours. DefiladeSE loads yours without them. If it can't run at all then, use \"depends\".".into(), false);
+        say("DefiladeSE doesn't read \"requires\". So the mod starts without those mods too, and maybe before them, and only the manager names them. If it can't run without them, use \"depends\".".into(), false);
+    }
+    let about = json[NEEDED].as_object().into_iter().flatten();
+    for (id, said) in about.take(100) {
+        let shown = one_line(id, 100);
+        if !m.needs.contains(id) {
+            say(format!("\"{NEEDED}\" describes {shown}, which is neither in \"depends\" nor in \"requires\", so nobody gets to see it."), true);
+        }
+        let read = needed::read(&json, id);
+        if !said["page"].is_null() && read.page.is_none() {
+            say(format!("The page of {shown} should be its number on Nexus Mods, or the link to its page for Defilade there."), true);
+        }
+        if !said["version"].is_null() && read.version.is_empty() {
+            say(format!("The version of {shown} should look like \"1.2.0\", in quotes, or it can't be compared."), true);
+        }
     }
     if !json["priority"].is_null() && !json["priority"].is_number() {
         say(
@@ -768,6 +781,23 @@ mod tests {
             ("main.gd", "extends Node\n"),
         ];
         assert!(check_mod(&good, None).mistakes.is_empty());
+    }
+
+    #[test]
+    fn finds_slips_in_what_it_says_about_needed_mods() {
+        let count = |json: &str| {
+            let c = check_mod(&[("mod.json", json), ("main.gd", "extends Node\n")], None);
+            c.mistakes.iter().filter(|m| m.sure).count()
+        };
+        let with = |more: &str| {
+            count(&format!(
+                r#"{{"id":"mine","requires":["x"],"needed_mods":{more}}}"#
+            ))
+        };
+        assert_eq!(with(r#"{"x":{"name":"X","page":5,"version":"1.0"}}"#), 0);
+        assert_eq!(with(r#"{"x":{"page":"x.example","version":1.0}}"#), 2);
+        assert_eq!(with(r#"{"y":{"page":5}}"#), 1);
+        assert_eq!(with("[]"), 0);
     }
 
     #[test]

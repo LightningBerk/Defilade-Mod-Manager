@@ -21,13 +21,14 @@ pub(crate) const FOLDER: &str = "dmm_keys";
 const SCRIPT: &str = include_str!("../helper/main.gd");
 const PLAN: &str = "plan.json";
 /// The keys on offer: ones without a use while typing, in the game, or in what runs with it.
-pub(crate) const OFFERED: [&str; 7] = ["F1", "F2", "F5", "F6", "F7", "Insert", "End"];
+pub(crate) const OFFERED: [&str; 6] = ["F1", "F2", "F5", "F7", "Insert", "End"];
 /// Keys that are never on offer, with who uses them for what. The game's are its defaults, from
 /// its menu (F3, F11), tried in it (F4, F8, F11) and read in v0.1.275 (F10, Home, PageUp, PageDown). A mod on F11 stops it going fullscreen.
 /// F12 is Steam's default.
-pub(crate) const USED: [(&str, &str); 10] = [
+pub(crate) const USED: [(&str, &str); 11] = [
     ("F3", "Defilade uses to show the frame time"),
     ("F4", "Defilade uses to hide what it shows over your units"),
+    ("F6", "this app uses for the mod inspector"),
     ("F8", "Defilade uses for its tilt-shift view"),
     ("F9", "DefiladeSE uses for its mod menu"),
     ("F10", "Defilade uses to change the lighting"),
@@ -207,10 +208,10 @@ mod tests {
         // A second move remembers the mod's own key, and going back to that ends it.
         let again = Move {
             from: "F7".into(),
-            ..to("F6")
+            ..to("End")
         };
         set(&g, again).unwrap();
-        assert_eq!(moves(&g), [to("F6")]);
+        assert_eq!(moves(&g), [to("End")]);
         assert!(set(&g, to("Escape")).is_err() && set(&g, to("F11")).is_err());
         set(&g, to("F5")).unwrap();
         assert!(!dir.exists());
@@ -234,7 +235,7 @@ mod tests {
             fs::write(dir.join(file), text).unwrap();
             assert_eq!(mods::list(&g).len(), 1, "{file}");
         }
-        set(&g, to("F6")).unwrap();
+        set(&g, to("F7")).unwrap();
         assert!(is_ours(&dir));
         assert!(t.path().join("mods_removed").is_dir());
     }
@@ -248,7 +249,7 @@ mod tests {
         fs::create_dir_all(config.parent().unwrap()).unwrap();
         fs::write(&config, r#"{"disabled_mods":["dmm_keys"]}"#).unwrap();
         assert!(active(&g).is_empty() && moves(&g).len() == 1);
-        set(&g, to("F6")).unwrap();
+        set(&g, to("F7")).unwrap();
         assert_eq!(active(&g).len(), 1);
     }
 

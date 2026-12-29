@@ -4,6 +4,7 @@
 mod command;
 #[cfg(feature = "lobby-mods")]
 mod lobby;
+mod mcp;
 #[cfg(feature = "music")]
 mod music;
 mod once;
@@ -20,13 +21,15 @@ use dmm_core::{
     developer::{self, Config, Linkable, Log, Position},
     extender::{self, Status},
     game::{Game, APP_ID},
-    install, keys,
+    inspector, install, keys,
     later::Slow,
     live, manager, mistakes,
     mods::{self, Mod},
     names::{self, Affected, Hits, Reference, Show},
     nexus::{self, Source, Trouble},
-    notes, online,
+    notes,
+    numbers::{self, Against, Reading, Told, When},
+    online,
     order::{self, Key},
     pack::{self, Packed},
     pages,
@@ -35,7 +38,7 @@ use dmm_core::{
     report::{self, LastGame},
     saves::{self, Saves},
     scan::{self, Candidate, Download, InDownloads, Scan, Wanted},
-    scenarios::{self, Scenario, Seen, Wish},
+    scenarios::{self, Scenario, Seen, Which, Wish},
     session::{self, News},
     settings::{self, BattleProcess, Setting, SoloBattles, Switch},
     share::{self, Shared},
@@ -45,13 +48,14 @@ use dmm_core::{
     Result,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{hash_map::DefaultHasher, BTreeMap, HashMap};
+use std::hash::{Hash, Hasher};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(feature = "github")]
 use tauri::Emitter;
 use tauri::{AppHandle, Manager, State, WindowEvent};
@@ -87,6 +91,7 @@ const DEVELOPER: &str = "developer.json";
 const GODOT_PAGE: &str = "https://godotengine.org/download/archive/4.7.1-stable/";
 /// The folder with the lists of names in the game.
 const NAMES: &str = "names";
+const NUMBERS: &str = "numbers";
 const TRUSTED: &str = "trusted.json";
 const REOPENED: &str =
     "Close Defilade first. That only works during a game if this window was open when it started.";
@@ -186,6 +191,55 @@ fn look_early(app: &AppHandle) {
     });
 }
 
+/// What Nexus Mods said about the mods, and when.
+type Answers = (Vec<nexus::Found>, u64);
+
+/// What the mod inspector in the game was told last, and what Nexus Mods said last about the mods.
+#[derive(Default)]
+struct Inspector {
+    told: Mutex<Option<u64>>,
+    asked: Mutex<Option<Arc<Answers>>>,
+}
+
+fn now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |d| d.as_secs())
+}
+
+/// Tells the mod inspector in the game what the manager knows, without anything waiting for it. Only
+/// if there is something new, because it reads the files of all mods.
+fn tell_inspector(app: &AppHandle, game: &Game) {
+    if !inspector::is_there(game) {
+        return;
+    }
+    let (app, game) = (app.clone(), game.clone());
+    std::thread::spawn(move || {
+        let state = app.state::<Inspector>();
+        // Held to the end, so that what is older is never written later.
+        let mut told = state.told.lock().unwrap_or_else(|e| e.into_inner());
+        let trusted = read_trusted(&app).unwrap_or_default();
+        let asked = state
+            .asked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let of_mods = serde_json::to_string(&(mods::list(&game), &trusted)).unwrap_or_default();
+        let mut like = DefaultHasher::new();
+        (of_mods, asked.as_ref().map(|a| a.1)).hash(&mut like);
+        let like = like.finish();
+        if *told != Some(like) || !inspector::is_told(&game) {
+            let nexus = asked.as_ref().map(|a| inspector::Asked {
+                found: &a.0,
+                at: a.1,
+            });
+            // Mods can hold any text, so a slip in reading one only means that the page knows less.
+            let tell = || inspector::tell(&game, &trusted, nexus, now());
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(tell));
+            *told = matches!(done, Ok(Ok(()))).then_some(like);
+        }
+    });
+}
+
 /// How the update went that this start belongs to, until the window has been told.
 #[cfg(feature = "github")]
 #[derive(Default)]
@@ -201,6 +255,10 @@ struct Settings {
     splash: bool,
     /// Where mods were last added from.
     add_from: Option<PathBuf>,
+    /// Read the game's numbers with every game that Play starts.
+    numbers: bool,
+    /// The program that edits scenarios without the game, once the player showed where it is.
+    world_editor: Option<PathBuf>,
     /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
     kept: Vec<String>,
     /// "Allow Multiplayer Mods". Experimental.
@@ -218,6 +276,8 @@ impl Default for Settings {
             check_updates: true,
             splash: true,
             add_from: None,
+            numbers: false,
+            world_editor: None,
             kept: vec![],
             #[cfg(feature = "lobby-mods")]
             multiplayer_mods: false,
@@ -398,12 +458,16 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     if let (Some(g), Ok(dir), false) = (&game, config_dir(&app), running || guarded) {
         // Only extra information, so a failure isn't worth a message.
         let _ = names::collect(g, &dir.join(NAMES));
+        let _ = numbers::collect(g, &dir.join(NUMBERS));
         look_early(&app);
     }
     #[cfg(feature = "lobby-mods")]
     if let Some(g) = game.as_ref().filter(|_| running && guarded) {
         // Only a more exact list, so a failure isn't worth a message.
         let _ = dmm_core::lobby::refresh(g);
+    }
+    if let Some(g) = game.as_ref().filter(|_| running || guarded) {
+        tell_inspector(&app, g);
     }
     let helper = running && guarded && game.as_ref().is_some_and(live::is_there);
     let live_now = game.as_ref().filter(|_| helper).map(live::state);
@@ -515,7 +579,13 @@ fn check_extender(app: AppHandle) -> Result<Check> {
 /// Author, version, update and any trouble of each mod whose Nexus Mods page is known.
 #[tauri::command(async)]
 fn check_mods(app: AppHandle) -> Result<Vec<nexus::Found>> {
-    nexus::check(&game(&app)?, env!("CARGO_PKG_VERSION"))
+    let game = game(&app)?;
+    let found = nexus::check(&game, env!("CARGO_PKG_VERSION"))?;
+    let state = app.state::<Inspector>();
+    *state.asked.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new((found.clone(), now())));
+    // For a game that is open already.
+    tell_inspector(&app, &game);
+    Ok(found)
 }
 
 /// Hides the warning that Nexus Mods took this file down. Another file, or another reason,
@@ -616,6 +686,12 @@ fn set_check_updates(app: AppHandle, on: bool) -> Result<()> {
 #[tauri::command(async)]
 fn set_splash(app: AppHandle, on: bool) -> Result<()> {
     change_settings(&app, |s| s.splash = on)
+}
+
+/// Whether Play also reads the game's numbers.
+#[tauri::command(async)]
+fn set_numbers(app: AppHandle, on: bool) -> Result<()> {
+    change_settings(&app, |s| s.numbers = on)
 }
 
 #[tauri::command]
@@ -1424,6 +1500,81 @@ fn developer_check(app: AppHandle) -> Result<mistakes::Checked> {
     Ok(mistakes::check(&game(&app)?, &config))
 }
 
+#[derive(Serialize)]
+struct NumbersState {
+    on: bool,
+    have: Vec<numbers::Kept>,
+}
+
+/// Whether the game's numbers are read, and which readings there are.
+#[tauri::command(async)]
+fn numbers_state(app: AppHandle) -> Result<NumbersState> {
+    let store = config_dir(&app)?.join(NUMBERS);
+    Ok(NumbersState {
+        on: read_settings(&app).numbers,
+        have: numbers::have(game(&app).ok().as_ref(), &store),
+    })
+}
+
+#[derive(Serialize)]
+struct Numbers {
+    reading: Reading,
+    notes: Vec<Told>,
+}
+
+#[tauri::command(async)]
+fn numbers(app: AppHandle, when: When) -> Result<Numbers> {
+    let store = config_dir(&app)?.join(NUMBERS);
+    let reading = numbers::read(game(&app).ok().as_ref(), &store, when)?;
+    let notes = numbers::told(&store, &reading);
+    Ok(Numbers { reading, notes })
+}
+
+#[tauri::command(async)]
+fn numbers_changes(app: AppHandle, when: When, against: Against) -> Result<numbers::Changes> {
+    let store = config_dir(&app)?.join(NUMBERS);
+    numbers::changes(game(&app).ok().as_ref(), &store, when, against)
+}
+
+/// Saves the numbers where the person chooses, as one web page or a folder of tables, and shows
+/// them there. Nothing if the person closed the picker.
+#[tauri::command(async)]
+fn export_numbers(app: AppHandle, when: When, kind: String) -> Result<Option<PathBuf>> {
+    let store = config_dir(&app)?.join(NUMBERS);
+    let game = game(&app).ok();
+    let reading = numbers::read(game.as_ref(), &store, when)?;
+    let told = numbers::told(&store, &reading);
+    let picker = app.dialog().file();
+    let path = if kind == "page" {
+        let picker = picker
+            .set_title("Save the numbers as a web page")
+            .set_file_name(format!("{}.html", numbers::file_name(&reading)))
+            .add_filter("Web page", &["html"]);
+        let Some(picked) = picker.blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| e.to_string())?;
+        let changes = numbers::changes(game.as_ref(), &store, when, Against::Update).ok();
+        numbers::write_page(&reading, &told, changes.as_ref(), &path)?;
+        path
+    } else {
+        let picker = picker.set_title("Choose where to put the folder with the tables");
+        let Some(picked) = picker.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let into = picked.into_path().map_err(|e| e.to_string())?;
+        numbers::write_all(&reading, &told, &into)?
+    };
+    // It is there either way.
+    let _ = app.opener().reveal_item_in_dir(&path);
+    Ok(Some(path))
+}
+
+#[tauri::command(async)]
+fn numbers_setup() -> Result<mcp::Setup> {
+    mcp::setup()
+}
+
 /// Packs a mod for Nexus Mods and shows the zip. Nothing if the person closed the picker.
 /// Nothing is sent anywhere.
 #[tauri::command(async)]
@@ -1732,6 +1883,7 @@ fn play(app: AppHandle, busy: State<Busy>, copy: bool) -> Result<saves::LeftOut>
     let game = game(&app)?;
     let (dir, early) = (config_dir(&app)?, found_early(&app));
     let left_out = start_with(&dir, &game, early, None, false, None, copy)?;
+    tell_inspector(&app, &game);
     show_splash(&app, game);
     Ok(left_out)
 }
@@ -1773,6 +1925,8 @@ fn start_with(
             Some(_) => names::collect(game, &store),
             None => names::prepare(game, &store),
         };
+        let on = ask.is_none() && read_settings_in(config_dir).numbers;
+        let _ = numbers::prepare(game, &config_dir.join(NUMBERS), on);
     } else if ask.is_some() {
         return Err("Defilade is already running or starting".into());
     }
@@ -1842,6 +1996,58 @@ fn lobby_list(app: AppHandle) -> Result<Option<Seen>> {
 fn scenario_wish(app: AppHandle, busy: State<Busy>, wish: Wish) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     scenarios::wish(&game(&app)?, &wish)
+}
+
+/// The World Editors that we started, with what each was started for.
+#[derive(Default)]
+struct Editors(Mutex<Vec<(Which, std::process::Child)>>);
+
+/// Where the World Editor is. Nothing if the player never said, or if it is gone.
+#[tauri::command(async)]
+fn world_editor(app: AppHandle) -> Result<Option<PathBuf>> {
+    Ok(read_settings(&app).world_editor.filter(|p| p.is_file()))
+}
+
+/// Returns false if the person closed the picker.
+#[tauri::command(async)]
+fn choose_world_editor(app: AppHandle) -> Result<bool> {
+    let picker = app.dialog().file().set_title("Choose the World Editor");
+    let Some(picked) = picker.blocking_pick_file() else {
+        return Ok(false);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let program = scenarios::editor_program(&path)?;
+    change_settings(&app, |s| s.world_editor = Some(program))?;
+    Ok(true)
+}
+
+/// Opens a scenario in the World Editor, or its first page. It needs no game and no mod.
+#[tauri::command(async)]
+fn edit_scenario(app: AppHandle, editors: State<Editors>, which: Option<Which>) -> Result<()> {
+    let program = world_editor(app.clone())?.ok_or("Choose the World Editor first")?;
+    let mut command = scenarios::edit(&game(&app)?, &program, which.as_ref())?;
+    // In its own group, so it isn't closed along with the terminal the app is in.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut open = editors.0.lock().unwrap_or_else(|e| e.into_inner());
+    open.retain_mut(|(_, child)| matches!(child.try_wait(), Ok(None)));
+    // Two windows on the same file would write over each other. Copies are files of their own.
+    if which
+        .as_ref()
+        .is_some_and(|w| w.mine && open.iter().any(|(o, _)| o == w))
+    {
+        return Err("This scenario is already open in the World Editor".into());
+    }
+    let child = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Could not start the World Editor: {e}"))?;
+    if let Some(which) = which {
+        open.push((which, child));
+    }
+    Ok(())
 }
 
 /// Opens a page for Defilade on Nexus Mods. The number may come from a stranger's lobby, so it
@@ -2072,6 +2278,13 @@ fn main() {
         let args: Vec<_> = args.map(|a| a.to_string_lossy().into_owned()).collect();
         std::process::exit(command::run(&args));
     }
+    if first.as_ref().is_some_and(|a| a == mcp::NAME) {
+        std::process::exit(mcp::run());
+    }
+    if first.as_ref().is_some_and(|a| a == mcp::NUMBERS) {
+        let args: Vec<_> = args.map(|a| a.to_string_lossy().into_owned()).collect();
+        std::process::exit(mcp::command(&args));
+    }
     if first.as_ref().is_some_and(|a| a == PUT_BACK) {
         let settings = config_dir_without_app().map(|dir| read_settings_in(&dir));
         std::process::exit(match settings.ok().and_then(|s| find_game_with(&s)) {
@@ -2170,7 +2383,9 @@ fn main() {
         .manage(Busy::default())
         .manage(splash::Splash::default())
         .manage(Names::default())
+        .manage(Editors::default())
         .manage(Early::default())
+        .manage(Inspector::default())
         .setup(|app| {
             if let Some(only) = only {
                 only.listen(app.handle().clone());
@@ -2226,6 +2441,12 @@ fn main() {
             music::stations::station_do,
             #[cfg(feature = "music")]
             music::stations::station_paste,
+            set_numbers,
+            numbers_state,
+            numbers,
+            numbers_changes,
+            export_numbers,
+            numbers_setup,
             #[cfg(feature = "lobby-mods")]
             lobby::multiplayer_mods,
             #[cfg(feature = "lobby-mods")]
@@ -2297,6 +2518,9 @@ fn main() {
             scenario_list,
             lobby_list,
             scenario_wish,
+            world_editor,
+            choose_world_editor,
+            edit_scenario,
             open_need_page,
             listed_downloads,
             closed_pages,

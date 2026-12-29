@@ -1,0 +1,7 @@
+{
+  "id": "night_battles",
+  "name": "Night Battles",
+  "version": "0.4.0",
+  "author": "Kestrel",
+  "description": "Battles can begin at night.", "priority": 70, "lobby_mods": "host"
+}

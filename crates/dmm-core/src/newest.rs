@@ -13,7 +13,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The mods that were on, by id, each with a fingerprint of its version and program parts.
 pub(crate) type Lineup = BTreeMap<String, String>;
@@ -109,7 +109,8 @@ pub(crate) fn still_there(
         .collect()
 }
 
-fn fingerprint(dir: &Path, version: &str) -> String {
+/// The files of a mod that the game loads or runs, each with its name inside the mod.
+pub(crate) fn parts(dir: &Path) -> Vec<(String, PathBuf)> {
     let mut files = vec![];
     let (mut dirs, mut seen) = (vec![(String::new(), dir.to_path_buf())], 0);
     'all: while let Some((at, dir)) = dirs.pop() {
@@ -128,9 +129,13 @@ fn fingerprint(dir: &Path, version: &str) -> String {
         }
     }
     files.sort();
+    files
+}
+
+pub(crate) fn fingerprint(dir: &Path, version: &str) -> String {
     let mut all = Sha256::new();
     all.update(Sha256::digest(version));
-    for (name, path) in files {
+    for (name, path) in parts(dir) {
         all.update(Sha256::digest(name));
         let size = fs::metadata(&path).map_or(0, |m| m.len());
         all.update(size.to_le_bytes());

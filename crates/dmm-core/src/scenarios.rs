@@ -10,6 +10,7 @@ use crate::{
     game::Game,
     manager::version,
     mods::{self, read_json, Mod},
+    needed::{self, is_older},
     order::Key,
     text::{one_line, paragraphs},
     unpack::is_safe_name,
@@ -17,19 +18,26 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The mod's id.
 pub const BOX: &str = "scenario_box";
 /// Where the two leave files for each other, in the user data folder.
 pub(crate) const SHARED: &str = "scenario_box/manager";
+/// The group of what the player made here.
+const MINE: &str = "Made by you";
 const RULES: u32 = 1;
 const MAX_PACKS: usize = 200;
 /// In one pack.
 const MAX_SCENARIOS: usize = 50;
 const MAX_NEEDS: usize = 30;
+/// Mods that a pack names a page for.
+const MAX_PAGES: usize = 200;
 const MAX_LOBBIES: usize = 200;
 const MAX_TITLE: usize = 80;
 const MAX_ABOUT: usize = 400;
@@ -43,6 +51,13 @@ const MAX_PACK: u64 = 2 * 1024 * 1024;
 pub enum Wish {
     /// The page with this scenario chosen.
     Scenario { pack: String, scenario: String },
+    /// The editor with this scenario. `mine` is the one the player made, which can have the same
+    /// id as the mod they made of it. Any other opens as a copy.
+    Edit {
+        pack: String,
+        scenario: String,
+        mine: bool,
+    },
     /// The window with the open lobbies.
     Lobbies,
     /// Nothing. The mod only looks for lobbies once.
@@ -70,6 +85,9 @@ pub struct Addon {
     pub made_with: String,
     /// The installed one is older than that. Most scenarios can be played all the same.
     pub box_is_older: bool,
+    /// Where its maker says that the mods for it are found.
+    #[serde(skip)]
+    pub(crate) pages: HashMap<String, u32>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -91,6 +109,10 @@ pub struct Scenario {
     pub made_with: Option<String>,
     /// Every mod that has to be on for it, The Scenario Box first.
     pub needs: Vec<Need>,
+    /// The player made it here.
+    pub mine: bool,
+    #[serde(skip)]
+    dir: PathBuf,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -145,8 +167,14 @@ fn need(mods: &[Mod], id: &str, page: Option<u32>) -> Need {
         name: m.map_or_else(|| one_line(id, MAX_ID), |m| m.name.clone()),
         key: m.map(Key::of),
         on: m.is_some_and(|m| m.enabled),
-        page: own_page.or(page),
+        page: own_page.or(page).or_else(|| said_page(mods, id)),
     }
+}
+
+/// Where an installed mod that needs this one says it is.
+fn said_page(mods: &[Mod], id: &str) -> Option<u32> {
+    let all = mods.iter().flat_map(|m| &m.wants);
+    all.filter(|w| w.id == id).find_map(|w| w.page)
 }
 
 fn names_of(pack: &Value) -> impl Iterator<Item = &str> {
@@ -164,8 +192,16 @@ fn made_with(pack: &Value) -> String {
     }
 }
 
-fn is_older(own: &str, wanted: &str) -> bool {
-    matches!((version(own), version(wanted)), (Some(own), Some(wanted)) if own < wanted)
+/// Pages on Nexus Mods by the ids of mods.
+fn pages(pack: &Value) -> HashMap<String, u32> {
+    let all = pack["pages"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .take(MAX_PAGES);
+    all.filter(|(id, _)| is_id(id))
+        .filter_map(|(id, page)| Some((id.clone(), needed::page(page)?)))
+        .collect()
 }
 
 /// What a mod's folder says about the scenarios in it. Nothing if there are none.
@@ -181,6 +217,7 @@ pub(crate) fn addon(dir: &Path) -> Option<Addon> {
         scenarios,
         made_with: made_with(&pack),
         box_is_older: false,
+        pages: pages(&pack),
     })
 }
 
@@ -292,7 +329,7 @@ pub fn list(game: &Game) -> Vec<Scenario> {
     if let Some(user) = user_data(game) {
         let made = user.join("scenario_box/mine");
         for dir in folders(&made) {
-            out.extend(pack(&dir, "Made by you", &mods, None));
+            out.extend(pack(&dir, MINE, &mods, None));
         }
     }
     let added = added(game, &mods);
@@ -374,8 +411,7 @@ fn pack(dir: &Path, group: &str, mods: &[Mod], owner: Option<&Mod>) -> Vec<Scena
     let mut needs = with_theirs(mods, ids);
     for n in needs.iter_mut().filter(|n| n.page.is_none()) {
         // The maker can write down where the mods for it are found.
-        let page = number(&about["pages"][&n.id], 9_999_999);
-        n.page = Some(page).filter(|p| *p > 0);
+        n.page = needed::page(&about["pages"][&n.id]);
     }
     let own = copy_of(mods, BOX).map_or("", |m| &m.version);
     let made_with = Some(made_with(&about)).filter(|v| is_older(own, v));
@@ -400,9 +436,67 @@ fn pack(dir: &Path, group: &str, mods: &[Mod], owner: Option<&Mod>) -> Vec<Scena
             unfinished: code.starts_with("NOT-CHOSEN"),
             made_with: made_with.clone(),
             needs: needs.clone(),
+            mine: group == MINE,
+            dir: dir.to_path_buf(),
         })
     };
     names_of(&about).filter_map(read).collect()
+}
+
+/// The World Editor, which is the editor of The Scenario Box as a program of its own, from what
+/// the player picked. Only the player says where it is: a note that mods can write to could name
+/// any program.
+pub fn editor_program(picked: &Path) -> Result<PathBuf> {
+    let plain = |p: &Path| {
+        let name = p.file_stem().unwrap_or_default().to_string_lossy();
+        name.to_lowercase().replace(['-', '_', ' '], "")
+    };
+    let inside = fs::read_dir(picked.join("Contents/MacOS")).into_iter();
+    let mut inside = inside.flatten().flatten().map(|e| e.path());
+    let program = inside.find(|p| p.is_file()).unwrap_or(picked.into());
+    let kind = program.extension().unwrap_or_default().to_ascii_lowercase();
+    if kind == "zip" {
+        return Err("That is the download. Unpack it first, then choose the program in it.".into());
+    }
+    let right = plain(&program).starts_with("scenarioboxworldeditor");
+    if !program.is_file() || !right || cfg!(windows) && kind != "exe" {
+        return Err(
+            "That isn't the World Editor. Choose the program called Scenario Box World Editor."
+                .into(),
+        );
+    }
+    Ok(program)
+}
+
+/// What starts the World Editor, with a scenario or without. It saves where we look, so that what
+/// is made there shows up here. `docs/manager.md` of the mod has the words.
+pub fn edit(game: &Game, program: &Path, which: Option<&Which>) -> Result<Command> {
+    let mut command = Command::new(program);
+    command.arg("--");
+    let option = |name: &str, value: &Path| {
+        let mut all = OsString::from(name);
+        all.push(value);
+        all
+    };
+    if let Some(data) = user_data(game) {
+        command.arg(option("--data=", data));
+    }
+    if let Some(w) = which {
+        let mut all = list(game).into_iter();
+        let same = |s: &Scenario| (&s.pack, &s.scenario, s.mine) == (&w.pack, &w.scenario, w.mine);
+        let s = all.find(same).ok_or("This scenario is no longer there")?;
+        command.arg(option("--pack=", &s.dir));
+        command.arg(format!("--scenario={}", s.scenario));
+    }
+    Ok(command)
+}
+
+/// Names a scenario in the list.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Which {
+    pub pack: String,
+    pub scenario: String,
+    pub mine: bool,
 }
 
 /// What a pack says in English, or in the first language it has.
@@ -520,6 +614,78 @@ mod tests {
             needs,
             [(BOX, true), ("river", true), ("defilade_radio", false)]
         );
+    }
+
+    #[test]
+    fn edits_the_one_that_was_meant() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let root = &g.mod_roots[0];
+        add(root, BOX, "");
+        add(root, "night", "");
+        let mine = t.path().join("user/scenario_box/mine/night");
+        for dir in [&mine, &root.join("night")] {
+            scenario(dir, "one", &json!({}));
+        }
+        let program = Path::new("editor");
+        let args = |which: Option<&Which>| {
+            let command = edit(&g, program, which)?;
+            // Windows takes both slashes for the same.
+            let args = command
+                .get_args()
+                .map(|a| a.to_string_lossy().replace('\\', "/"));
+            Ok::<Vec<String>, String>(args.collect())
+        };
+        let option =
+            |name: &str, dir: &Path| format!("--{name}={}", dir.display()).replace('\\', "/");
+        let data = option("data", &t.path().join("user"));
+        assert_eq!(args(None).unwrap(), ["--", &data]);
+        let mut which = Which {
+            pack: "night".into(),
+            scenario: "one".into(),
+            mine: true,
+        };
+        for (own, dir) in [(true, mine), (false, root.join("night"))] {
+            which.mine = own;
+            let pack = option("pack", &dir);
+            let expected = ["--", &*data, &*pack, "--scenario=one"];
+            assert_eq!(args(Some(&which)).unwrap(), expected);
+        }
+        // Only what is in the list, never a path from outside.
+        which.pack = "../night".into();
+        assert!(args(Some(&which)).is_err());
+
+        let wish = Wish::Edit {
+            pack: "night".into(),
+            scenario: "one".into(),
+            mine: true,
+        };
+        let expected = json!({"what": "edit", "pack": "night", "scenario": "one", "mine": true});
+        assert_eq!(serde_json::to_value(wish).unwrap(), expected);
+    }
+
+    #[test]
+    fn knows_the_world_editor() {
+        let t = tempfile::tempdir().unwrap();
+        let file = |name: &str| {
+            let path = t.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "").unwrap();
+            path
+        };
+        let right = file("Scenario Box World Editor.exe");
+        assert_eq!(editor_program(&right).unwrap(), right);
+        let other = file("scenario-box-world-editor.x86_64");
+        assert_eq!(editor_program(&other).is_ok(), !cfg!(windows));
+        if !cfg!(windows) {
+            let inside = file("Any.app/Contents/MacOS/Scenario Box World Editor");
+            assert_eq!(editor_program(&t.path().join("Any.app")).unwrap(), inside);
+        }
+        for wrong in ["Defilade.exe", "scenario-box-world-editor-windows.zip"] {
+            assert!(editor_program(&file(wrong)).is_err());
+        }
+        assert!(editor_program(t.path()).is_err());
+        assert!(editor_program(&t.path().join("Scenario Box World Editor 2.exe")).is_err());
     }
 
     #[test]

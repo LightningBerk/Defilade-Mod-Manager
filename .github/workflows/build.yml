@@ -10,6 +10,10 @@ on:
         description: Make a draft release from this build
         type: boolean
         default: false
+      unsigned:
+        description: Leave the Windows files of that release unsigned
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,6 +37,15 @@ jobs:
           - { name: linux, os: ubuntu-22.04, args: "", program: target/release/defilade-mod-manager }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # Only a release gets to sign. GitHub's settings say which branches may use this environment,
+    # and Azure trusts nothing else in this repository.
+    environment: ${{ matrix.name == 'windows' && inputs.draft_release && !inputs.unsigned && 'release' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Not just SIGN: the tool that packs the AppImage would take that for itself.
+      SIGNED_RELEASE: ${{ matrix.name == 'windows' && inputs.draft_release && !inputs.unsigned }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,11 +55,12 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.draft_release
         shell: bash
         run: |
-          if [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::Releases are made from main, not from $GITHUB_REF_NAME."
-            exit 1
-          fi
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | tr -d '\r')
+          # A version that has to wait while main goes on gets a branch of its own.
+          case $GITHUB_REF in
+            refs/heads/main | "refs/heads/release/$version") ;;
+            *) echo "::error::Releases are made from main or release/$version, not from $GITHUB_REF_NAME."; exit 1 ;;
+          esac
           if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::$version is a test version. Take the label off in Cargo.toml when it is ready for players."
             exit 1
@@ -79,7 +93,42 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --no-default-features --features lobby-mods -- -D warnings
       # Modded lobbies are experimental. If they have to come out again, everything else still has to build.
       - run: cargo clippy --locked --workspace --all-targets --no-default-features --features github -- -D warnings
-      - run: npx tauri build ${{ matrix.args }} -- --locked
+      - if: matrix.name != 'windows'
+        run: npx tauri build ${{ matrix.args }} -- --locked
+      # Everything is built before the sign-in, so that no code from others runs while signing is
+      # possible. The first program is the one for Nexus Mods, see below.
+      - name: Build the Windows programs
+        if: matrix.name == 'windows'
+        shell: bash
+        run: |
+          npx tauri build --no-bundle -- --locked --no-default-features --features lobby-mods
+          mkdir -p target/for-nexus
+          cp target/release/defilade-mod-manager.exe target/for-nexus/
+          npx tauri build --no-bundle -- --locked
+      - name: Sign in to Azure
+        if: env.SIGNED_RELEASE == 'true'
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Sign the Windows files and pack the installer
+        if: matrix.name == 'windows'
+        shell: pwsh
+        env:
+          SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          SIGNING_ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
+          SIGNING_PROFILE: ${{ vars.SIGNING_PROFILE }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:SIGNED_RELEASE -ne 'true') { npx tauri bundle; exit }
+          .github/sign.ps1 -Prepare release
+          .github/sign.ps1 target/for-nexus/defilade-mod-manager.exe
+          npx tauri bundle --config $env:SIGN_CONFIG
+      - name: Sign out again
+        if: always() && env.SIGNED_RELEASE == 'true'
+        shell: pwsh
+        run: az logout; az account clear
       - name: Check that the AppImage was packed with them
         if: matrix.name == 'linux'
         run: .github/appimage-tools.sh check target/release/bundle/appimage/*.AppImage
@@ -219,7 +268,7 @@ jobs:
         run: |
           rm -rf target/release/bundle target/universal-apple-darwin/release/bundle
           case ${{ matrix.name }} in
-            windows) npx tauri build --no-bundle -- --locked --no-default-features --features lobby-mods; file=target/release/defilade-mod-manager.exe ;;
+            windows) file=target/for-nexus/defilade-mod-manager.exe ;;
             mac) npx tauri build ${{ matrix.args }} --bundles dmg -- --locked --no-default-features --features lobby-mods; file=target/universal-apple-darwin/release/bundle/dmg/*.dmg ;;
             linux) npx tauri build --bundles appimage -- --locked --no-default-features --features lobby-mods; file=target/release/bundle/appimage/*.AppImage ;;
           esac
@@ -231,6 +280,30 @@ jobs:
           name: nexus-${{ matrix.name }}
           if-no-files-found: error
           path: nexus/*.zip
+      # Signs once more with a made-up certificate, so that a release isn't the first time. These
+      # files go nowhere.
+      - name: Try signing
+        if: matrix.name == 'windows' && env.SIGNED_RELEASE != 'true'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          .github/sign.ps1 -Prepare try
+          .github/sign.ps1 target/for-nexus/defilade-mod-manager.exe
+          npx tauri bundle --config $env:SIGN_CONFIG
+          $setup = (Get-Item target/release/bundle/nsis/*-setup.exe).FullName
+          if ((Start-Process $setup /S -Wait -PassThru).ExitCode) { throw 'The signed installer failed' }
+          $dir = "$env:LOCALAPPDATA\$((Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).productName)"
+          $files = @($setup) + (Get-ChildItem "$dir\*.exe").FullName
+          if ($files.Count -ne 3) { throw "Expected the installer, the program and the uninstaller, not $files" }
+          foreach ($file in $files) {
+            $is = Get-AuthenticodeSignature $file
+            if ($is.Status -ne 'Valid') { throw "$file isn't signed: $($is.Status)" }
+            Write-Host "$file is signed by $($is.SignerCertificate.Subject)"
+          }
+          $app = Start-Process (Get-ChildItem "$dir\*.exe" -Exclude uninstall.exe).FullName -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "The signed app closed with code $($app.ExitCode)" }
+          Stop-Process $app
 
   # The page for Defilade - Radio (`--features music`) is in no download yet. This looks whether it builds,
   # tries it on Windows, and keeps one program for tries by hand.

@@ -17,7 +17,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Looks through each mod's files, and warns you before you add one that can do things outside the game.
-- Shows when a mod needs another mod that is missing or off.
+- Tells you which other mods a mod needs, right after you add it, and shows when one is missing, off or too old.
 - Points out mods that clash, and lets you change a key or turn off just the part that clashes.
 - Tells you which mods didn't load in your last game and why, and when Defilade was updated since.
 - Points out mods that use something an update of Defilade removed or changed.
@@ -25,6 +25,8 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Tells you when a newer version of the manager is out, installs it when you press **Update**, and shows what changed in each version.
 - Lists your scenarios for The Scenario Box, turns on what one needs and starts the game with it chosen, and shows the open lobbies the game saw last.
+- Adds a menu to the game for finding and hosting lobbies with mods, if you turn it on. This is [experimental](#modded-lobbies-experimental).
+- Shows the numbers behind the game in a tab of its own: units, guns, explosions, artillery, prices and every value in the scripts, read from your own game. You can save them as a web page or as tables, and AI programs can read them.
 - Has a developer mode for people who make mods, with a live log, a check for mistakes in scripts, and a search through what mods can use in the game.
 - Has a button beside **Play** that opens the invite to our Discord in your browser.
 
@@ -41,7 +43,7 @@ Download the file for your system from the [Releases page](https://github.com/No
 | Steam Deck and most Linux systems | `linux.AppImage` |
 | Ubuntu, Debian and similar | `linux.deb` |
 
-The builds aren't signed with a paid certificate, so your system may warn you the first time:
+Your system may warn you the first time you open a new version:
 
 - **Windows:** if SmartScreen appears, choose **More info**, then **Run anyway**.
 - **Mac:** drag the app to Applications and try to open it. Then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
@@ -137,11 +139,11 @@ Violet tags are about solo battles, with DefiladeSE 1.3.0 or newer:
 
 A dashed outline means that nobody has said, or that the manager can't tell. No tag doesn't mean that a mod works online. **Show all** in a mod's details lists every mod with the same tag.
 
-Do you make mods? The guide that developer mode writes into your mod's folder explains the two lines in `mod.json` behind these tags, under "What mod.json tells players".
+Do you make mods? The guide that developer mode writes into your mod's folder explains the lines in `mod.json` behind these tags, under "What mod.json tells players".
 
 ### Turn many mods on or off
 
-A new mod is off until you turn it on. Turning on a mod also turns on the mods it needs, if they are installed. An update stays on or off as the old version was. The mods you just added are selected, so **Turn on** at the bottom of the list turns them all on.
+A new mod is off until you turn it on. Turning on a mod also turns on the mods it needs, if they are installed. If some are missing, or older than the mod asks for, a window names them right after you add it and opens their pages on Nexus Mods. You can also do that later or play without them. A mod's details list everything it needs, as far as its author wrote it down. If you make mods, see [how to say what yours needs](docs/needed-mods.md). An update stays on or off as the old version was. The mods you just added are selected, so **Turn on** at the bottom of the list turns them all on.
 
 To select mods yourself:
 
@@ -177,14 +179,14 @@ Scenarios made with our mod The Scenario Box can be shared as mods. Add such a `
 
 With The Scenario Box installed, the **Scenarios** tab shows two lists. That mod works without the manager too.
 
-- **Scenarios:** the ones you made, the ones you added, and those that came with the mod, each with the mods it needs. **Play** turns on what is off, after the usual warnings, and starts Defilade with that scenario chosen. You start the battle there.
+- **Scenarios:** the ones you made, the ones you added, and those that came with the mod, each with the mods it needs. **Play** turns on what is off, after the usual warnings, and starts Defilade with that scenario chosen. You start the battle there. **Edit** opens the scenario in the editor, in Defilade or in the World Editor, a program of its own that works without the game. It isn't out yet. The first time, you show the manager where it is, and under **Options** you can choose another copy. Your own scenarios are changed directly, all others open as a copy that is saved with yours. What you save in either one is in this list and in the game.
 - **Open lobbies:** what players had open when your game last looked, how many are in, and which mods each one needs. The manager can't look by itself, because Steam shows lobbies only to the game. So the list says how old it is. While Defilade is at its main menu, **Look again** makes the game look once.
 
 A link to a mod's page comes from the player who opened the lobby, so check that it is the right mod.
 
 ### Modded lobbies (experimental)
 
-This is new, and off until you turn it on under **Options** with **Allow Multiplayer Mods**. **Modded Multiplayer has only been tried outside the game, never with other players.** The question about mods had one evening in a real lobby. Mods can behave oddly online or end a match early. Please [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) what goes wrong.
+This is new, and off until you turn it on under **Options** with **Allow Multiplayer Mods**. **Modded Multiplayer has only been tried by one person alone, never with other players.** The question about mods had one evening in a real lobby. Mods can behave oddly online or end a match early. Please [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) what goes wrong.
 
 It adds **Modded Multiplayer** to Defilade's main menu, from the next **Play** on:
 
@@ -208,6 +210,14 @@ Mods load from the top of the list down. Drag a mod, or open it and use **Earlie
 Open a mod to see the same settings as in the F9 menu. The manager reads them from the mod's scripts without running them, so a few can only be changed in the game.
 
 You can also change them while you play, if you started the game with **Play**. The change goes to the running game as if you had made it in the F9 menu. Some mods only look at a setting when the next battle or the game starts. If you started Defilade from Steam, close it first.
+
+### Look at your mods inside the game
+
+Press **F6** in a game you started with **Play**. You see all your mods, which of them run, which didn't start and why, and which clash. Open one for its page: what we see it change, what the check of its files found, whether a newer version is out, how it is limited online, and its settings, which you can change there.
+
+At the main menu and in a lobby you can also turn mods on or off there. During a battle they stay as they are, and the page of a mod only takes the left edge of the screen while the battle goes on. A mod that was off before the game started may have to be turned on in the manager's window.
+
+If another mod uses F6, the next free key is taken, and a message in the game tells you which. You can choose one yourself in the F9 menu, under **Mod inspector**, or switch the whole page off there. It was tried in the real game at the main menu and in short solo battles, also beside 12 popular mods. It hasn't been tried in a lobby yet.
 
 ### Mod pages
 
@@ -365,6 +375,33 @@ This hasn't been tried with the real game yet, so please report how it goes. mac
 - If it stops the manager from changing Defilade, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Management.
 - If it blocks Defilade itself, open Privacy & Security and choose Open Anyway.
 - If the manager says this copy of Defilade only loads files from its own developer, use the Terminal command in the Mac instructions on DefiladeSE's page. It signs the game again on your Mac. Steam's Verify integrity of game files undoes it.
+
+## Game data
+
+The **Game data** tab shows the numbers behind Defilade, for people who make mods or want to know how something works. Press **Turn on and play** there. A small helper mod called `dmm_numbers` then reads them from your running game: a few seconds after the main menu appears, and once more in your first battle against the computer, because the kind of match changes some prices, ranges and damage. It does nothing in matches with other players, changes nothing in the game, and is removed when the game closes. Everything stays on your PC.
+
+- **Tables** of soldiers, ranks, squads, vehicles, guns, artillery, explosions, prices, buildings and factions. Click a unit for everything about it.
+- **Curves** over distance, speed or height, such as the chance to hit or a shell's time in the air. The game's own functions give the answers. Where the game has none that can be asked, as for damage by distance, the page says that we worked it out.
+- **All values** of every script, with a search.
+- **How it works** explains in words how the numbers belong together. We wrote these texts, so an update can make them wrong. Each says which version it was read in, and warns you when a script it is about has changed. If you began to use this after an update, it can only say that it doesn't know.
+- **What changed** compares with the numbers from before the last update of Defilade, with the time before (such as without one of your mods), or a battle with the main menu.
+
+Because they come from the running game, the numbers include what your mods change. The page and the exports say which mods were on. Turn your mods off once if you want to see the game's own.
+
+**Save as web page** makes one file that works in any browser, with search and charts. **Save as CSV** makes a folder with a file for each table and curve, for spreadsheets.
+
+**Use with AI** gives you the lines that connect a program such as Claude, through the Model Context Protocol. The manager then answers its questions about the same numbers. It only reads, and the window doesn't have to be open. Scripts can ask the same:
+
+```
+defilade-mod-manager numbers list
+defilade-mod-manager numbers sheet id=vehicles rows=[TANK]
+defilade-mod-manager numbers find text="grenade lethal"
+defilade-mod-manager numbers csv <folder>
+```
+
+`numbers` without anything behind it lists the rest. Use the name of the program you downloaded.
+
+This was tried in Defilade v0.1.277 on Windows, in three battles against the computer (December 2026). It hasn't been tried in a match with other players, on Mac, or with a real AI program.
 
 ## Where files go
 

@@ -132,7 +132,8 @@ func left(texts: Array, others: Array, was: Dictionary) -> Array:
 	var engine := _engine()
 	for key in engine:
 		var name: String = key.get_slice(" ", 0)
-		if engine[key] != _godot.get(key) and name in all and (was.get(key) == engine[key] or not name in rest):
+		if engine[key] != _godot.get(key) and name in all and (was.get(key) == engine[key] or not name in rest) \
+				and not _is_theirs(key, all, rest):
 			found.append(key)
 	var sources := {}
 	for text in texts:
@@ -152,6 +153,11 @@ func left(texts: Array, others: Array, was: Dictionary) -> Array:
 				and not str(node.name) in found:
 			found.append(str(node.name))
 	return found
+
+# A sound channel that is new since the start, and that only a mod that goes on running names.
+func _is_theirs(key: String, all: String, rest: String) -> bool:
+	var bus := key.get_slice(" ", 1) if "_bus_" in key and not _godot.has(key) else ""
+	return bus != "" and bus in rest and not bus in all
 
 # The same names with their values now, to tell whether something that stayed is as before.
 func now() -> Dictionary:

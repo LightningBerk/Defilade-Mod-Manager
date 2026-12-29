@@ -1,12 +1,13 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, unreadable (two mods the manager can't read, one of which may load), noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
+// Add ?state=held (newer files that may be there already), se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, unreadable (two mods the manager can't read, one of which may load), noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, bynexus (the download from Nexus Mods), apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
-// failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
+// needs (a mod whose needed mods have pages and versions, one too old and one missing), failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
 // lobbychosen (chosen from the list of modded lobbies, and not in it yet),
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
+// numbers (the Game data tab with something in it), numbersold (with explanations that no longer fit),
 // tags (how mods are limited), agreed (the same with what an agreed lobby can lift), scenarios, scenariosgame (running), addon (scenarios without The Scenario Box), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, updating (by Steam), failed, never or nomods.
@@ -43,12 +44,23 @@ const boxed = state?.startsWith("scenarios");
 if (boxed) mods.push(mod("scenario_box", "The Scenario Box", "0.1.0", "NotInTheBand", "Scenarios and campaigns."), mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: state === "scenariosgame", needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.2.0", box_is_older: true } }));
 // The same mod just added, without The Scenario Box.
 if (state === "addon") mods.push(mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: false, needs: ["scenario_box"], addon: { scenarios: 2, made_with: "0.1.0", box_is_older: false } }), mod("winter_road", "Winter Road", "1.0.0", "Kestrel", "A station for Defilade - Radio."));
+// What mods say about those they need, by their ids.
+const NEEDED = { input_helper: { name: "Input Helper", page: 41 }, scenario_box: { page: 300 } };
+if (state === "needs") {
+  Object.assign(NEEDED, { radio: { page: 11, version: "1.2.0" }, optics: { name: "Better Optics", page: 58, version: "2.0" }, home: {} });
+  mods.find((m) => m.id === "sight").needs = ["names", "radio", "optics", "night", "home"];
+}
+window.needing = {}; // What a mod that is added needs, by its id.
+const isOlder = (own, least) => Boolean(own && least) && own.localeCompare(least, "en", { numeric: true }) < 0;
+const wantsOf = (m) => m.needs.map((id) => ({ id, name: "", page: null, version: "", ...NEEDED[id], older: isOlder(mods.find((o) => o.id === id)?.version, NEEDED[id]?.version) }));
+window.sayNeeded = (all) => Object.assign(NEEDED, all);
 const needOf = (id, page = null) => {
   const m = mods.find((x) => x.id === id);
   return { id, name: m?.name ?? id, key: m ? { root: 0, entry: m.entry, active_folder: m.active_folder } : null, on: Boolean(m?.active_folder), page };
 };
-const scene = (pack, name, title, group, minutes, seats, about, needs, more = {}) => ({ pack, scenario: name, title, group, minutes, seats, about, unfinished: false, needs: ["scenario_box", ...needs].map((n) => needOf(n)), ...more });
+const scene = (pack, name, title, group, minutes, seats, about, needs, more = {}) => ({ pack, scenario: name, title, group, minutes, seats, about, unfinished: false, mine: group === "Made by you", needs: ["scenario_box", ...needs].map((n) => needOf(n)), ...more });
 const lobby = (title, people, seats, needs, more = {}) => ({ title, about: "", minutes: 20, people, seats, versus: false, state: "open", locked: false, same_game: true, have: false, needs: needs.map((n) => needOf(...n)), ...more });
+let worldEditor = null;
 let lobbiesAt = Date.now() - 25 * 60000;
 const snapshot = () => ({ on: mods.filter((m) => m.active_folder).map((m) => m.entry), order: mods.map((m) => m.entry) });
 const all = snapshot();
@@ -147,7 +159,7 @@ const findClashes = () => {
     key: { root: 0, entry: id, active_folder: true }, name: on(id).name, places: ["main.gd:12"], hotkey,
     switches: switches.map((k) => settingOf(id, k)).filter((s) => s.value === true),
   });
-  const hotkey = (by, label, id) => ({ by, label, now: keyFor[id], free: ["F6", "F7", "Insert", "End"] });
+  const hotkey = (by, label, id) => ({ by, label, now: keyFor[id], free: ["F5", "F7", "Insert", "End"] });
   const list = [];
   const add = (level, what, winner, order_decides, ids, ...parts) => ids.every(on) && list.push({ level, what, winner, order_decides, underneath: [], parts: parts.map((p) => p()) });
   if (clashing) {
@@ -254,7 +266,48 @@ const deletes = finding("deletes", "Can delete or rename files. Many mods do thi
 const findings = { names: [deletes], ...(state.endsWith("risky") && { drone: [online, locked], night: [online, sends, signIn] }) };
 const trusted = new Set();
 let damaged = state === "damaged";
+// The Game data tab, with units and numbers that are made up. /?state=numbers has them,
+// /?state=numbersold a note that no longer fits, and any other shows how it begins.
+const hasNumbers = state.startsWith("numbers");
+let readsNumbers = hasNumbers;
+const madeUpNumbers = (when) => {
+  const far = when === "match" ? 1.5 : 1;
+  const column = (name, first = true, from = `vehicles/vehicle.gd: ${name}`) => ({ name, from, first });
+  const line = (name, count, f) => ({ name, points: Array.from({ length: count + 1 }, (_, i) => [i * 5, f(i * 5)]) });
+  const kinds = ["CART", "SLED", "BARGE", "KITE", "RAFT", "TUBA_CARRIER_WITH_A_LONG_NAME"];
+  const men = ["ROOK", "PIPER", "MOLE", "WREN", "HARE", "NEWT", "TOAD", "CROW", "SWAN", "DEER"];
+  return {
+    when, game: "0.0.9", build: "1", made: 1797890000 + (when === "match" ? 600 : 0), mods: ["Winter Camouflage 1.1.0", "<b>Squad Names</b> 1.1.0"], missing: [],
+    sheets: [
+      { id: "vehicles", group: "Units", title: "Vehicles", about: "Every list in the game that has a number for each kind of vehicle.", columns: [column("id", true, ""), column("KIND_NAME"), column("TOP_SPEED"), column("hp"), column("plate"), column("rockets"), ...Array.from({ length: 12 }, (_, i) => column(`MADE_UP_${i}`, false))],
+        rows: kinds.map((k, i) => [k, k.toLowerCase(), 4 + i * 2.5, 100 * (i + 1), 0.25 * i, i % 2 === 0, ...Array.from({ length: 12 }, (_, n) => (n === 3 ? [1, 2, i] : n === 5 ? { loud: 3, tune: "beep <i>beep</i>" } : n * i || null))]) },
+      { id: "soldiers", group: "Units", title: "Soldiers", about: "Made up.", columns: [column("id", true, ""), column("damage"), column("range")], rows: men.map((m, i) => [m, 10 + i, (50 + 5 * i) * far]) },
+      { id: "explosions", group: "Explosions", title: "Explosions", about: "Radii in metres.", columns: [column("id", true, ""), column("lethal"), column("blast")], rows: [["squib", 1.5, 4], ["popper", 2, 5]] },
+    ],
+    curves: [
+      { id: "hit", group: "Bullets", title: "Chance to hit a standing man", about: "For the spread of each kind of soldier.", x: "metres", y: "chance (0 to 1)", from: "ui/unit_stats.gd: hit_chance()", ours: "", lines: men.map((m, i) => line(m, 40, (x) => Math.min(1, (20 + 8 * i) / Math.max(x, 1)))) },
+      { id: "drop", group: "Bullets", title: "Drop", about: "", x: "metres", y: "metres of drop", from: "weapons/b.gd: drop()", ours: "", lines: [line("bullet", 60, (x) => 0.0002 * x * x)] },
+      { id: "harm", group: "Explosions", title: "Damage by distance", about: "", x: "metres", y: "damage", from: "worked out here from the table of explosions", ours: "blast", lines: [line("squib", 3, (x) => Math.max(0, 60 - 9 * x)), line("popper", 3, (x) => Math.max(0, 50 - 4 * x))] },
+    ],
+    values: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`weapons/squib_${i}.gd`, { constants: { LETHAL: i / 4, BLAST: [i, 2], ...(i ? {} : { NAMES: ["<img src=x onerror=alert(1)>"] }) }, variables: { count: i } }])),
+  };
+};
+const numberNotes = [
+  { id: "blast", group: "Explosions", title: "Damage from a blast", version: "0.0.8", text: "The full damage up to the lethal radius, then in a straight line to nothing at the blast radius.", scripts: ["core/game.gd", "units/soldier.gd"], values: [["units/soldier.gd: MAX_HP", 100]], fit: state === "numbersold" ? { changed: ["core/game.gd"] } : "same" },
+  { id: "bullets", group: "Bullets", title: "Bullets", version: "0.0.8", text: "A straight line, checked at the moment of firing.", scripts: ["units/soldier.gd"], values: [], fit: state === "numbersold" ? "unknown" : "same" },
+];
 const commands = {
+  set_numbers: ({ on }) => { readsNumbers = on; },
+  numbers_state: () => ({ on: readsNumbers, have: hasNumbers || (readsNumbers && running) ? ["menu", ...(hasNumbers ? ["match"] : [])].map((when) => ({ when, build: "1", made: madeUpNumbers(when).made })) : [] }),
+  numbers: ({ when }) => ({ reading: madeUpNumbers(when), notes: numberNotes }),
+  numbers_changes: ({ when, against }) => {
+    if (against === "last") throw "Nothing to compare with yet. This compares with the time before, for example without one of your mods";
+    const about = ({ when, game, build, made, mods }) => ({ when, game, build, made, mods });
+    return { before: { ...about(madeUpNumbers("menu")), game: "0.0.8", mods: [] }, after: about(madeUpNumbers(when)), left_out: 0, curves: ["Drop"], scripts: ["core/game.gd", "weapons/squib_1.gd"],
+      changes: [{ place: "Vehicles", what: "CART, TOP_SPEED", before: 5, after: 4 }, { place: "Vehicles", what: "RAFT", before: null, after: "new" }, { place: "weapons/squib_1.gd", what: "LETHAL", before: 0.5, after: 0.25 }] };
+  },
+  export_numbers: ({ when, kind }) => `C:\\Users\\you\\Documents\\Defilade 0.0.9 ${when}${kind === "page" ? ".html" : " (CSV)"}`,
+  numbers_setup: () => ({ command: 'claude mcp add --scope user defilade -- "C:\\Program Files\\Defilade Mod Management\\defilade-mod-manager.exe" mcp', config: JSON.stringify({ mcpServers: { defilade: { command: "C:\\Program Files\\Defilade Mod Management\\defilade-mod-manager.exe", args: ["mcp"] } } }, null, 2) }),
   start_over: () => { damaged = false; return ["presets.damaged.json"]; },
   check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
   mod_tags: () => {
@@ -295,7 +348,7 @@ const commands = {
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches, solo,
       extender: ["nogame", "gonegame"].includes(state) ? null : none ? "missing" : "installed",
       extender_version: none ? null : solo ? "1.3.0" : "1.1.3",
-      mods: mods.map(({ settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: m.needs.filter((n) => !on.has(n)) })),
+      mods: mods.map(({ settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), wants: wantsOf(m), missing: m.needs.filter((n) => !on.has(n)) })),
       presets: damaged || ["nogame", "gonegame", "problem"].includes(state) ? null : {
         list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset, own_settings: Boolean(p.settings), mods: mods.filter((m) => !m.problem && p.on.includes(m.id)).map(keyFrom) })),
         edited: !same || Boolean(preset.settings && JSON.stringify(preset.settings) !== JSON.stringify(settingsNow())), gone: notInstalled(),
@@ -337,7 +390,7 @@ const commands = {
     // One with an update, one that isn't on its page, and the rest up to date.
     return mods.filter((m) => m.source && m.entry !== "names").map((m) => ({
       root: m.root, entry: m.entry, active_folder: m.active_folder,
-      details: { author: m.author, version: "3", update: m.entry === "radio" ? { version: "4", published: 1797900000 } : null, trouble: troubles[m.entry] ?? null },
+      details: { author: m.author, version: "3", update: m.entry === "radio" ? { version: "4", published: 1797900000 } : null, held: state === "held" ? { why: m.entry === "sight" ? "added" : "changed", published: 1797900000 } : null, trouble: troubles[m.entry] ?? null },
     }));
   },
   keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
@@ -392,7 +445,7 @@ const commands = {
       if (now) {
         removed.unshift({ root: 0, entry: `${Date.now()}-${id}`, name: now.name, version: now.version, at: Date.now() / 1000 });
         now.version = version;
-      } else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false, ...(window.pageOf?.[id] && { source: { mod_id: window.pageOf[id], size: 1 } }) }));
+      } else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false, needs: window.needing[id] ?? [], ...(window.pageOf?.[id] && { source: { mod_id: window.pageOf[id], size: 1 } }) }));
     }
     for (const now of mods.filter((m) => ids.includes(m.id) && ["radio", "sight"].includes(m.id))) if (!items.some((i) => i.path.includes("@"))) now.version = { radio: "1.2.0", sight: "1.0" }[now.id];
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
@@ -521,6 +574,10 @@ const commands = {
     lobby("Cold <b>engine</b>", 1, 2, [["sound_pack"]], { same_game: false }),
   ] },
   scenario_wish: ({ wish }) => { if (wish.what === "find") setTimeout(() => { lobbiesAt = Date.now(); }, 1500); },
+  // /?state=scenarios knows no World Editor at first.
+  world_editor: () => worldEditor,
+  choose_world_editor: () => { worldEditor = "C:\\Tools\\Scenario Box World Editor\\Scenario Box World Editor.exe"; return true; },
+  edit_scenario: ({ which }) => { console.log("World Editor", JSON.stringify(which)); },
   open_need_page: () => {},
   snapshot_list: () => ({ list: snapshots, state: running ? asked : null }),
   snapshot_ask: ({ ask }) => {
@@ -684,13 +741,13 @@ commands.restore_saves = change(({ id, parts }) => {
 });
 window.calls = [];
 // What a try can put into the downloads folder, and what the lobby says about files.
-Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], broken: [], failing: {}, closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; order = []; remains = []; } });
+Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], broken: [], failing: {}, slow: {}, closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; order = []; remains = []; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths, position) => f({ payload: { type, paths, position } }); } }) };
 let progress;
 const event = { listen: async (name, f) => { if (name === "update-progress") progress = f; } };
 window.__TAURI__ = { webview, event, core: { invoke: async (name, args = {}) => {
-  await new Promise((r) => setTimeout(r, 15));
+  await new Promise((r) => setTimeout(r, window.slow[name] ?? 15));
   window.calls.push([name, args]);
   if (window.failing[name]) throw window.failing[name];
   if (!commands[name]) throw `Unknown command ${name}`;

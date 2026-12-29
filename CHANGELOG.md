@@ -2,15 +2,33 @@
 
 Only versions that players could download are listed, newest first. The manager shows this file under **Options**, **What's new**. A version starts with `## 1.2.3`, with `(2026-12-31)` after it once it is out, and each change is one line.
 
-## 0.6.2
+## 0.6.3
+
+- **Mod inspector**: press F6 in a game started with **Play** to see all your mods, and a page for each with what it changes, clashes, warnings and settings. At the main menu you can turn mods on and off there too. It hasn't been tried in a lobby yet.
+- **Edit** your scenarios for The Scenario Box from the **Scenarios** tab: in Defilade, where the editor opens by itself, or without the game in the World Editor, a program of its own that isn't out yet. Scenarios made by others open as a copy.
+- When you add a mod that needs others you don't have, a window names them right away and opens their pages on Nexus Mods. If its author didn't say where they are, you get a search instead.
+- The manager tells you when a mod needs a newer version of another one than you have. A mod's details now list all the mods it needs.
+- For people who make mods: say in `mod.json` where the mods that yours needs are found, and the oldest versions that work. The guide is `docs/needed-mods.md` on our GitHub page.
+- Modded Multiplayer: if two sides in a lobby have the same army, the second one is now called **Blue II**, for example, as in the match.
+- Fixed: a mod could keep saying **Update available** although you had the update, if you unpacked it over the old one by hand, or if the author brought it out as another mod. Open the mod to see why the manager isn't sure.
+
+## 0.6.2 (2026-12-28)
 
 - Scenarios for The Scenario Box install like any mod, and are marked as an addon for it. Open one to see how many scenarios it adds. The manager says when The Scenario Box is missing or older than the version they were made with.
 - **Modded Multiplayer**, experimental: a new entry in Defilade's main menu with a list of lobbies that are played with mods. See which mods each lobby has and which you still need, and host your own with the game's modes, maps and settings. Turn it on under **Options**. The menu hasn't been tried with other players yet, so expect faults and tell us about them.
-- Mods that hold back online can run in full if everyone in the lobby agrees, also in normal lobbies. Part of the same switch, and experimental too.
-- Modded lobbies pause while an update of the manager is out, or if it couldn't check for one. A message in the game says why and what to do. Defilade's own multiplayer goes on as always.
+- **Get missing mods**, for a lobby you chose or are in: the game hands the list to the manager, which helps you download them and can start Defilade again right into that lobby. Nothing is downloaded or turned on by itself. Experimental too, and not tried with a real lobby yet.
+- Mods that hold back online can run in full if everyone in the lobby agrees, also in normal lobbies. Players without the manager are asked in the chat. Part of the same switch, and experimental too.
+- With that switch on, everybody in a lobby with you can see which mods you have on and their versions. All managers there have to be the same version.
+- Modded lobbies pause while an update of the manager is out, or if it couldn't check for one. So with the switch on, the manager also looks for a newer version of itself about every 20 minutes while you play. A message in the game says why it pauses and what to do. Defilade's own multiplayer goes on as always.
 - In the download from Nexus Mods, an **Update** button shows how to get a new version and takes you to its page.
 - Join our Discord with the button beside **Play**.
+- For people who make mods: one line in `mod.json` tells players how your mod works in such lobbies, or keeps it out of them.
+- For people who make mods: a new tab, **Game data**, reads the numbers behind Defilade from your own game, such as units, guns, explosions, artillery and prices. Search them, look at curves, see what an update changed, and save it all as a web page or as tables. AI programs can ask for the same numbers. It's off until you turn it on in the tab.
+- Fixed: after taking a mod out of the running game, the manager named sound channels of other mods as left behind.
+- Fixed: the check of a mod said "Has code that takes too long to check" about some ordinary mods with long lists in their code.
 - Fixed: now and then the manager missed a press on a button, because it redrew its window at that moment.
+- Fixed: when you ticked several mods quickly, one after the other, some ticks were lost.
+- Fixed: mods you chose to add were gone if Defilade turned out to be running. They now stay on offer until you close it.
 
 ## 0.6.1 (2026-12-27)
 
