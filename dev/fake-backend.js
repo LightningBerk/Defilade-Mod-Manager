@@ -148,7 +148,7 @@ const findClashes = () => {
     key: { root: 0, entry: id, active_folder: true }, name: on(id).name, places: ["main.gd:12"], hotkey,
     switches: switches.map((k) => settingOf(id, k)).filter((s) => s.value === true),
   });
-  const hotkey = (by, label, id) => ({ by, label, now: keyFor[id], free: ["F6", "F7", "Insert", "End"] });
+  const hotkey = (by, label, id) => ({ by, label, now: keyFor[id], free: ["F5", "F7", "Insert", "End"] });
   const list = [];
   const add = (level, what, winner, order_decides, ids, ...parts) => ids.every(on) && list.push({ level, what, winner, order_decides, underneath: [], parts: parts.map((p) => p()) });
   if (clashing) {
