@@ -6,6 +6,7 @@ Only versions that players could download are listed, newest first. The manager 
 
 - **Mod inspector**: press F6 in a game started with **Play** to see all your mods, and a page for each with what it changes, clashes, warnings and settings. At the main menu you can turn mods on and off there too. It hasn't been tried in a lobby yet.
 - Modded Multiplayer: if two sides in a lobby have the same army, the second one is now called **Blue II**, for example, as in the match.
+- Fixed: a mod could keep saying **Update available** although you had the update, if you unpacked it over the old one by hand, or if the author brought it out as another mod. Open the mod to see why the manager isn't sure.
 
 ## 0.6.2 (2026-12-28)
 

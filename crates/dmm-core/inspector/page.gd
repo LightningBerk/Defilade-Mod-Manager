@@ -5,6 +5,7 @@ extends VBoxContainer
 const UPDATES := {
 	"none": ["good", "No newer version", "Nexus Mods, asked %s"],
 	"newer": ["newer", "Version %s is out", "Get it in the mod manager"],
+	"held": ["", "Not sure", "A newer file is out, but you may have it. See the mod manager"],
 	"no_page": ["", "Unknown", "Its page on Nexus Mods isn't known"],
 	"not_asked": ["", "Unknown", "The mod manager hasn't asked Nexus Mods"],
 	"unknown": ["", "Unknown", "Nexus Mods doesn't know this file"],

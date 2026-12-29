@@ -1611,7 +1611,10 @@ function nexusRow(mod) {
       : "Couldn't find this file on Nexus Mods, so updates can't be checked.";
     return el("p", "muted", text);
   }
-  const { update } = known;
+  const { update, held } = known;
+  const why = held && `A newer file came out on ${dateOf(held.published)}, but you may have it already. ` + (held.why === "added"
+    ? "You added it, and it came as another mod. Its page may say whether you still need this one."
+    : "This mod's files changed since the manager added it, so it can't tell. Add the newest download here, and it will know again.");
   const trouble = TROUBLE[known.trouble];
   if (trouble) {
     const row = el("div", takenDown(mod) ? "alert" : "alert info", icon(takenDown(mod) ? "warn" : "info"),
@@ -1619,11 +1622,11 @@ function nexusRow(mod) {
     if (takenDown(mod)) row.append(button("keep", "link", () => run(() => invoke("keep_mod", { key: keyOf(mod), trouble: known.trouble })), "Hide warning"));
     // Only a flagged file still has a page to look at.
     if (known.trouble !== "quarantined") return row;
-    return el("div", "", row, el("div", update ? "order new" : "order", el("span", "", update ? `Update available, from ${dateOf(update.published)}` : "No newer file yet"),
+    return el("div", "", row, el("div", update ? "order new" : "order", el("span", "", update ? `Update available, from ${dateOf(update.published)}` : why || "No newer file yet"),
       button("page", "link", () => (update ? getUpdate(mod) : openModPage(mod)), update ? "Get update" : "Open mod page")));
   }
   // The file's number on Nexus often differs from the version the mod gives itself.
-  const text = update ? `Update available, from ${dateOf(update.published)}` : "Up to date";
+  const text = update ? `Update available, from ${dateOf(update.published)}` : why || "Up to date";
   return el("div", update ? "order new" : "order", el("span", "", text),
     button("page", "link", () => (update ? getUpdate(mod) : openModPage(mod)), update ? "Get update" : "Open mod page"));
 }
