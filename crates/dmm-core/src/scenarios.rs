@@ -587,10 +587,15 @@ mod tests {
         let program = Path::new("editor");
         let args = |which: Option<&Which>| {
             let command = edit(&g, program, which)?;
-            let args = command.get_args().map(|a| a.to_string_lossy().into_owned());
+            // Windows takes both slashes for the same.
+            let args = command
+                .get_args()
+                .map(|a| a.to_string_lossy().replace('\\', "/"));
             Ok::<Vec<String>, String>(args.collect())
         };
-        let data = format!("--data={}", t.path().join("user").display());
+        let option =
+            |name: &str, dir: &Path| format!("--{name}={}", dir.display()).replace('\\', "/");
+        let data = option("data", &t.path().join("user"));
         assert_eq!(args(None).unwrap(), ["--", &data]);
         let mut which = Which {
             pack: "night".into(),
@@ -599,7 +604,7 @@ mod tests {
         };
         for (own, dir) in [(true, mine), (false, root.join("night"))] {
             which.mine = own;
-            let pack = format!("--pack={}", dir.display());
+            let pack = option("pack", &dir);
             let expected = ["--", &*data, &*pack, "--scenario=one"];
             assert_eq!(args(Some(&which)).unwrap(), expected);
         }
