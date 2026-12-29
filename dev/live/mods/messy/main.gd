@@ -13,6 +13,8 @@ func _mod_init(api) -> void:
 	rule.borrowed = _own
 	add_child(_own)
 	Engine.max_fps = 77
+	for name in ["LateVoice", "LateSet"]:
+		AudioServer.set_bus_mute(AudioServer.get_bus_index(name), true)
 	# What mods forget, and the helper puts back.
 	rule.shown = false
 	var game = api.get_game()
@@ -54,6 +56,8 @@ var _kept
 var _own := Node.new()
 
 func _mod_unload() -> void:
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("LateVoice"), false)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("LateVoice"), -2.5)
 	var late := Node.new()
 	late.name = "BuiltWhileLeaving"
 	_api.get_game().add_child(late)

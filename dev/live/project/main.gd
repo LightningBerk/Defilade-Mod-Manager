@@ -229,6 +229,11 @@ func _taking_out(rule) -> void:
 			await _ask("careless", "careless", "unload") == "" and _left() == ["set_bus_mute CarelessChannel", "set_bus_volume_db CarelessChannel"])
 	AudioServer.remove_bus(AudioServer.get_bus_index("CarelessChannel"))
 	_check("one that takes it away leaves nothing", await _ask("player", "player", "unload") == "" and _left() == [])
+	# Sound channels that the game makes only now. `messy` silences both and gives one back.
+	for name in ["LateVoice", "LateSet"]:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, name)
+		AudioServer.set_bus_volume_db(AudioServer.bus_count - 1, -2.5)
 	_turn_on("messy")
 	var fps := Engine.max_fps
 	await _ask("messy")
@@ -239,7 +244,7 @@ func _taking_out(rule) -> void:
 	Lobby_i().state = "open"
 	_check("in an open lobby too", await _ask("messy", "messy", "unload") == "" and not se.mods.has("messy"))
 	Lobby_i().lobby = 0
-	_check("it finds what is left, and only that", _left() == ["net_lobby.gd: with_friends", "rule.gd: kept", "max_fps", "Stray", "game.gd: deleted", "Part", "StrayLabel"])
+	_check("it finds what is left, and only that", _left() == ["net_lobby.gd: with_friends", "rule.gd: kept", "max_fps", "set_bus_mute LateSet", "Stray", "game.gd: deleted", "Part", "StrayLabel"])
 	_check("what mods forget is put back", rule.shown and game.taken_for_good != null and game.came_later != null and game.part == game.get_node("Part") and game.smoke.cast_shadow == 1)
 	_check("and what it surely made is gone", not game.has_node("Made") and not game.has_node("BuiltWhileLeaving"))
 	_check("but not what the mod put back for the game", game.has_node("GameMenu") and game.get_node("GameMenu").get_child_count() == 1)
