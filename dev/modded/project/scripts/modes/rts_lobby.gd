@@ -67,6 +67,8 @@ static func three(lb) -> bool:
 	return layout(lb).x > 2
 
 static func armies(lb) -> Array:
+	if three(lb):
+		return range(layout(lb).x).map(func(side): return side % 3)
 	var said: PackedStringArray = lb.rts_data(KEY_ARMIES).split(",", false)
 	return [int(said[0]) % 3, int(said[1]) % 3] if said.size() == 2 else [0, 1]
 
