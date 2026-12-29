@@ -219,6 +219,7 @@ fn update(m: &Mod, key: &Key, asked: Option<Asked>) -> Value {
         (Some(Trouble::Review), _) => say("review", ""),
         (Some(Trouble::Quarantined), _) => say("quarantined", ""),
         (Some(Trouble::Gone), _) => say("gone", ""),
+        (None, _) if details.held.is_some() => say("held", ""),
         (None, Some(u)) => say("newer", &one_line(&u.version, 40)),
         (None, None) => say("none", ""),
     }
@@ -536,6 +537,7 @@ mod tests {
                 version: "2.0".into(),
                 published: 1,
             }),
+            held: None,
             trouble: None,
         };
         let found = [Found { key, details }];

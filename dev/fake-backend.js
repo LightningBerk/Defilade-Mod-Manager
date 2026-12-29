@@ -1,5 +1,5 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, unreadable (two mods the manager can't read, one of which may load), noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
+// Add ?state=held (newer files that may be there already), se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, unreadable (two mods the manager can't read, one of which may load), noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, bynexus (the download from Nexus Mods), apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
@@ -377,7 +377,7 @@ const commands = {
     // One with an update, one that isn't on its page, and the rest up to date.
     return mods.filter((m) => m.source && m.entry !== "names").map((m) => ({
       root: m.root, entry: m.entry, active_folder: m.active_folder,
-      details: { author: m.author, version: "3", update: m.entry === "radio" ? { version: "4", published: 1797900000 } : null, trouble: troubles[m.entry] ?? null },
+      details: { author: m.author, version: "3", update: m.entry === "radio" ? { version: "4", published: 1797900000 } : null, held: state === "held" ? { why: m.entry === "sight" ? "added" : "changed", published: 1797900000 } : null, trouble: troubles[m.entry] ?? null },
     }));
   },
   keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
