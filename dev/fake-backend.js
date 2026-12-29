@@ -48,8 +48,9 @@ const needOf = (id, page = null) => {
   const m = mods.find((x) => x.id === id);
   return { id, name: m?.name ?? id, key: m ? { root: 0, entry: m.entry, active_folder: m.active_folder } : null, on: Boolean(m?.active_folder), page };
 };
-const scene = (pack, name, title, group, minutes, seats, about, needs, more = {}) => ({ pack, scenario: name, title, group, minutes, seats, about, unfinished: false, needs: ["scenario_box", ...needs].map((n) => needOf(n)), ...more });
+const scene = (pack, name, title, group, minutes, seats, about, needs, more = {}) => ({ pack, scenario: name, title, group, minutes, seats, about, unfinished: false, mine: group === "Made by you", needs: ["scenario_box", ...needs].map((n) => needOf(n)), ...more });
 const lobby = (title, people, seats, needs, more = {}) => ({ title, about: "", minutes: 20, people, seats, versus: false, state: "open", locked: false, same_game: true, have: false, needs: needs.map((n) => needOf(...n)), ...more });
+let worldEditor = null;
 let lobbiesAt = Date.now() - 25 * 60000;
 const snapshot = () => ({ on: mods.filter((m) => m.active_folder).map((m) => m.entry), order: mods.map((m) => m.entry) });
 const all = snapshot();
@@ -561,6 +562,10 @@ const commands = {
     lobby("Cold <b>engine</b>", 1, 2, [["sound_pack"]], { same_game: false }),
   ] },
   scenario_wish: ({ wish }) => { if (wish.what === "find") setTimeout(() => { lobbiesAt = Date.now(); }, 1500); },
+  // /?state=scenarios knows no World Editor at first.
+  world_editor: () => worldEditor,
+  choose_world_editor: () => { worldEditor = "C:\\Tools\\Scenario Box World Editor\\Scenario Box World Editor.exe"; return true; },
+  edit_scenario: ({ which }) => { console.log("World Editor", JSON.stringify(which)); },
   open_need_page: () => {},
   snapshot_list: () => ({ list: snapshots, state: running ? asked : null }),
   snapshot_ask: ({ ask }) => {

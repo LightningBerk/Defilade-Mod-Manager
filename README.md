@@ -179,7 +179,7 @@ Scenarios made with our mod The Scenario Box can be shared as mods. Add such a `
 
 With The Scenario Box installed, the **Scenarios** tab shows two lists. That mod works without the manager too.
 
-- **Scenarios:** the ones you made, the ones you added, and those that came with the mod, each with the mods it needs. **Play** turns on what is off, after the usual warnings, and starts Defilade with that scenario chosen. You start the battle there.
+- **Scenarios:** the ones you made, the ones you added, and those that came with the mod, each with the mods it needs. **Play** turns on what is off, after the usual warnings, and starts Defilade with that scenario chosen. You start the battle there. **Edit** opens the scenario in the editor, in Defilade or in the World Editor, a program of its own that works without the game. It isn't out yet. The first time, you show the manager where it is, and under **Options** you can choose another copy. Your own scenarios are changed directly, all others open as a copy that is saved with yours. What you save in either one is in this list and in the game.
 - **Open lobbies:** what players had open when your game last looked, how many are in, and which mods each one needs. The manager can't look by itself, because Steam shows lobbies only to the game. So the list says how old it is. While Defilade is at its main menu, **Look again** makes the game look once.
 
 A link to a mod's page comes from the player who opened the lobby, so check that it is the right mod.
